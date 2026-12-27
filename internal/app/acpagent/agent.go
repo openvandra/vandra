@@ -370,7 +370,7 @@ func (a *Agent) Update(n acp.SessionNotification) {
 		}
 	case acp.UpdateConfig:
 		if p := a.cur.Load(); p != nil {
-			p.open.setConfig(n.SessionID, n.Update.ConfigOptions)
+			p.open.setConfig(n.SessionID, n.Update.ConfigOptions, a.ModelOption)
 		}
 		if a.Config != nil {
 			a.Config(n.Update.ConfigOptions)

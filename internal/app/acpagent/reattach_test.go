@@ -61,15 +61,38 @@ func waitUntil(t *testing.T, cond func() bool, msg string) {
 }
 
 func TestTurnRunningAcrossDetachResumesAndCompletes(t *testing.T) {
+	for _, effort := range []string{"", "low", "high"} {
+		t.Run("effort="+effort, func(t *testing.T) { runAcrossDetach(t, effort) })
+	}
+}
+
+func runAcrossDetach(t *testing.T, effort string) {
 	pluginDir := t.TempDir()
 	holdsDir := shortTempDir(t)
 	agentDir := t.TempDir()
 	gate := filepath.Join(t.TempDir(), "go")
-	opts := fakeacp.Options{Dir: agentDir}
+	seed := fake(t, fakeacp.Options{Dir: agentDir, Models: []string{"saved"}})
+	seed.ModelOption, seed.EffortOption = "model", "thought_level"
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "saved", Effort: "low"}
+	out := &output{}
+	if err := seed.Turn(ctx(t), s, app.Prompt{Text: "seed"}, out); err != nil {
+		t.Fatal(err)
+	}
+	seed.Close()
+	s.Native, s.Effort = out.bound, effort
 
-	a1 := heldAgent(t, pluginDir, holdsDir, opts)
+	start := func() *Agent {
+		a := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: agentDir})
+		a.ModelOption, a.EffortOption, a.CheckResumedModel = "model", "thought_level", true
+		return a
+	}
+	a1 := start()
+	// Another session reported a different default.
+	a1.DefaultEffort = func(string) (string, bool) { return "high", true }
+	var config []acp.ConfigOption
+	a1.Setup = func(setup acp.SessionSetup, _ bool) { config = setup.ConfigOptions }
+	a1.Config = func(opts []acp.ConfigOption) { config = opts }
 	out1 := &output{}
-	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
 	turnCtx, detach := context.WithCancelCause(ctx(t))
 	errc := make(chan error, 1)
 	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "gate " + gate}, out1) }()
@@ -83,9 +106,8 @@ func TestTurnRunningAcrossDetachResumesAndCompletes(t *testing.T) {
 		t.Fatalf("first turn ended with %v, want ErrDetached", err)
 	}
 	a1.Detach()
-	s.Native = out1.bound
 
-	a2 := heldAgent(t, pluginDir, holdsDir, opts)
+	a2 := start()
 	defer a2.Close()
 	out2 := &output{}
 	reattachErr := make(chan error, 1)
@@ -110,10 +132,27 @@ func TestTurnRunningAcrossDetachResumesAndCompletes(t *testing.T) {
 	if got := summary(liveOf(out2)); !strings.Contains(got, "agent:Before After") {
 		t.Fatalf("reattached live output = %q", got)
 	}
+	check := func(turns int) {
+		t.Helper()
+		want := effort
+		if want == "" {
+			want = "low"
+		}
+		if model, got, n := readFakeSession(t, agentDir, s.Native); model != s.Model || got != want || n != turns {
+			t.Fatalf("native model=%q effort=%q turns=%d, want saved/%s/%d", model, got, n, want, turns)
+		}
+	}
+	check(2)
+	a2.Update(acp.SessionNotification{SessionID: s.Native, Update: acp.SessionUpdate{SessionUpdate: acp.UpdateConfig, ConfigOptions: config}})
+	if err := a2.CompactWith(ctx(t), s, &output{}, "/compact"); err != nil {
+		t.Fatal(err)
+	}
+	check(3)
 	// Follow-up turn continues on the adopted process.
 	if err := a2.Turn(ctx(t), s, app.Prompt{Text: "next"}, &output{}); err != nil {
 		t.Fatalf("follow-up turn: %v", err)
 	}
+	check(4)
 	if got := summary(items(t, a2, s)); !strings.HasSuffix(got, "user:next | thought:Thinking | agent:Heard: next | usage") {
 		t.Fatalf("follow-up transcript = %q", got)
 	}

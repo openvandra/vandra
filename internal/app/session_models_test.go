@@ -58,47 +58,57 @@ func TestReselectListedModelRevokesCustomFlag(t *testing.T) {
 	}
 }
 
-func TestLocalAccountRefreshSharesStatusAndDiscovery(t *testing.T) {
-	f, g := newLocalAccountFixture(t)
-	id := uri.NewID().String()
-	saveLocalAccount(t, f, id, "Extra", "gate")
-	row := seedReadyLocalAccount(t, f, id, "a@example.com", "Extra", nil, []*apppb.Model{{Id: "cached"}})
-	entered, release := make(chan struct{}), make(chan struct{})
-	var calls atomic.Int32
-	g.mu.Lock()
-	g.probeFn = func(ctx context.Context, _ string, discover bool) (*apppb.PluginAccountProbeResult, error) {
-		if discover && calls.Add(1) == 1 {
-			close(entered)
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-release:
-			}
+func TestLocalAccountRefreshWaitsForStartupWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		g := newLocalAccountGate(&gate{})
+		a := New(Offered{ID: "gate", Agent: g})
+		srv := openState(a, memStore())
+		defer func() { _ = srv.Close() }()
+		a.runCtx = ctx
+		id := uri.NewID().String()
+		row := &apppb.Provider{Id: id, Agent: "gate", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, KeyVersion: newKeyVersion()}
+		if err := srv.Update(ctx, func(tx state.Tx) error {
+			return putMessage(tx, providers, id, row)
+		}); err != nil {
+			t.Fatal(err)
 		}
-		return &apppb.PluginAccountProbeResult{Account: row.Account, Models: []*apppb.Model{{Id: "found"}}}, nil
-	}
-	g.mu.Unlock()
-	refresh := func() { f.app.probeOneLocalAccount(f.ctx, "gate", id, row.KeyVersion, true) }
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		refresh()
-	}()
-	select {
-	case <-entered:
-	case <-f.ctx.Done():
-		t.Fatal("the first status check never started")
-	}
-	refresh()
-	close(release)
-	<-done
-	if n := calls.Load(); n != 1 {
-		t.Errorf("overlapping status checks: %d", n)
-	}
-	refresh()
-	if n := calls.Load(); n != 2 {
-		t.Fatalf("wanted one more check on a new click, got %d total", n)
-	}
+
+		release := make(chan struct{})
+		g.probeFn = func(_ context.Context, _ string, discover bool) (*apppb.PluginAccountProbeResult, error) {
+			model := "fresh"
+			if !discover {
+				model = "stale"
+				<-release
+			}
+			return &apppb.PluginAccountProbeResult{Account: g.defaultAccount, Models: []*apppb.Model{{Id: model}}}, nil
+		}
+		go a.probeLocalAccounts(ctx, "", false)
+		synctest.Wait()
+		a.queueLocalAccountProbe("gate")
+		a.queueLocalAccountProbe("")
+		synctest.Wait()
+		if len(g.probed) != 1 {
+			t.Errorf("refresh overtook startup: %v", g.probed)
+		}
+		close(release)
+		synctest.Wait()
+		if err := srv.Update(ctx, func(tx state.Tx) error {
+			var err error
+			row, err = loadProvider(tx, id)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if models := row.GetAccountModels(); len(g.probed) != 2 || len(models) != 1 || models[0].GetId() != "fresh" {
+			t.Fatalf("probes %v, models %v", g.probed, models)
+		}
+		a.queueLocalAccountProbe("gate")
+		synctest.Wait()
+		if len(g.probed) != 3 {
+			t.Fatalf("later refresh not run: %v", g.probed)
+		}
+	})
 }
 
 type restartingModelGate struct {
@@ -137,7 +147,7 @@ func TestModelRefreshDoesNotWaitForPluginInitialization(t *testing.T) {
 				}
 			case <-time.After(time.Second):
 				close(g.release)
-				<-done
+				_ = <-done
 				t.Fatal("refresh waited for capability lookup during plugin initialization")
 			}
 		})

@@ -506,6 +506,11 @@ type accountProbeKey struct {
 	id, version string
 }
 
+type accountProbe struct {
+	done     chan struct{}
+	discover bool
+}
+
 // A queued probe may have waited behind an update or a sign-in.
 func (a *App) probeTarget(tx state.Tx, gen *generation, key accountProbeKey) (*apppb.Provider, error) {
 	if a.gens.currentOf(gen.ID) != gen || a.providerSigningIn(key.id) {
@@ -530,24 +535,30 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 		return
 	}
 	key := accountProbeKey{providerID, versionBefore}
-	if discover {
-		// Share the entire explicit check, including the login status query
-		// that precedes model discovery. A later click always checks again.
-		a.mu.Lock()
-		if gen.accountProbes[key] {
-			a.mu.Unlock()
-			return
-		}
-		if gen.accountProbes == nil {
-			gen.accountProbes = make(map[accountProbeKey]bool)
-		}
-		gen.accountProbes[key] = true
+	// A refresh can share another refresh, but must follow a startup
+	// check through its writeback before asking for the newer catalog.
+	a.mu.Lock()
+	prev := gen.accountProbes[key]
+	if prev.done != nil && (prev.discover || !discover) {
 		a.mu.Unlock()
-		defer func() {
-			a.mu.Lock()
+		return
+	}
+	if gen.accountProbes == nil {
+		gen.accountProbes = make(map[accountProbeKey]accountProbe)
+	}
+	done := make(chan struct{})
+	gen.accountProbes[key] = accountProbe{done, discover}
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		if gen.accountProbes[key].done == done {
 			delete(gen.accountProbes, key)
-			a.mu.Unlock()
-		}()
+		}
+		close(done)
+		a.mu.Unlock()
+	}()
+	if prev.done != nil {
+		<-prev.done
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, offerTimeout)
 	defer cancel()

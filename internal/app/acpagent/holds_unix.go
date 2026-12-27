@@ -96,13 +96,14 @@ func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool 
 }
 
 type keptSession struct {
-	Mode       string            `json:"mode,omitempty"`
-	Fallback   map[string]string `json:"fallback,omitempty"`
-	Requested  string            `json:"requested,omitempty"`
-	Config     map[string]string `json:"config,omitempty"`
-	Categories map[string]string `json:"categories,omitempty"`
-	MCPSocket  string            `json:"mcpSocket,omitempty"`
-	MCPToken   string            `json:"mcpToken,omitempty"`
+	Mode        string            `json:"mode,omitempty"`
+	Fallback    map[string]string `json:"fallback,omitempty"`
+	Requested   string            `json:"requested,omitempty"`
+	Config      map[string]string `json:"config,omitempty"`
+	NamedModels bool              `json:"namedModels,omitempty"`
+	Categories  map[string]string `json:"categories,omitempty"`
+	MCPSocket   string            `json:"mcpSocket,omitempty"`
+	MCPToken    string            `json:"mcpToken,omitempty"`
 }
 
 type keptTurn struct {
@@ -396,7 +397,7 @@ func (o *openSessions) snapshot() map[string]keptSession {
 	defer o.mu.Unlock()
 	out := make(map[string]keptSession, len(o.m))
 	for id, s := range o.m {
-		ks := keptSession{Mode: s.mode, Fallback: s.fallback, Requested: s.requested}
+		ks := keptSession{Mode: s.mode, Fallback: s.fallback, Requested: s.requested, NamedModels: s.namedModels}
 		if len(s.config) > 0 {
 			ks.Config = make(map[string]string, len(s.config))
 			for k, v := range s.config {
@@ -430,7 +431,7 @@ func (o *openSessions) restore(id string, ks keptSession) {
 	for k, v := range ks.Categories {
 		cats[k] = v
 	}
-	o.m[id] = &openSession{mode: ks.Mode, fallback: ks.Fallback, requested: ks.Requested, config: cfg, categories: cats, used: o.clock}
+	o.m[id] = &openSession{mode: ks.Mode, fallback: ks.Fallback, requested: ks.Requested, config: cfg, categories: cats, namedModels: ks.NamedModels, used: o.clock}
 }
 
 func (o *openSessions) detachMCP() {

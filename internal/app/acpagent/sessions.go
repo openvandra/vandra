@@ -30,7 +30,7 @@ type openSession struct {
 	effortUncertain    map[string]bool
 	effortUncertainAll bool
 	effortDirty        bool
-	continuedEffort    string
+	namedModels        bool
 	used               uint64
 	stopped            time.Time
 }
@@ -59,7 +59,7 @@ func (o *openSessions) get(id string) *openSession {
 
 // add opens id as setup says, returning a session to close to stay within
 // maxOpen, if any.
-func (o *openSessions) add(id string, setup acp.SessionSetup, fallback map[string]string) (*openSession, string) {
+func (o *openSessions) add(id string, setup acp.SessionSetup, fallback map[string]string, modelOpt string) (*openSession, string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.clock++
@@ -92,7 +92,7 @@ func (o *openSessions) add(id string, setup acp.SessionSetup, fallback map[strin
 			}
 		}
 	}
-	s.replaceConfig(setup.ConfigOptions)
+	s.replaceConfig(setup.ConfigOptions, modelOpt)
 	o.m[id] = s
 	return s, o.evict(id)
 }
@@ -193,11 +193,11 @@ func (o *openSessions) reportedMode(id, mode string) string {
 	return mode
 }
 
-func (o *openSessions) setConfig(id string, opts []acp.ConfigOption) {
+func (o *openSessions) setConfig(id string, opts []acp.ConfigOption, modelOpt string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if s := o.m[id]; s != nil {
-		s.replaceConfig(opts)
+		s.replaceConfig(opts, modelOpt)
 	}
 }
 
@@ -265,8 +265,8 @@ func (o *openSessions) isEffortUncertain(id, model string) bool {
 // replaceConfig takes opts as the session's whole configuration, as ACP
 // always sends it: a new model can offer its effort under another ID in
 // the same category, and the old ID must not linger.
-func (s *openSession) replaceConfig(opts []acp.ConfigOption) {
-	s.continuedEffort = ""
+func (s *openSession) replaceConfig(opts []acp.ConfigOption, modelOpt string) {
+	s.namedModels, _ = modelChoices(opts, modelOpt, "")
 	clear(s.config)
 	clear(s.categories)
 	for _, c := range opts {
@@ -320,17 +320,18 @@ func (o *openSessions) markEffortDirty(id string) {
 	defer o.mu.Unlock()
 	if s := o.m[id]; s != nil {
 		s.effortDirty = true
-		s.continuedEffort = ""
 	}
 }
 
-// The last turn's default can be continued unchanged, never applied to
-// another model or used to reset a later explicit selection.
-func (o *openSessions) canContinueDefault(id, effort string) bool {
+func (o *openSessions) currentWithoutChoices(id, name, model string) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	s := o.m[id]
-	return s != nil && effort != "" && s.continuedEffort == effort
+	if s == nil || s.namedModels || s.modelUncertain {
+		return false
+	}
+	_, current := s.optionID(name)
+	return current == model
 }
 
 // defaultEffort returns the recorded default effort for model in session id.
@@ -363,7 +364,10 @@ func (o *openSessions) offers(id, name string) bool {
 func (o *openSessions) optionID(id, name string) (string, string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	s := o.m[id]
+	return o.m[id].optionID(name)
+}
+
+func (s *openSession) optionID(name string) (string, string) {
 	if s == nil {
 		return name, ""
 	}

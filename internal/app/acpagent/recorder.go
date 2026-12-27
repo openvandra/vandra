@@ -46,9 +46,8 @@ type recorder struct {
 	window     int64
 	used       int64
 	// model and cwd are the turn's, for its stop line.
-	model, cwd    string
-	defaultEffort string
-	err           error
+	model, cwd string
+	err        error
 	// level is one chosen while the turn ran, if any.
 	level string
 	// compaction is the line of the compaction the turn is, if it is one,
@@ -354,7 +353,7 @@ func (r *recorder) stop(res acp.PromptResponse, interrupted bool) error {
 		stop := line{
 			ID: newID(), At: now(), Kind: lineStop, Stop: &res,
 			Window: r.window, Used: r.used,
-			Model: r.model, Cwd: r.cwd, DefaultEffort: r.defaultEffort,
+			Model: r.model, Cwd: r.cwd,
 		}
 		// What it held as it compacted is no measure of what it holds now.
 		if r.compaction != nil {

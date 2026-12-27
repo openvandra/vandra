@@ -54,7 +54,7 @@ type generation struct {
 	// All three fields below are protected by App.mu.
 	readDefault   bool
 	readAccounts  map[string]string
-	accountProbes map[accountProbeKey]bool
+	accountProbes map[accountProbeKey]accountProbe
 	// reported says its account has said, once, the uses it permits.
 	reported bool
 

@@ -962,7 +962,7 @@ func TestFallbackEchoDoesNotChangeTheRequestedLevel(t *testing.T) {
 	opened := newOpenSessions()
 	opened.add("s", acp.SessionSetup{Modes: &acp.SessionModeState{
 		CurrentModeID: "default", AvailableModes: []acp.SessionMode{{ID: "default"}, {ID: "edit"}},
-	}}, map[string]string{"auto": "edit"})
+	}}, map[string]string{"auto": "edit"}, "")
 	if got := opened.targetMode("s", "auto"); got != "edit" {
 		t.Fatalf("fallback %q", got)
 	}

@@ -2,7 +2,6 @@ package acpagent
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -62,8 +61,6 @@ type line struct {
 	// Model and Cwd are a stop line's model in force and folder.
 	Model string `json:"model,omitempty"`
 	Cwd   string `json:"cwd,omitempty"`
-	// Only a turn run at the default records its confirmed value.
-	DefaultEffort string `json:"defaultEffort,omitempty"`
 }
 
 type image struct {
@@ -114,32 +111,6 @@ func RecordingAccount(path string) (account string, exists bool) {
 		return "", true
 	}
 	return hdr.Account, true
-}
-
-// continuedDefault checks only the last complete stop. An older, partial
-// or oversized record cannot vouch for the current session settings.
-func (a *Agent) continuedDefault(native, model, effort string) bool {
-	f, err := os.Open(a.transcriptPath(native))
-	if err != nil {
-		return false
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil || info.Size() == 0 {
-		return false
-	}
-	buf := make([]byte, min(info.Size(), 64<<10))
-	if _, err := f.ReadAt(buf, info.Size()-int64(len(buf))); err != nil || buf[len(buf)-1] != '\n' {
-		return false
-	}
-	buf = buf[:len(buf)-1]
-	start := bytes.LastIndexByte(buf, '\n') + 1
-	if start == 0 && info.Size() > int64(len(buf)+1) {
-		return false
-	}
-	var last line
-	return json.Unmarshal(buf[start:], &last) == nil && last.Kind == lineStop &&
-		last.Account == a.cfg.AccountID && last.Model == model && last.DefaultEffort == effort
 }
 
 // fileName is native as a file's name: itself where it is plainly one,

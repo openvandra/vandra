@@ -723,13 +723,20 @@ func (o *trackingOutput) Submitted() { o.submitted.Store(true) }
 func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 	for _, method := range []string{"resume", "load"} {
 		for _, tc := range []struct {
-			name   string
-			models []string
-			reject bool
+			name         string
+			models       []string
+			effort, want string
+			reject       bool
 		}{
-			{"removed", []string{"gemini-a"}, true},
-			{"empty", nil, false},
-			{"unnamed", []string{""}, false},
+			{"removed", []string{"gemini-a"}, "low", "low", true},
+			{"listed", []string{"gemini-a", "gemini-b"}, "", "high", false},
+			{"empty", nil, "", "low", false},
+			{"unnamed", []string{""}, "", "low", false},
+			{"no-effort-option", nil, "", "low", false},
+			{"same", nil, "low", "low", false},
+			{"different", nil, "high", "high", false},
+			{"ignored", nil, "high", "low", true},
+			{"unsupported", nil, "high", "low", true},
 		} {
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
 				dir := t.TempDir()
@@ -745,7 +752,14 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 				path := first.Transcript(s).Path
 				first.Close()
 
-				o.Models = tc.models
+				s.Effort, o.Models = tc.effort, tc.models
+				switch tc.name {
+				case "ignored":
+					o.IgnoreEffort = s.Effort
+				case "unsupported", "no-effort-option":
+					o.ModelEfforts = map[string][]string{s.Model: {}}
+					o.IgnoreEffort = s.Effort
+				}
 				b, _ := json.Marshal(o)
 				t.Setenv(fakeEnv, string(b))
 				t.Setenv(pluginEnv, t.TempDir())
@@ -754,12 +768,12 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer p.Close()
-				for range 2 {
+				for _, text := range []string{"second-prompt", "third-prompt"} {
 					next := &trackingOutput{}
-					err := p.Turn(ctx(t), s, app.Prompt{Text: "second-prompt"}, next)
+					err := p.Turn(ctx(t), s, app.Prompt{Text: text}, next)
 					if tc.reject {
-						if !errors.Is(err, app.ErrModelUnavailable) || next.submitted.Load() || next.applied {
-							t.Errorf("missing model: %v, submitted=%v applied=%v", err, next.submitted.Load(), next.applied)
+						if err == nil || (tc.name == "removed" && (!errors.Is(err, app.ErrModelUnavailable) || next.submitted.Load() || next.applied)) {
+							t.Errorf("rejection: %v, submitted=%v applied=%v", err, next.submitted.Load(), next.applied)
 						}
 					} else if err != nil || !next.submitted.Load() {
 						t.Fatalf("cold catalog: %v", err)
@@ -771,8 +785,8 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 				}
 				var persisted struct {
 					Sessions map[string]struct {
-						Model string
-						Turns [][2]string
+						Model, Effort string
+						Turns         [][2]string
 					}
 				}
 				if err := json.Unmarshal(data, &persisted); err != nil {
@@ -781,12 +795,16 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 				want := 3
 				if tc.reject {
 					want = 1
-					if transcript, err := os.ReadFile(path); err != nil || strings.Contains(string(transcript), "second-prompt") {
+					if transcript, err := os.ReadFile(path); err != nil || strings.Contains(string(transcript), "-prompt") {
 						t.Fatalf("rejected prompt in transcript or unreadable file: %v", err)
 					}
 				}
 				got := persisted.Sessions[s.Native]
-				if got.Model != s.Model || len(got.Turns) != want {
+				if tc.name != "listed" && len(persisted.Sessions) != 1 {
+					t.Fatalf("unexpected probe: %d sessions", len(persisted.Sessions))
+				}
+				if got.Model != s.Model || got.Effort != tc.want || len(got.Turns) != want ||
+					(!tc.reject && (got.Turns[1][0] != "second-prompt" || got.Turns[2][0] != "third-prompt")) {
 					t.Fatalf("native session: %+v", got)
 				}
 			})

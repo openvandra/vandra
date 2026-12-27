@@ -128,9 +128,6 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 		_, model = p.open.optionID(id, a.ModelOption)
 		rec.model = model
 	}
-	if a.CheckResumedModel && !compact && model != "" && s.Effort == "" {
-		_, rec.defaultEffort = p.open.optionID(id, a.EffortOption)
-	}
 	rec.cwd = s.Cwd
 	rec.mu.Unlock()
 	blocks, user := a.blocks(p, prompt)
@@ -245,31 +242,26 @@ func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Out
 		}
 		return "", app.ErrModelUnavailable
 	}
-	if !named && s.Effort == "" {
-		_, model, _ := optionValue(setup.ConfigOptions, a.ModelOption)
-		_, effort, _ := optionValue(setup.ConfigOptions, a.EffortOption)
-		if model == s.Model && effort != "" && a.continuedDefault(s.Native, model, effort) {
-			p.open.mu.Lock()
-			if session := p.open.m[s.Native]; session != nil {
-				session.continuedEffort = effort
-			}
-			p.open.mu.Unlock()
-		}
-	}
 	return s.Native, nil
 }
 
 // Only a named list is evidence against a saved choice. Current can be stale.
 func modelChoices(opts []acp.ConfigOption, name, model string) (named, listed bool) {
+	if name == "" {
+		return false, false
+	}
 	for _, opt := range opts {
 		if opt.ID != name && opt.Category != name {
 			continue
 		}
 		for _, v := range opt.Options {
-			if v.Value == model {
-				return true, true
+			if v.Value == "" {
+				continue
 			}
-			named = named || v.Value != ""
+			if model == "" || v.Value == model {
+				return true, v.Value == model
+			}
+			named = true
 		}
 	}
 	return named, false
@@ -309,7 +301,7 @@ func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup, fresh bool) {
 	if a.Setup != nil {
 		a.Setup(setup, fresh)
 	}
-	_, pushed := p.open.add(id, setup, a.ModeFallback)
+	_, pushed := p.open.add(id, setup, a.ModeFallback, a.ModelOption)
 	if fresh {
 		a.noteFreshDefaultEffort(setup.ConfigOptions)
 		if model, effort, ok := p.open.noteDefaultEffort(id, a.ModelOption, a.EffortOption, setup.ConfigOptions); ok {
@@ -342,6 +334,11 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if err := out.Applied(); err != nil {
 		return err
 	}
+	// With no named choices, keep the old session's effort on its current
+	// model. A default learned on another session is not a reason to change it.
+	if a.CheckResumedModel && s.Native != "" && s.Model != "" && s.Effort == "" && p.open.currentWithoutChoices(id, a.ModelOption, s.Model) {
+		return nil
+	}
 	if err := a.applyModel(ctx, p, id, s.Cwd, s.Model); err != nil {
 		return err
 	}
@@ -361,9 +358,6 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 		def, ok := p.open.defaultEffort(id, curModel)
 		if !ok {
 			def, ok = a.defaultEffortFor(curModel)
-		}
-		if !ok && !effortUncertain && s.Model == curModel && p.open.canContinueDefault(id, cur) {
-			return nil
 		}
 		if !ok {
 			var err error
@@ -660,7 +654,7 @@ func (a *Agent) setConfig(ctx context.Context, p *proc, id, what, configID, opti
 		mark()
 		return nil, fmt.Errorf("%s did not switch to %s %q: it runs %q", a.cfg.Name, what, value, now)
 	}
-	p.open.setConfig(id, opts)
+	p.open.setConfig(id, opts, a.ModelOption)
 	if what == "model" {
 		p.open.clearModelUncertain(id)
 	} else {
