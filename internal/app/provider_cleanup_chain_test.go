@@ -82,9 +82,8 @@ func newNodeChain(t *testing.T, makeNode func(Nodes) *fixture) (a, b, c *fixture
 			t.Fatal(err)
 		}
 	}
-	for _, n := range []*testNodes{fromA, toA, toC, toB} {
-		ab.waitConnected(n)
-	}
+	ab.connect(fromA, toA, urls[1])
+	bc.connect(toB, toC, urls[1])
 	return a, b, c, toA, toB, members
 }
 

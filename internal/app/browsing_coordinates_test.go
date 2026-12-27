@@ -34,9 +34,9 @@ func TestBrowserVideoCoordinates(t *testing.T) {
 	t.Cleanup(func() { fixtureLife = was })
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`<body style="margin:0;background:black"><script>
- window.clicked='';
+ window.armClick=()=>{window.clicked=new Promise(resolve=>document.addEventListener('click',e=>resolve(e.target.id),{once:true}))};
  for(const [id,x,y,color] of [['tl',0,0,'lime'],['tr',256,0,'red'],['bl',0,176,'blue'],['br',256,176,'white']]){
- const e=document.createElement('div');e.id=id;e.style.cssText=` + "`position:absolute;left:${x}px;top:${y}px;width:64px;height:64px;background:${color}`" + `;e.onclick=()=>clicked=id;document.body.append(e);
+ const e=document.createElement('div');e.id=id;e.style.cssText=` + "`position:absolute;left:${x}px;top:${y}px;width:64px;height:64px;background:${color}`" + `;document.body.append(e);
  }
  </script>`))
 	}))
@@ -187,9 +187,10 @@ func TestBrowserVideoCoordinates(t *testing.T) {
 	// Lossy codecs vary in color conversion; distinguish the calibration
 	// colors without requiring exact RGB values after YUV encoding.
 	expected := []int{0, 255, 0, 255, 0, 0, 0, 0, 255, 255, 255, 255}
+	const calibrationWait = 10 * time.Second
 	for _, dpr := range []float64{1, 2} {
 		send(&apppb.BrowserInput{Kind: &apppb.BrowserInput_Resize{Resize: &apppb.BrowserResize{Width: 320, Height: 240, DevicePixelRatio: dpr}}})
-		for until := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		for until := time.Now().Add(calibrationWait); ; time.Sleep(10 * time.Millisecond) {
 			var ratio float64
 			if err := source.page.Evaluate(ctx, "devicePixelRatio", &ratio); err != nil {
 				t.Fatal(err)
@@ -205,14 +206,19 @@ func TestBrowserVideoCoordinates(t *testing.T) {
 		if err := viewer.SetViewport(ctx, browser.Viewport{Width: 1000, Height: 700, Scale: dpr}); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(150 * time.Millisecond)
+		// Wait for the resized canvas to be laid out before requesting a frame.
+		var ratio float64
+		if err := viewer.Evaluate(ctx, `new Promise(resolve => requestAnimationFrame(() =>
+ requestAnimationFrame(() => resolve(devicePixelRatio))))`, &ratio); err != nil || ratio != dpr {
+			t.Fatalf("viewer DPR %.0f: got %v: %v", dpr, ratio, err)
+		}
 		for len(pixels) > 0 {
 			<-pixels
 		}
 		if err := source.page.StreamKey(ctx); err != nil {
 			t.Fatal(err)
 		}
-		deadline := time.NewTimer(10 * time.Second)
+		deadline := time.NewTimer(calibrationWait)
 		matched := false
 		var last []int
 		for !matched {
@@ -237,6 +243,10 @@ func TestBrowserVideoCoordinates(t *testing.T) {
 			id   string
 			x, y float64
 		}{{"tl", 32, 32}, {"tr", 288, 32}, {"bl", 32, 208}, {"br", 288, 208}} {
+			// Arm before the press. A wrong target must fail on the first click.
+			if err := source.page.Evaluate(ctx, "armClick()", nil); err != nil {
+				t.Fatalf("arming click on %s: %v", target.id, err)
+			}
 			// Same bounding-rectangle mapping used by BrowserRemote; the
 			// displayed picture is scaled 2x and offset inside the client.
 			for _, kind := range []string{"mousePressed", "mouseReleased"} {
@@ -244,17 +254,12 @@ func TestBrowserVideoCoordinates(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for until := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-				var clicked string
-				if err := source.page.Evaluate(ctx, "clicked", &clicked); err != nil {
-					t.Fatal(err)
-				}
-				if clicked == target.id {
-					break
-				}
-				if time.Now().After(until) {
-					t.Fatalf("DPR %.0f target %s: clicked %q", dpr, target.id, clicked)
-				}
+			wait, cancel := context.WithTimeout(ctx, calibrationWait)
+			var clicked string
+			err := source.page.Evaluate(wait, "clicked", &clicked)
+			cancel()
+			if err != nil || clicked != target.id {
+				t.Fatalf("DPR %.0f target %s: clicked %q: %v", dpr, target.id, clicked, err)
 			}
 		}
 		t.Logf("DPR %.0f: all four decoded corner colors and clicks correct; source 320x240, independent viewer 1000x700", dpr)

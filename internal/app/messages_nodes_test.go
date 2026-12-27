@@ -45,15 +45,8 @@ func (*testNodes) RosterVersion() uint64 { return 0 }
 func (n *testNodes) Client(_ context.Context, node keywire.NodeID) (*state.Client, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.down || node != n.other.ID || n.net == nil {
+	if n.down || node != n.other.ID || n.client == nil {
 		return nil, errors.New("unreachable")
-	}
-	if n.client == nil {
-		cl, err := state.NewClient(state.ForPeer(n.net, n.key), state.ClientOptions{RequestTimeout: time.Second, Limits: Limits()})
-		if err != nil {
-			return nil, err
-		}
-		n.client = cl
 	}
 	return n.client, nil
 }
@@ -120,13 +113,16 @@ func (p *nodePair) wire(oneNodes, twoNodes *testNodes, oneSrv, twoSrv *state.Sta
 			p.t.Fatal(err)
 		}
 	}
-	p.waitConnected(oneNodes)
-	p.waitConnected(twoNodes)
+	p.connect(oneNodes, twoNodes, url2)
 }
 
 // serve builds n's Network, carrying srv's extension, on a test server.
 func (p *nodePair) serve(n *testNodes, srv *state.State, kp keywire.Keypair, signer keywire.Signer) string {
-	net, err := keywire.New(keywire.Config{Domain: Domain, App: "vandra", Network: p.network, Keypair: kp, Signer: signer, Roster: p.roster, Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{srv.Extension()}})
+	net, err := keywire.New(keywire.Config{
+		Domain: Domain, App: "vandra", Network: p.network, Keypair: kp, Signer: signer,
+		Roster: p.roster, Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{srv.Extension()},
+		Passive: true, // connect dials once per link, even when both ends advertise addresses.
+	})
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -138,21 +134,41 @@ func (p *nodePair) serve(n *testNodes, srv *state.State, kp keywire.Keypair, sig
 	return "ws" + strings.TrimPrefix(hs.URL, "http")
 }
 
-// waitConnected blocks until n holds a connection to the other Node.
-func (p *nodePair) waitConnected(n *testNodes) {
+// connect gives the pair one bidirectional connection. With both Nodes
+// dialing, a connection seen by Connected can already be going away.
+// Wait for both ends to select the link before an app can open a stream.
+func (p *nodePair) connect(from, to *testNodes, url string) {
 	p.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	ctx, cancel := context.WithTimeout(p.t.Context(), 5*time.Second)
+	defer cancel()
+	if err := from.net.Connect(ctx, url, from.key); err != nil {
+		p.t.Fatal(err)
+	}
+	for _, n := range []*testNodes{from, to} {
+		watch, stop := context.WithCancel(ctx)
+		ready := false
+		n.net.Watch(watch, func(peers []keywire.PeerState) {
+			for _, peer := range peers {
+				if peer.Peer.Key == n.key {
+					ready = true
+					stop()
+					return
+				}
+			}
+		})
+		stop()
+		if !ready {
+			p.t.Fatalf("no path from %s to %s", n.self, n.other.ID)
+		}
+	}
+	for _, n := range []*testNodes{from, to} {
+		cl, err := state.NewClient(state.ForPeer(n.net, n.key), state.ClientOptions{RequestTimeout: time.Second, Limits: Limits()})
+		if err != nil {
+			p.t.Fatal(err)
+		}
 		n.mu.Lock()
-		ok := n.net.Connected(n.key)
+		n.client = cl
 		n.mu.Unlock()
-		if ok {
-			return
-		}
-		if time.Now().After(deadline) {
-			p.t.Fatal("test Nodes did not connect")
-		}
-		time.Sleep(time.Millisecond)
 	}
 }
 

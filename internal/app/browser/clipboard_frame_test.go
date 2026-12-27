@@ -12,12 +12,88 @@ import (
 	"time"
 )
 
+// The child can paint before the browser routes clicks to its frame.
+// Report focus once. A second press while the report is in flight must
+// not move the caret or clear a selection.
+const frameEditorEvents = `<script>
+ const editor = document.querySelector('input, [contenteditable]');
+ const notify = event => fetch('?event=' + event);
+ addEventListener('load', () => requestAnimationFrame(() => requestAnimationFrame(() => notify('painted'))));
+ let focused = false;
+ editor.onmousedown = e => { if (focused) e.preventDefault() };
+ editor.onclick = () => {
+   if (!focused && document.hasFocus() && document.activeElement === editor) {
+     focused = true;
+     notify('focused');
+   }
+ };
+ </script>`
+
+type frameEvents chan string
+
+func (events frameEvents) report(r *http.Request) bool {
+	event := r.URL.Query().Get("event")
+	if event == "" {
+		return false
+	}
+	select {
+	case events <- r.URL.Path + ":" + event:
+	case <-r.Context().Done():
+	}
+	return true
+}
+
+func (events frameEvents) await(t *testing.T, ctx context.Context, path, event string, click func()) {
+	t.Helper()
+	var next <-chan time.Time
+	clicks := 0
+	for {
+		if click != nil && ctx.Err() == nil {
+			click()
+			clicks++
+			next = time.After(200 * time.Millisecond)
+		}
+		select {
+		case got := <-events:
+			if got != path+":"+event {
+				t.Fatalf("got %q waiting for %s:%s", got, path, event)
+			}
+			if clicks > 1 {
+				t.Logf("%s reported focus after %d clicks", path, clicks)
+			}
+			return
+		case <-next:
+			next = nil
+		case <-ctx.Done():
+			t.Fatalf("waiting for %s:%s (clicks %d): %v", path, event, clicks, ctx.Err())
+		}
+	}
+}
+
+// Finish each press and release here so no click can follow selectAll
+// or the single paste being tested.
+func (events frameEvents) focus(t *testing.T, ctx context.Context, path string, p *Page, y float64) {
+	t.Helper()
+	events.await(t, ctx, path, "focused", func() {
+		t.Helper()
+		for _, kind := range []string{"mousePressed", "mouseReleased"} {
+			if err := p.Mouse(ctx, Mouse{Type: kind, X: 40, Y: y, Button: "left", Clicks: 1}); err != nil {
+				t.Fatalf("focusing %s (%s): %v", path, kind, err)
+			}
+		}
+	})
+}
+
 func TestPasteIntoCrossOriginFrameKeepsTheParentClipboardPrivate(t *testing.T) {
 	b := launched(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	events := make(frameEvents, 2)
 	inserted := make(chan string, 4)
 	child := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if events.report(r) {
+			return
+		}
 		if r.Method == http.MethodPost {
 			data, _ := io.ReadAll(io.LimitReader(r.Body, 1024))
 			select {
@@ -30,7 +106,7 @@ func TestPasteIntoCrossOriginFrameKeepsTheParentClipboardPrivate(t *testing.T) {
 		if r.URL.Path == "/editable" {
 			editor = `<div contenteditable style="width:250px;height:40px" oninput="report(this.textContent,event.isTrusted)"></div>`
 		}
-		_, _ = fmt.Fprintf(w, `<body style="margin:0">%s<script>function report(text,trusted){fetch('/result',{method:'POST',body:JSON.stringify({text,trusted})})}</script>`, editor)
+		_, _ = fmt.Fprintf(w, `<body style="margin:0">%s<script>function report(text,trusted){fetch('/result',{method:'POST',body:JSON.stringify({text,trusted})})}</script>`, editor+frameEditorEvents)
 	}))
 	defer child.Close()
 	parent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -53,15 +129,11 @@ func TestPasteIntoCrossOriginFrameKeepsTheParentClipboardPrivate(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = p.Close(ctx) }()
-			p.Settle(ctx, time.Second)
+			events.await(t, ctx, path, "painted", nil)
 			if err := p.Evaluate(ctx, `navigator.clipboard.writeText('parent clipboard')`, nil); err != nil {
 				t.Fatal(err)
 			}
-			for _, kind := range []string{"mousePressed", "mouseReleased"} {
-				if err := p.Mouse(ctx, Mouse{Type: kind, X: 40, Y: 20, Button: "left", Clicks: 1}); err != nil {
-					t.Fatal(err)
-				}
-			}
+			events.focus(t, ctx, path, p, 20)
 			if err := p.Paste(ctx, Clip{Text: "private viewer paste"}); err != nil {
 				t.Fatal(err)
 			}

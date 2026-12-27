@@ -491,6 +491,36 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 	}
 }
 
+// signInDeadline lets a test expire the caller's deadline at the challenge,
+// independent of how long the login process takes to print its URL.
+type signInDeadline struct {
+	context.Context
+	done chan struct{}
+}
+
+func (d signInDeadline) Done() <-chan struct{} { return d.done }
+func (d signInDeadline) Err() error {
+	select {
+	case <-d.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func checkNoLoginStaging(t *testing.T, pluginDir, id string) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(pluginDir, "accounts", id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".login-") {
+			t.Fatalf("leftover staging dir: %s", e.Name())
+		}
+	}
+}
+
 func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 	t.Run("happy path and probe", func(t *testing.T) {
 		realHome := t.TempDir()
@@ -616,16 +646,77 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		}
 	})
 
+	t.Run("timeout before the login URL", func(t *testing.T) {
+		pluginDir := t.TempDir()
+		id := uri.NewID().String()
+		a, _ := newTestAgent(t, pluginDir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{HangBeforeURL: true})
+		a.signInTimeout = 200 * time.Millisecond
+		caller := ctx(t)
+		res, err := a.AccountSignIn(caller, id, "", func(context.Context, app.SignInChallenge) (string, error) {
+			t.Error("challenge started without a login URL")
+			return "", context.Canceled
+		})
+		if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInTimeout {
+			t.Fatalf("timeout before URL got %+v, %v", res, err)
+		}
+		if err := caller.Err(); err != nil {
+			t.Fatalf("caller expired before login timed out: %v", err)
+		}
+		checkNoLoginStaging(t, pluginDir, id)
+	})
+
+	t.Run("login timeout during the challenge", func(t *testing.T) {
+		pluginDir := t.TempDir()
+		id := uri.NewID().String()
+		a, _ := newTestAgent(t, pluginDir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{})
+		// Login includes starting the subprocess. Give it room under -race
+		// while keeping its deadline well inside the caller's 20 seconds.
+		a.signInTimeout = 5 * time.Second
+		caller := ctx(t)
+		outer, _ := caller.Deadline()
+		returned := make(chan struct{})
+		res, err := a.AccountSignIn(caller, id, "", func(chCtx context.Context, ch app.SignInChallenge) (string, error) {
+			defer close(returned)
+			if chCtx.Err() != nil || !ch.Expires.Before(outer) || !time.Now().Before(ch.Expires) {
+				t.Errorf("expected a live challenge with its own deadline, got %v, %v", ch.Expires, chCtx.Err())
+			}
+			<-chCtx.Done()
+			if time.Now().Before(ch.Expires) {
+				t.Error("challenge canceled before the login deadline")
+			}
+			return "", chCtx.Err()
+		})
+		if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInTimeout {
+			t.Fatalf("timeout during challenge got %+v, %v", res, err)
+		}
+		if err := caller.Err(); err != nil {
+			t.Fatalf("caller expired during the challenge: %v", err)
+		}
+		select {
+		case <-returned:
+		default:
+			t.Fatal("login returned without waiting for the challenge to finish")
+		}
+		checkNoLoginStaging(t, pluginDir, id)
+	})
+
 	t.Run("cancel and timeout clean staging and leak nothing", func(t *testing.T) {
 		realHome := t.TempDir()
 		pluginDir := t.TempDir()
 		id := uri.NewID().String()
 		a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{HangBeforeCode: true})
-		a.signInTimeout = 200 * time.Millisecond
 
+		deadline := signInDeadline{ctx(t), make(chan struct{})}
+		expire := sync.OnceFunc(func() { close(deadline.done) })
+		stop := context.AfterFunc(deadline.Context, expire)
+		defer stop()
 		var challengeCanceled, challengeReturned atomic.Bool
-		res, err := a.AccountSignIn(ctx(t), id, "", func(chCtx context.Context, _ app.SignInChallenge) (string, error) {
+		res, err := a.AccountSignIn(deadline, id, "", func(chCtx context.Context, _ app.SignInChallenge) (string, error) {
 			defer challengeReturned.Store(true)
+			if chCtx.Err() != nil {
+				t.Error("challenge already canceled on entry")
+			}
+			expire()
 			<-chCtx.Done()
 			challengeCanceled.Store(true)
 			return "", chCtx.Err()
@@ -636,16 +727,13 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		if !challengeCanceled.Load() || !challengeReturned.Load() {
 			t.Fatalf("challenge did not observe cancel and return before AccountSignIn exited: canceled=%v returned=%v", challengeCanceled.Load(), challengeReturned.Load())
 		}
-		entries, _ := os.ReadDir(filepath.Join(pluginDir, "accounts", id))
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), ".login-") {
-				t.Fatalf("staging dir not cleaned after timeout: %s", e.Name())
-			}
-		}
+		checkNoLoginStaging(t, pluginDir, id)
 
 		// Canceled context while waiting for challenge.
 		cctx, cancel := context.WithCancel(ctx(t))
-		a2, _ := newTestAgent(t, t.TempDir(), realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+		defer cancel()
+		cancelDir := t.TempDir()
+		a2, _ := newTestAgent(t, cancelDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
 		var cancelObserved, cancelReturned atomic.Bool
 		res2, err := a2.AccountSignIn(cctx, id, "", func(chCtx context.Context, _ app.SignInChallenge) (string, error) {
 			defer cancelReturned.Store(true)
@@ -660,6 +748,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		if !cancelObserved.Load() || !cancelReturned.Load() {
 			t.Fatalf("challenge did not observe cancel and return on ctx cancel")
 		}
+		checkNoLoginStaging(t, cancelDir, id)
 	})
 
 	t.Run("failed login leaks no raw output or code", func(t *testing.T) {
@@ -850,8 +939,23 @@ func TestMultiAccountConcurrencyIdleReapReattachAndPlan(t *testing.T) {
 		}
 	}
 
-	// Wait past idleAfter: added accounts must be reaped, default must NOT be reaped.
-	time.Sleep(250 * time.Millisecond)
+	// The idle timer can fire well after idleAfter. Wait until StopIfIdle
+	// has dropped the added accounts' processes without starting new ones.
+	reap := ctx(t)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for _, rt := range a.allRuntimes() {
+		if rt.id == "" {
+			continue
+		}
+		for rt.acp.Initialized().ProtocolVersion != 0 {
+			select {
+			case <-tick.C:
+			case <-reap.Done():
+				t.Fatalf("account %s still running after idle: %v", rt.id, reap.Err())
+			}
+		}
+	}
 
 	// Trigger another turn on default and acctA: default keeps its existing process,
 	// while acctA spawns a fresh process.
@@ -929,13 +1033,17 @@ func TestMultiAccountConcurrencyIdleReapReattachAndPlan(t *testing.T) {
 	var boundNative string
 	select {
 	case boundNative = <-holdOut.boundCh:
-	case <-time.After(5 * time.Second):
-		t.Fatal("held turn never bound")
+	case err := <-turnDone:
+		t.Fatalf("held turn ended before binding: %v", err)
+	case <-turnCtx.Done():
+		t.Fatalf("waiting for held turn to bind: %v", turnCtx.Err())
 	}
 	select {
 	case <-holdOut.liveCh:
-	case <-time.After(5 * time.Second):
-		t.Fatal("held turn never streamed")
+	case err := <-turnDone:
+		t.Fatalf("held turn ended before streaming: %v", err)
+	case <-turnCtx.Done():
+		t.Fatalf("waiting for held turn to stream: %v", turnCtx.Err())
 	}
 	detach(app.ErrDetached)
 	if err := <-turnDone; !errors.Is(err, app.ErrDetached) {
@@ -968,8 +1076,18 @@ func TestMultiAccountConcurrencyIdleReapReattachAndPlan(t *testing.T) {
 
 	// Reattaching the real added account completes once the gate file is written.
 	reDone := make(chan error, 1)
-	go func() { reDone <- after.Reattach(ctx(t), acctRef, &output{}) }()
-	time.Sleep(100 * time.Millisecond)
+	reCtx := ctx(t)
+	attached := make(chan struct{})
+	out := &reattachOutput{signal: sync.OnceFunc(func() { close(attached) })}
+	go func() { reDone <- after.Reattach(reCtx, acctRef, out) }()
+	// The recorder calls Alive when the new output is attached.
+	select {
+	case <-attached:
+	case err := <-reDone:
+		t.Fatalf("reattach ended before attaching: %v", err)
+	case <-reCtx.Done():
+		t.Fatalf("waiting for reattach: %v", reCtx.Err())
+	}
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1060,6 +1178,13 @@ func readStartCounts(t *testing.T, path string) map[string]int {
 	}
 	return counts
 }
+
+type reattachOutput struct {
+	output
+	signal func()
+}
+
+func (o *reattachOutput) Alive() { o.signal() }
 
 type gateOutput struct {
 	output

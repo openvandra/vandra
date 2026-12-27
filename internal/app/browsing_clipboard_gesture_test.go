@@ -25,15 +25,22 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
 	if _, ok := browser.Find(dir); !ok {
 		t.Skip("no Chromium-based browser")
 	}
-	startsBrowsers(t)
-	copyStarted, resumeCopy := make(chan struct{}, 1), make(chan struct{})
+	copyStarted := make(chan chan struct{}, 1)
+	stopped := make(chan struct{})
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/hold-copy" {
-			copyStarted <- struct{}{}
+			resume := make(chan struct{})
 			select {
-			case <-resumeCopy:
+			case copyStarted <- resume:
 			case <-r.Context().Done():
-			case <-time.After(5 * time.Second):
+				return
+			case <-stopped:
+				return
+			}
+			select {
+			case <-resume:
+			case <-r.Context().Done():
+			case <-stopped:
 			}
 			return
 		}
@@ -50,13 +57,14 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
  </script>`))
 	}))
 	defer site.Close()
-	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Browser = dir })
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	row, err := f.app.browse.open(ctx, site.URL)
+	defer close(stopped)
+	f := newBrowserPageFixture(t, dir)
+	row, err := f.app.browse.open(f.ctx, site.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(f.ctx, 20*time.Second)
+	defer cancel()
 	tab, err := f.app.browse.tab(row.GetId())
 	if err != nil {
 		t.Fatal(err)
@@ -149,10 +157,11 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
 			}
 			done <- data
 		}()
+		var resumeCopy chan struct{}
 		select {
-		case <-copyStarted:
+		case resumeCopy = <-copyStarted:
 		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+			t.Fatalf("waiting for menu copy to start: %v", ctx.Err())
 		}
 		if disconnect {
 			tab.mu.Lock()
@@ -162,7 +171,7 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
 			requester.setViewing(false)
 			requester.setViewing(true)
 		}
-		resumeCopy <- struct{}{}
+		close(resumeCopy)
 		select {
 		case data := <-done:
 			if data == nil {

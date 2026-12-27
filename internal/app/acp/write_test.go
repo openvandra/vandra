@@ -9,23 +9,23 @@ import (
 	"time"
 )
 
-// stuck connects to an agent that never reads what it is sent.
-func stuck(t *testing.T) *Conn {
+// stuck leaves the agent end of an unbuffered pipe to the test.
+func stuck(t *testing.T) (*Conn, *io.PipeReader) {
 	t.Helper()
-	_, fromClient := io.Pipe()
+	toAgent, fromClient := io.Pipe()
 	toClient, fromAgent := io.Pipe()
 	c := NewConn(toClient, fromClient, &recorder{})
 	t.Cleanup(func() {
 		c.Close(nil)
 		_ = fromAgent.Close()
 	})
-	return c
+	return c, toAgent
 }
 
 // A call to an agent that stops reading gives up by its deadline, and a
 // prompt cancelled behind such a write ends, the connection with it.
 func TestAWriteTheAgentDoesNotReadDoesNotHoldUpCancelling(t *testing.T) {
-	c := stuck(t)
+	c, _ := stuck(t)
 	ctx, stop := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer stop()
 	start := time.Now()
@@ -33,14 +33,32 @@ func TestAWriteTheAgentDoesNotReadDoesNotHoldUpCancelling(t *testing.T) {
 		t.Fatalf("ended with %v after %v", err, time.Since(start))
 	}
 
-	c = stuck(t)
+	c, toAgent := stuck(t)
 	turn, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() {
 		_, err := c.Prompt(turn, PromptRequest{SessionID: "s1", Prompt: []ContentBlock{{Type: "text", Text: strings.Repeat("x", 1<<20)}}})
 		done <- err
 	}()
-	time.Sleep(50 * time.Millisecond)
+	// Cancellation before encoding finishes leaves the connection usable.
+	// Take one byte so the write has started but cannot have finished.
+	first := make(chan error, 1)
+	go func() {
+		var b [1]byte
+		_, err := io.ReadFull(toAgent, b[:])
+		first <- err
+	}()
+	select {
+	case err := <-first:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case err := <-done:
+		t.Fatalf("prompt ended before its first byte: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("prompt write did not start")
+	}
 	cancel()
 	select {
 	case err := <-done:

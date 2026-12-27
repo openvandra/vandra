@@ -28,6 +28,7 @@ type fakeCLIConfig struct {
 	WriteSymlinkToken    bool               `json:"write_symlink_token,omitempty"`
 	MutateDefaultHome    string             `json:"mutate_default_home,omitempty"`
 	MutateDefaultEmail   string             `json:"mutate_default_email,omitempty"`
+	HangBeforeURL        bool               `json:"hang_before_url,omitempty"`
 	HangBeforeCode       bool               `json:"hang_before_code,omitempty"`
 	FailStatusForHome    string             `json:"fail_status_for_home,omitempty"`
 	FailStatusForPayload string             `json:"fail_status_for_payload,omitempty"`
@@ -113,6 +114,11 @@ func runFakeLogin(cfgPath string, args []string) int {
 	}
 
 	if len(args) > 0 && args[0] == "--no-browser" {
+		if cfg.HangBeforeURL {
+			// No URL and no code: wait for the parent to end the login.
+			_, _ = bufio.NewReader(os.Stdin).ReadByte()
+			return 1
+		}
 		if cfg.FailBeforeURL {
 			_, _ = fmt.Fprintln(os.Stdout, "RAW-STDOUT-SECRET-TOKEN-12345")
 			_, _ = fmt.Fprintln(os.Stderr, "RAW-STDERR-SECRET-DETAIL-67890")

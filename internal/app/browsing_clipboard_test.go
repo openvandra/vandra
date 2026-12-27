@@ -229,16 +229,15 @@ func TestBrowserClipboardGoesWithItsViewer(t *testing.T) {
 	if _, ok := browser.Find(dir); !ok {
 		t.Skip("no Chromium-based browser")
 	}
-	startsBrowsers(t)
-	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Browser = dir })
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	f := newBrowserPageFixture(t, dir)
 	site := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer site.Close()
-	row, err := f.app.browse.open(ctx, site.URL)
+	row, err := f.app.browse.open(f.ctx, site.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(f.ctx, 20*time.Second)
+	defer cancel()
 	page, err := f.app.browse.tab(row.GetId())
 	if err != nil {
 		t.Fatal(err)

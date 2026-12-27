@@ -12,10 +12,20 @@ import (
 
 func TestClipboardCopyReadsTheFocusedCrossOriginFrame(t *testing.T) {
 	b := launched(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	events := make(frameEvents, 3)
 	child := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`<body style="margin:0"><input value="embedded selection" style="width:250px;height:40px" onfocus="this.select()"><script>
+		if events.report(r) {
+			return
+		}
+		_, _ = w.Write([]byte(`<body style="margin:0"><input value="embedded selection" style="width:250px;height:40px">` + frameEditorEvents + `<script>
+ editor.onselect = () => {
+   if (document.activeElement === editor && editor.selectionStart === 0 && editor.selectionEnd === editor.value.length) {
+     editor.onselect = null;
+     notify('selected');
+   }
+ };
  if(location.pathname==='/custom')document.addEventListener('copy',e=>{e.preventDefault();e.clipboardData.setData('text/plain','embedded custom');e.stopPropagation()});
  </script>`))
 	}))
@@ -30,24 +40,21 @@ func TestClipboardCopyReadsTheFocusedCrossOriginFrame(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			p, err := b.NewPage(ctx, parent.URL+path, nil, nil)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("open parent: %v", err)
 			}
 			defer func() { _ = p.Close(ctx) }()
-			p.Settle(ctx, time.Second)
+			events.await(t, ctx, path, "painted", nil)
 			if err := p.Evaluate(ctx, `navigator.clipboard.writeText('parent private')`, nil); err != nil {
-				t.Fatal(err)
+				t.Fatalf("write parent clipboard: %v", err)
 			}
-			for _, kind := range []string{"mousePressed", "mouseReleased"} {
-				if err := p.Mouse(ctx, Mouse{Type: kind, X: 40, Y: 20, Button: "left", Clicks: 1}); err != nil {
-					t.Fatal(err)
-				}
-			}
+			events.focus(t, ctx, path, p, 20)
 			if err := p.Key(ctx, Key{Type: "rawKeyDown", Key: "a", Code: "KeyA", KeyCode: 65, Commands: []string{"selectAll"}}); err != nil {
-				t.Fatal(err)
+				t.Fatalf("selectAll: %v", err)
 			}
+			events.await(t, ctx, path, "selected", nil)
 			other, err := b.NewPage(ctx, "about:blank", nil, nil)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("open other tab: %v", err)
 			}
 			defer func() { _ = other.Close(ctx) }()
 			clip, err := p.Copy(ctx)
