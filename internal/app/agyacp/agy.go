@@ -107,6 +107,7 @@ type accountRuntime struct {
 	plan       *agyplan.Reader
 
 	discoverMu sync.Mutex
+	discovery  *modelDiscovery
 	waits      probeWaits
 
 	mu        sync.Mutex
@@ -127,17 +128,16 @@ var levels = []*apppb.PermissionLevel{
 }
 
 var (
-	_ app.Agent             = (*Agent)(nil)
-	_ app.Compactor         = (*Agent)(nil)
-	_ app.PermissionChanger = (*Agent)(nil)
-	_ app.Metered           = (*Agent)(nil)
-	_ app.Linewise          = (*Agent)(nil)
-	_ app.Modeled           = (*Agent)(nil)
-	_ app.ModelDiscoverer   = (*Agent)(nil)
-	_ app.Accounted         = (*Agent)(nil)
-	_ app.Restricting       = (*Agent)(nil)
-	_ app.PlanReader        = (*Agent)(nil)
-	_ app.Resting           = (*Agent)(nil)
+	_ app.Agent              = (*Agent)(nil)
+	_ app.Compactor          = (*Agent)(nil)
+	_ app.PermissionChanger  = (*Agent)(nil)
+	_ app.Metered            = (*Agent)(nil)
+	_ app.Linewise           = (*Agent)(nil)
+	_ app.SessionModelSource = (*Agent)(nil)
+	_ app.Accounted          = (*Agent)(nil)
+	_ app.Restricting        = (*Agent)(nil)
+	_ app.PlanReader         = (*Agent)(nil)
+	_ app.Resting            = (*Agent)(nil)
 )
 
 // New prepares the plugin without starting agy.
@@ -196,7 +196,7 @@ func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir str
 		home:       home,
 		settings:   filepath.Join(settingsDir, "settings.json"),
 		keySet:     id == "" && hasKey(checkEnv),
-		keptModels: acpagent.NewProbedModels(keptPath, modelOption, effortOption, a.cfg.AgyVersion),
+		keptModels: acpagent.NewProbedModels(keptPath, modelOption, effortOption, a.cfg.modelCacheVersion()),
 	}
 	rt.keptModels.SetResolver(ResolveModel)
 	rt.plan = &agyplan.Reader{
@@ -235,6 +235,7 @@ func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir str
 	// The Node still decides each command approval in Dangerous.
 	inner.ModeFallback = map[string]string{"auto": "accept-edits"}
 	inner.ModelOption, inner.EffortOption = modelOption, effortOption
+	inner.CheckResumedModel = true
 	inner.Setup = rt.setup
 	inner.Config = rt.keptModels.KeepConfig
 	inner.DefaultModel = rt.keptModels.DefaultModel
@@ -408,6 +409,19 @@ func (a *Agent) Process(ctx context.Context) (*acp.Process, error) {
 // Models returns the cached models for the default login.
 func (a *Agent) Models(ctx context.Context) ([]*apppb.Model, error) {
 	return a.defaultRT.keptModels.Models(ctx)
+}
+
+// AccountModels reads only the runtime that learned these models during
+// a turn. A passive account probe would also run a sign-in check.
+func (a *Agent) AccountModels(ctx context.Context, providerID string) ([]*apppb.Model, error) {
+	a.mu.Lock()
+	rt := a.accounts[providerID]
+	busy := a.closed || a.deleting[providerID] || a.signing[providerID] != nil
+	a.mu.Unlock()
+	if busy || rt == nil {
+		return nil, nil
+	}
+	return rt.keptModels.Models(ctx)
 }
 
 // SetPermission changes the permission level of a running turn on the

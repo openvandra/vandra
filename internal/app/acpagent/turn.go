@@ -128,6 +128,9 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 		_, model = p.open.optionID(id, a.ModelOption)
 		rec.model = model
 	}
+	if a.CheckResumedModel && !compact && model != "" && s.Effort == "" {
+		_, rec.defaultEffort = p.open.optionID(id, a.EffortOption)
+	}
 	rec.cwd = s.Cwd
 	rec.mu.Unlock()
 	blocks, user := a.blocks(p, prompt)
@@ -225,7 +228,51 @@ func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Out
 		return "", err
 	}
 	a.opened(p, s.Native, setup, false)
+	if !a.CheckResumedModel || s.Model == "" {
+		return s.Native, nil
+	}
+	named, listed := modelChoices(setup.ConfigOptions, a.ModelOption, s.Model)
+	if named && !listed {
+		// A retry must check again, including after an explicit refresh.
+		// Finish closing before a retry can reopen the same native session.
+		p.open.mu.Lock()
+		p.open.remove(s.Native)
+		p.open.mu.Unlock()
+		if p.init.AgentCapabilities.CanClose() {
+			closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
+			defer cancel()
+			_ = p.p.CloseSession(closeCtx, s.Native)
+		}
+		return "", app.ErrModelUnavailable
+	}
+	if !named && s.Effort == "" {
+		_, model, _ := optionValue(setup.ConfigOptions, a.ModelOption)
+		_, effort, _ := optionValue(setup.ConfigOptions, a.EffortOption)
+		if model == s.Model && effort != "" && a.continuedDefault(s.Native, model, effort) {
+			p.open.mu.Lock()
+			if session := p.open.m[s.Native]; session != nil {
+				session.continuedEffort = effort
+			}
+			p.open.mu.Unlock()
+		}
+	}
 	return s.Native, nil
+}
+
+// Only a named list is evidence against a saved choice. Current can be stale.
+func modelChoices(opts []acp.ConfigOption, name, model string) (named, listed bool) {
+	for _, opt := range opts {
+		if opt.ID != name && opt.Category != name {
+			continue
+		}
+		for _, v := range opt.Options {
+			if v.Value == model {
+				return true, true
+			}
+			named = named || v.Value != ""
+		}
+	}
+	return named, false
 }
 
 // reopen opens a session this program has not: resumed where the agent
@@ -314,6 +361,9 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 		def, ok := p.open.defaultEffort(id, curModel)
 		if !ok {
 			def, ok = a.defaultEffortFor(curModel)
+		}
+		if !ok && !effortUncertain && s.Model == curModel && p.open.canContinueDefault(id, cur) {
+			return nil
 		}
 		if !ok {
 			var err error

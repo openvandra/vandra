@@ -86,6 +86,9 @@ type Agent struct {
 	// categories a session's model and effort set; empty, they cannot be
 	// chosen.
 	ModelOption, EffortOption string
+	// CheckResumedModel treats named choices on resume/load as authoritative
+	// even when the session still reports a removed model as current.
+	CheckResumedModel bool
 	// Setup, if set, is told what each session the agent opens says of
 	// itself; fresh says it is new, so its model is the agent's default.
 	Setup func(setup acp.SessionSetup, fresh bool)

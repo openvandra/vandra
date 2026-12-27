@@ -46,6 +46,7 @@ var kinds = []struct {
 	{"oauth_revoked", app.ErrOAuthRevoked},
 	{"signed_out", app.ErrSignedOut},
 	{"earlier_work", app.ErrEarlierWork},
+	{"model_unavailable", app.ErrModelUnavailable},
 	{"before_no_balance", app.ErrBeforeNoBalance},
 	{"before_revoked", app.ErrBeforeRevoked},
 	{"before_limited", app.ErrBeforeLimited},
@@ -57,6 +58,12 @@ var kinds = []struct {
 	{"wakes_unknown", app.ErrWakesUnknown},
 	{"wakes_durable", app.ErrWakesDurable},
 	{"canceled", context.Canceled},
+}
+
+// These errors attest that the prompt never reached the agent. Only some
+// of them are grounds for trying another member of an account pool.
+func refusedBeforeSubmission(err error) bool {
+	return app.RejectedBeforeExecution(err) || errors.Is(err, app.ErrEarlierWork) || errors.Is(err, app.ErrModelUnavailable)
 }
 
 type message struct {

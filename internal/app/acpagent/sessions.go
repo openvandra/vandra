@@ -30,6 +30,7 @@ type openSession struct {
 	effortUncertain    map[string]bool
 	effortUncertainAll bool
 	effortDirty        bool
+	continuedEffort    string
 	used               uint64
 	stopped            time.Time
 }
@@ -129,11 +130,16 @@ func (o *openSessions) evict(kept string) string {
 			oldest, at = k, v.used
 		}
 	}
-	if s := o.m[oldest]; s.mcp != nil {
+	o.remove(oldest)
+	return oldest
+}
+
+// remove forgets one open session under o.mu, leaving its native history intact.
+func (o *openSessions) remove(id string) {
+	if s := o.m[id]; s != nil && s.mcp != nil {
 		s.mcp.close()
 	}
-	delete(o.m, oldest)
-	return oldest
+	delete(o.m, id)
 }
 
 // stopping says whether to cancel a turn the agent began by itself in
@@ -260,6 +266,7 @@ func (o *openSessions) isEffortUncertain(id, model string) bool {
 // always sends it: a new model can offer its effort under another ID in
 // the same category, and the old ID must not linger.
 func (s *openSession) replaceConfig(opts []acp.ConfigOption) {
+	s.continuedEffort = ""
 	clear(s.config)
 	clear(s.categories)
 	for _, c := range opts {
@@ -313,7 +320,17 @@ func (o *openSessions) markEffortDirty(id string) {
 	defer o.mu.Unlock()
 	if s := o.m[id]; s != nil {
 		s.effortDirty = true
+		s.continuedEffort = ""
 	}
+}
+
+// The last turn's default can be continued unchanged, never applied to
+// another model or used to reset a later explicit selection.
+func (o *openSessions) canContinueDefault(id, effort string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	s := o.m[id]
+	return s != nil && effort != "" && s.continuedEffort == effort
 }
 
 // defaultEffort returns the recorded default effort for model in session id.

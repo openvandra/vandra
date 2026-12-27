@@ -62,6 +62,14 @@ func (a *App) runRecovering(id string, t *turn) error {
 			err = t.agent.(Compactor).Compact(t.ctx, t.ref, out)
 		default:
 			err = t.agent.Turn(t.ctx, t.ref, t.prompt, out)
+			rejected := errors.Is(err, ErrModelUnavailable)
+			if (err == nil || rejected) && t.lease != nil && t.pool == nil && t.lease.sessionModels != nil {
+				if p := t.ref.Provider; p == nil {
+					a.refreshSessionCatalog(t.lease.generation, rejected)
+				} else if isLocalAgentAccount(p.Kind) && (rejected || !hasNamedModels(t.accountModels)) {
+					a.refreshAccountCatalog(t.lease.generation, p.ID, t.homeVersion, t.accountModels)
+				}
+			}
 		}
 		if err == nil || t.ctx.Err() != nil {
 			return err
@@ -144,6 +152,7 @@ func (a *App) admitAttempt(id string, t *turn, retry bool) bool {
 
 func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 	var node string
+	_, learns := as[SessionModelSource](t.agent)
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
@@ -187,6 +196,11 @@ func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 		offered, known := a.models[s.GetAgent()]
 		list := slices.Clone(offered)
 		a.mu.Unlock()
+		if learns && t.ref.Provider == nil && t.pool == nil {
+			// A lazy agent may learn its models only by opening this
+			// session. Give it the exact saved choice to apply or reject.
+			known = hasNamedModels(list)
+		}
 		if t.ref.Provider != nil {
 			p, err := loadProvider(tx, t.ref.Provider.ID)
 			if isNotFound(err) {
@@ -213,7 +227,8 @@ func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 					return errProviderUnavailable
 				}
 				list = p.GetAccountModels()
-				known = len(list) > 0
+				t.accountModels = list
+				known = len(list) > 0 && (!learns || hasNamedModels(list))
 			} else if ids := modelsFor(p, d); len(ids) > 0 {
 				known = true
 				list = nil
@@ -223,7 +238,7 @@ func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 			}
 		}
 		if t.ref.Model != "" && !t.customModel && known && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == t.ref.Model }) {
-			return errModelUnavailable
+			return ErrModelUnavailable
 		}
 		return nil
 	})

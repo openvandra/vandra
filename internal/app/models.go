@@ -229,6 +229,14 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 			effort = ""
 		}
 	}
+	// Changing only effort does not make a saved choice a hand-typed ID,
+	// even while the first catalog is still missing.
+	learns := false
+	if (provider == "" || isAgentAccount) && model != "" {
+		gen := a.gens.currentOf(s.GetAgent())
+		learns = gen != nil && gen.sessionModels != nil
+	}
+	keepChoice := learns && s.GetModel() == model && s.GetProvider() == provider
 	if isBridge && !known {
 		if effort != "" && explicitEffort {
 			return invalid("the bridge models are not known; cannot validate effort")
@@ -240,15 +248,17 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 		i := slices.IndexFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
 		// An agent with its own provider catalog can take a typed id
 		// while its first list is still being discovered.
-		if len(list) == 0 && provider == "" {
+		if len(list) == 0 && provider == "" && !keepChoice {
 			if _, ok := as[ModelCataloger](a.agent(s.GetAgent())); !ok {
 				return invalid("agent " + s.GetAgent() + " offers no choice of model")
 			}
 		}
 		switch {
+		case i < 0 && effort != "" && learns && !hasNamedModels(list):
+			return invalid("refresh the model list before choosing an effort for an unknown model")
 		case i < 0 && effort != "":
 			return invalid("model " + model + " has no effort " + effort)
-		case i < 0 && !validModel(model):
+		case i < 0 && !keepChoice && !validModel(model):
 			// One not listed is the user's to name, as the agent takes it.
 			return invalid("a model id is up to 128 letters, digits and . _ - : / @ [ ]")
 		case i >= 0 && effort != "" && !slices.ContainsFunc(list[i].GetEfforts(), func(e *apppb.Effort) bool { return e.GetId() == effort }):
@@ -259,7 +269,11 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 		s.CompactWindow = 0
 	}
 	s.Provider, s.Model, s.Effort = provider, model, effort
-	s.CustomModel = known && model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
+	// Reselecting a now-listed ID makes it subject to later removals.
+	listed := slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
+	if !keepChoice || listed {
+		s.CustomModel = known && model != "" && !listed
+	}
 	if !isAgentAccount {
 		a.recent.note(s.GetAgent(), provider, model, time.Now().UnixMilli())
 	}
@@ -290,6 +304,12 @@ func (a *App) providerModels(tx state.Tx, agent string, p *apppb.Provider, d str
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.models[agent], true, nil
+}
+
+// An empty list or a placeholder for the agent's default says nothing
+// about which named models a session can still use.
+func hasNamedModels(list []*apppb.Model) bool {
+	return slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() != "" })
 }
 
 // namedDefault is the model list names first: the one the agent's own

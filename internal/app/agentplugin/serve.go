@@ -33,6 +33,7 @@ const (
 	capTerminalTitle  = "terminal_title"
 	capModels         = "models"
 	capDiscoverModels = "discoverModels"
+	capSessionModels  = "session_models"
 	capOwnProviders   = "own_providers"
 	capCommands       = "commands"
 	capAccount        = "account"
@@ -83,7 +84,7 @@ var capabilities = []string{
 	capSubagentState, capSubagentModel, capEngine, capPermit, capInstall, capShared, capTasking, capWaker, capDormant,
 	capArchiveStop, capCheckWakes, capPrune, capRecord, capCommandStop, capCommandPorts, capSignIn, capResting,
 	capRestrict, capRunning, capStops, capSettles, capHolds, capClaudeMemory, capFork, capPlanLimits, capForkPoints,
-	capAgentAccounts,
+	capAgentAccounts, capSessionModels,
 }
 
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
@@ -150,7 +151,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		}
 		out := &output{c: s.c, out: in.GetOut()}
 		err := a.Turn(ctx, sessionIn(in.GetSession()), promptIn(in.GetPrompt()), out)
-		if out.submitted.Load() && (app.RejectedBeforeExecution(err) || errors.Is(err, app.ErrEarlierWork)) {
+		if out.submitted.Load() && refusedBeforeSubmission(err) {
 			return nil, errors.New("agent reported a rejection after submission")
 		}
 		return nil, err
@@ -252,6 +253,15 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			return &apppb.PluginEmpty{}, aa.AccountDelete(ctx, in.GetProvider())
+		}
+	case "account-models":
+		if source, ok := a.(app.SessionModelSource); ok {
+			var in apppb.PluginAccountRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			models, err := source.AccountModels(ctx, in.GetProvider())
+			return &apppb.PluginModels{Models: models}, err
 		}
 	case "discoverModels":
 		if d, ok := a.(app.ModelDiscoverer); ok {
@@ -619,6 +629,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	}
 	_, discovers := a.(app.ModelDiscoverer)
 	has(discovers, capDiscoverModels)
+	_, learns := a.(app.SessionModelSource)
+	has(learns, capSessionModels)
 	_, plans := a.(app.PlanReader)
 	has(plans, capPlanLimits)
 	_, models := a.(app.Modeled)

@@ -2,47 +2,81 @@ package agyacp
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/openvandra/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/app/internal/agentfind"
 )
+
+// Locate-only discovery deliberately skips --version. Scope the model
+// cache to the installed executable without starting it or storing its path.
+// Leave the real version alone for plan reads and other consumers.
+func (cfg Config) modelCacheVersion() string {
+	if cfg.AgyVersion != "" || !filepath.IsAbs(cfg.Path) {
+		return cfg.AgyVersion
+	}
+	stamp := agentfind.StampPath(cfg.Path)
+	if stamp.Fingerprint == "" {
+		return ""
+	}
+	return fmt.Sprintf("file:%x", sha256.Sum256([]byte(stamp.Fingerprint)))
+}
 
 // closeTimeout bounds closing the session discovery opened.
 const closeTimeout = 5 * time.Second
 
-// DiscoverModels opens one empty session on the default login to learn its
-// catalog and the thinking levels of each model not yet known, only when a
-// person opens the picker.
+// DiscoverModels refreshes the default login on an explicit request.
 func (a *Agent) DiscoverModels(ctx context.Context) error {
-	return a.defaultRT.discoverModels(ctx, false)
+	return a.defaultRT.discoverModels(ctx)
 }
 
-// discoverModels opens one empty session on rt to learn the account's catalog,
-// tier, and the thinking levels of each model not yet known. It sends no
-// prompt. A model that could not be probed stays unknown, offering no levels,
-// and is probed again once its wait is over. When learnTier is true, an empty
-// session is also opened if the account's tier has not yet been seen in this
-// run (such as after sign-in or an explicit refresh).
-func (rt *accountRuntime) discoverModels(ctx context.Context, learnTier bool) error {
-	rt.discoverMu.Lock()
-	defer rt.discoverMu.Unlock()
+type modelDiscovery struct {
+	done    chan struct{}
+	err     error
+	aborted bool
+}
+
+// A complete cache can still be stale. Share only an overlapping query on
+// this account. A caller whose leader was canceled can make its own query.
+func (rt *accountRuntime) discoverModels(ctx context.Context) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		rt.discoverMu.Lock()
+		if current := rt.discovery; current != nil {
+			rt.discoverMu.Unlock()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-current.done:
+				if current.aborted {
+					continue
+				}
+				return current.err
+			}
+		}
+		current := &modelDiscovery{done: make(chan struct{})}
+		rt.discovery = current
+		rt.discoverMu.Unlock()
+
+		current.err = rt.queryModels(ctx)
+		current.aborted = current.err != nil && ctx.Err() != nil
+		rt.discoverMu.Lock()
+		rt.discovery = nil
+		close(current.done)
+		rt.discoverMu.Unlock()
+		return current.err
+	}
+}
+
+// One empty session learns the current choices and tier. Only missing
+// thinking levels whose backoff has expired need a per-model probe.
+func (rt *accountRuntime) queryModels(ctx context.Context) error {
 	now := rt.agent.now()
-	unprobed, known := rt.keptModels.Unprobed()
-	needTier := false
-	if learnTier {
-		rt.mu.Lock()
-		needTier = rt.tier == (Tier{})
-		rt.mu.Unlock()
-	}
-	if known && !needTier {
-		due := false
-		for _, m := range unprobed {
-			due = due || !rt.waits.waiting(probeKey{rt.agent.cfg.AgyVersion, m}, now)
-		}
-		if !due {
-			return nil
-		}
-	}
 	rt.cancelIdleReap()
 	done := rt.acp.EnterActivity()
 	defer done()

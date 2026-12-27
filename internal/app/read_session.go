@@ -196,10 +196,7 @@ func failureNotice(tx state.Tx, id string, failed int64, head state.LogPage) (st
 	if anchor.GetEnd() != head.Head || !bytes.Equal(anchor.Epoch, head.Epoch[:]) {
 		return "", nil
 	}
-	if t.GetOutcome().GetCode() == "folder_unavailable" {
-		return "The latest message did not reach the agent because the session folder was unavailable.", nil
-	}
-	return "The latest turn failed without recording a message in the transcript.", nil
+	return unrecordedNotice(t.GetOutcome().GetCode()), nil
 }
 
 // readCursor is where a read left off: the transcript's epoch, then the

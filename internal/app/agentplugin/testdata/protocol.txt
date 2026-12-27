@@ -27,6 +27,7 @@ capability reattach
 capability receipts
 capability resting
 capability restricts
+capability session_models
 capability settles
 capability shared
 capability sign_in
@@ -140,6 +141,7 @@ error-kind canceled
 error-kind earlier_work
 error-kind fork_point
 error-kind lost_track
+error-kind model_unavailable
 error-kind no_turn
 error-kind oauth_expired
 error-kind oauth_revoked
@@ -832,6 +834,7 @@ node-calls $/cancel detached id
 node-calls $/cancel id
 node-calls account
 node-calls account-delete provider
+node-calls account-models provider
 node-calls account-probe discover provider
 node-calls account-sign-in expectedEmail out provider
 node-calls awake id

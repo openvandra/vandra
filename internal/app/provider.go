@@ -517,6 +517,11 @@ func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
 			return err
 		}
 		defer a.endAccountDelete(p.GetId())
+		if gen := a.gens.currentOf(p.GetAgent()); gen != nil {
+			a.mu.Lock()
+			delete(gen.readAccounts, p.GetId())
+			a.mu.Unlock()
+		}
 		if err := queueAccountCleanup(tx, p.GetAgent(), p.GetId()); err != nil {
 			return err
 		}

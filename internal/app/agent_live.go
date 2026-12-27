@@ -138,6 +138,22 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 	a.pokeLedger()
 }
 
+// Opening a session can fill an empty catalog or disprove a cached choice.
+func (a *App) refreshSessionCatalog(gen *generation, rejected bool) {
+	if gen.sessionModels == nil {
+		return
+	}
+	a.mu.Lock()
+	read := !gen.readDefault && (rejected || !hasNamedModels(a.models[gen.ID]))
+	if read {
+		gen.readDefault = true
+	}
+	a.mu.Unlock()
+	if read {
+		gen.modelPoke.wake()
+	}
+}
+
 // agentIDs are the ids of the agents registered now, sorted.
 func (a *App) agentIDs() []string {
 	var ids []string

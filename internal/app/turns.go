@@ -40,6 +40,8 @@ type turn struct {
 	homeVersion string
 	customModel bool
 	agent       Agent
+	// The account catalog at dispatch, to avoid replacing a later refresh.
+	accountModels []*apppb.Model
 	// lease holds the generation agent belongs to while the turn runs.
 	lease *lease
 	ref   SessionRef
@@ -637,6 +639,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	}
 	if unconfirmed {
 		status, msg, code, err = apppb.TurnStatus_TURN_STATUS_FAILED, ErrSteerUnconfirmed.Error(), "", ErrSteerUnconfirmed
+	}
+	if status == apppb.TurnStatus_TURN_STATUS_FAILED && t.record.GetUnrecorded() && !recorded && !t.record.GetCompaction() {
+		slog.Warn("turn failed without a transcript message", "session", id, "turn", t.record.GetId(), "code", code, "reason", unrecordedNotice(code))
 	}
 	login := turnLogin(status, used, err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil

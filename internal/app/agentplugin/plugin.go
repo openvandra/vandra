@@ -339,6 +339,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capTerminalTitle)
 	case reflect.TypeFor[app.TerminalAgent]():
 		return info.GetTerminalProgram() != ""
+	case reflect.TypeFor[app.SessionModelSource]():
+		return has(capSessionModels) && has(capModels) && has(capDiscoverModels)
 	case reflect.TypeFor[app.ModelDiscoverer]():
 		return has(capDiscoverModels)
 	case reflect.TypeFor[app.PlanReader]():
@@ -489,7 +491,7 @@ func (p *Plugin) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, 
 	}
 	err = c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
 	// A lost RPC reply is still an uncertain submission.
-	if !app.RejectedBeforeExecution(err) && !errors.Is(err, app.ErrEarlierWork) {
+	if !refusedBeforeSubmission(err) {
 		out.Submitted()
 	}
 	return err
@@ -554,8 +556,12 @@ func (p *Plugin) Models(ctx context.Context) ([]*apppb.Model, error) {
 }
 
 func (p *Plugin) ModelCatalog(ctx context.Context) (*apppb.PluginModels, error) {
+	call := p.call
+	if p.Declares(reflect.TypeFor[app.SessionModelSource]()) {
+		call = p.callRunning
+	}
 	var got apppb.PluginModels
-	if err := p.call(ctx, "models", &apppb.PluginEmpty{}, &got); err != nil {
+	if err := call(ctx, "models", &apppb.PluginEmpty{}, &got); err != nil {
 		return nil, err
 	}
 	if !p.Declares(reflect.TypeFor[app.ModelCataloger]()) {
@@ -1073,6 +1079,23 @@ func (p *Plugin) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 
 func (p *Plugin) DiscoverModels(ctx context.Context) error {
 	return p.call(ctx, "discoverModels", &apppb.PluginEmpty{}, &apppb.PluginEmpty{})
+}
+
+// Passive catalog reads must not start a plugin that has since stopped.
+func (p *Plugin) callRunning(ctx context.Context, method string, in, out proto.Message) error {
+	p.mu.Lock()
+	c, closed := p.c, p.closed
+	p.mu.Unlock()
+	if closed || c == nil || c.stopped() {
+		return ErrStopped
+	}
+	return c.call(ctx, method, in, out)
+}
+
+func (p *Plugin) AccountModels(ctx context.Context, providerID string) ([]*apppb.Model, error) {
+	var got apppb.PluginModels
+	err := p.callRunning(ctx, "account-models", &apppb.PluginAccountRef{Provider: providerID}, &got)
+	return got.GetModels(), err
 }
 
 func (p *Plugin) AgentAccounts() bool {

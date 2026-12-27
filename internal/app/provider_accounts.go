@@ -502,20 +502,76 @@ func (a *App) probeLocalAccounts(ctx context.Context, agentFilter string, discov
 	}
 }
 
+type accountProbeKey struct {
+	id, version string
+}
+
+// A queued probe may have waited behind an update or a sign-in.
+func (a *App) probeTarget(tx state.Tx, gen *generation, key accountProbeKey) (*apppb.Provider, error) {
+	if a.gens.currentOf(gen.ID) != gen || a.providerSigningIn(key.id) {
+		return nil, nil
+	}
+	p, err := loadProvider(tx, key.id)
+	if isNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !isLocalAgentAccount(p.GetKind()) || p.GetAgent() != gen.ID || p.GetKeyVersion() != key.version {
+		return nil, nil
+	}
+	return p, nil
+}
+
 func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, versionBefore string, discover bool) {
+	gen := a.gens.currentOf(agentID)
+	if gen == nil {
+		return
+	}
+	key := accountProbeKey{providerID, versionBefore}
+	if discover {
+		// Share the entire explicit check, including the login status query
+		// that precedes model discovery. A later click always checks again.
+		a.mu.Lock()
+		if gen.accountProbes[key] {
+			a.mu.Unlock()
+			return
+		}
+		if gen.accountProbes == nil {
+			gen.accountProbes = make(map[accountProbeKey]bool)
+		}
+		gen.accountProbes[key] = true
+		a.mu.Unlock()
+		defer func() {
+			a.mu.Lock()
+			delete(gen.accountProbes, key)
+			a.mu.Unlock()
+		}()
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, offerTimeout)
 	defer cancel()
 	held, err := a.gens.acquire(probeCtx, agentID)
 	if err != nil {
 		return
 	}
+	defer held.release()
+	if held.generation != gen {
+		return
+	}
+	var target *apppb.Provider
+	if err := a.srv.Update(probeCtx, func(tx state.Tx) error {
+		var err error
+		target, err = a.probeTarget(tx, gen, key)
+		return err
+	}); err != nil || target == nil {
+		return
+	}
 	aa, ok := as[AgentAccounts](held.Agent)
 	if !ok || !aa.AgentAccounts() {
-		held.release()
 		return
 	}
 	res, err := aa.AccountProbe(probeCtx, providerID, discover)
-	held.release()
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Warn("local agent account probe failed", "agent", agentID, "provider", providerID)
@@ -527,18 +583,9 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 	}
 	var cancelPlan bool
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
-		if a.providerSigningIn(providerID) {
-			return nil
-		}
-		p, err := loadProvider(tx, providerID)
-		if isNotFound(err) {
-			return nil
-		}
-		if err != nil {
+		p, err := a.probeTarget(tx, gen, key)
+		if err != nil || p == nil {
 			return err
-		}
-		if !isLocalAgentAccount(p.GetKind()) || p.GetAgent() != agentID || p.GetKeyVersion() != versionBefore {
-			return nil
 		}
 		if res.GetSignedOut() {
 			if p.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
@@ -787,4 +834,69 @@ func (a *App) triggerAccountPlanRead(agentID, providerID, version string) {
 	if a.plans.start(providerID, version, "") {
 		go a.readAccountPlansAsked(run, agentID, providerID)
 	}
+}
+
+// refreshAccountCatalog copies what the turn learned without a status
+// probe or a new process. Only spend the read after acquiring the lease.
+func (a *App) refreshAccountCatalog(gen *generation, id, version string, before []*apppb.Model) {
+	a.mu.Lock()
+	run := a.runCtx
+	seen, already := gen.readAccounts[id]
+	a.mu.Unlock()
+	if run == nil || gen.sessionModels == nil || (already && seen == version) {
+		return
+	}
+	key := accountProbeKey{id, version}
+	target := func(tx state.Tx) (*apppb.Provider, error) {
+		p, err := a.probeTarget(tx, gen, key)
+		if err != nil || p == nil || p.GetState() != apppb.AgentState_AGENT_STATE_READY || !modelsEqual(p.GetAccountModels(), before) {
+			return nil, err
+		}
+		return p, nil
+	}
+	a.turns.Go(func() {
+		ctx, cancel := context.WithTimeout(run, 5*time.Second)
+		defer cancel()
+		held, err := a.gens.acquire(ctx, gen.ID)
+		if err != nil {
+			return
+		}
+		defer held.release()
+		if held.generation != gen {
+			return
+		}
+		var read bool
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			if p, err := target(tx); err != nil || p == nil {
+				return err
+			}
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if seen, ok := gen.readAccounts[id]; ok && seen == version {
+				return nil
+			}
+			if gen.readAccounts == nil {
+				gen.readAccounts = make(map[string]string)
+			}
+			gen.readAccounts[id] = version
+			read = true
+			return nil
+		}); err != nil || !read {
+			return
+		}
+		list, err := gen.sessionModels.AccountModels(ctx, id)
+		if err != nil || !hasNamedModels(list) {
+			return
+		}
+		list = a.withFamilies(bounded(list))
+		_ = a.srv.Update(ctx, func(tx state.Tx) error {
+			p, err := target(tx)
+			if err != nil || p == nil {
+				return err
+			}
+			p.AccountModels = list
+			p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
+			return putMessage(tx, providers, id, p)
+		})
+	})
 }

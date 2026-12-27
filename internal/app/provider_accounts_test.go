@@ -37,6 +37,8 @@ type localAccountGate struct {
 	signInFn        func(ctx context.Context, providerID, expectedEmail string, challenge func(context.Context, SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error)
 	turnHook        func(ctx context.Context, s SessionRef, p Prompt, out Output) (handled bool, err error)
 
+	modelReads    []string
+	modelReadHook func()
 	turnProviders []string // "" for default, provider.ID for added account
 	permProviders []string
 	deleted       []string
@@ -938,10 +940,18 @@ func TestLocalAccountModelsRestrictionsPermissionAndRefresh(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	checkTurn := &turn{ref: SessionRef{ID: sA, Model: "default-only-model", Provider: &Provider{ID: acctA, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}}}
-	if err := f.app.checkTurnChoice(f.ctx, sA, checkTurn); !errors.Is(err, errModelUnavailable) {
-		t.Fatalf("checkTurnChoice borrowed default model: %v, want errModelUnavailable", err)
+	checkTurn := &turn{agent: lg, ref: SessionRef{ID: sA, Model: "default-only-model", Provider: &Provider{ID: acctA, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}}}
+	if err := f.app.checkTurnChoice(f.ctx, sA, checkTurn); !errors.Is(err, ErrModelUnavailable) {
+		t.Fatalf("checkTurnChoice borrowed default model: %v, want ErrModelUnavailable", err)
 	}
+
+	// A placeholder from a passive probe does not revoke a saved choice.
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Gemini Enterprise", nil, []*apppb.Model{{Name: "Default"}})
+	checkTurn.ref.Model = "acct-only-model"
+	if err := f.app.checkTurnChoice(f.ctx, sA, checkTurn); err != nil || checkTurn.ref.Provider.ID != acctA {
+		t.Fatalf("cold local account rejected or rerouted: %v", err)
+	}
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Gemini Enterprise", nil, []*apppb.Model{{Id: "acct-only-model"}})
 
 	// Output.Account on acctA updates providers/<acctA> and NEVER overwrites agents/gate.
 	// Also test SetPermission mid-turn carries s.Provider.ID == acctA.
@@ -1698,5 +1708,131 @@ func TestWokenNilStartingAccountLeavesNoStartingCount(t *testing.T) {
 	}
 	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetTurns() != 0 {
 		t.Fatalf("woken with nil startingAccount mutated session: state=%v turns=%d", s.GetState(), s.GetTurns())
+	}
+}
+
+func (a *localAccountGate) DiscoverModels(context.Context) error { return nil }
+
+func (a *localAccountGate) AccountModels(_ context.Context, id string) ([]*apppb.Model, error) {
+	a.mu.Lock()
+	a.modelReads = append(a.modelReads, id)
+	hook := a.modelReadHook
+	a.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return []*apppb.Model{{Id: id}}, nil
+}
+
+func TestEffortResetKeepsListedModel(t *testing.T) {
+	for _, provider := range []string{"", uri.NewID().String()} {
+		for _, cold := range [][]*apppb.Model{nil, {{Name: "Default"}}} {
+			t.Run("account="+provider, func(t *testing.T) {
+				f, lg := newLocalAccountFixture(t)
+				waitModels(t, f)
+				if provider != "" {
+					saveLocalAccount(t, f, provider, "Extra", "gate")
+				}
+				set := func(list []*apppb.Model) {
+					if provider != "" {
+						seedReadyLocalAccount(t, f, provider, "a@example.com", "Extra", nil, list)
+						return
+					}
+					f.app.mu.Lock()
+					f.app.models["gate"] = list
+					f.app.mu.Unlock()
+				}
+				set([]*apppb.Model{{Id: "big", Efforts: []*apppb.Effort{{Id: "low"}}}})
+				f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: provider, Cwd: t.TempDir(), Model: "big", Effort: "low"})
+				set(cold)
+				f.must("session.update", &apppb.UpdateSession{SessionId: sid, Effort: proto.String("")})
+				s := f.session(sid)
+				if s.CustomModel || s.Model != "big" || s.Provider != provider || s.Effort != "" {
+					t.Errorf("effort reset changed the choice: %v", s)
+				}
+				set([]*apppb.Model{{Id: "other"}})
+				tr := &turn{agent: lg, ref: SessionRef{ID: sid, Model: s.Model}, customModel: s.CustomModel}
+				if provider != "" {
+					tr.ref.Provider = &Provider{ID: provider, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}
+				}
+				if err := f.app.checkTurnChoice(f.ctx, sid, tr); !errors.Is(err, ErrModelUnavailable) {
+					t.Fatalf("removed model after reset: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestTurnReadsOnlyItsLocalAccountModels(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	id := uri.NewID().String()
+	saveLocalAccount(t, f, id, "Extra", "gate")
+	seedReadyLocalAccount(t, f, id, "a@example.com", "Extra", nil, []*apppb.Model{{Name: "Default"}})
+	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: id, Cwd: t.TempDir()})
+	lg.release <- nil
+	f.send(sid, "one")
+	f.waitIdle(sid)
+	if s := f.session(sid); s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
+		t.Fatal(s.LastTurn)
+	}
+	f.eventually("local catalog", func() bool {
+		models := loadProviderRow(t, f, id).GetAccountModels()
+		return len(models) == 1 && models[0].GetId() == id
+	})
+	// A late read from an older sign-in must not overwrite a cold row.
+	changeLogin := func() string {
+		version := newKeyVersion()
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			p, err := loadProvider(tx, id)
+			if err != nil {
+				return err
+			}
+			p.KeyVersion, p.AccountModels = version, nil
+			return putMessage(tx, providers, id, p)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return version
+	}
+	version := changeLogin()
+	started, release := make(chan struct{}, 2), make(chan struct{})
+	lg.mu.Lock()
+	lg.modelReadHook = func() {
+		started <- struct{}{}
+		select {
+		case <-release:
+		case <-f.ctx.Done():
+		}
+	}
+	lg.mu.Unlock()
+	gen, lift, err := f.app.gens.gate("gate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lift()
+	for range 2 {
+		f.app.refreshAccountCatalog(gen, id, version, nil)
+	}
+	lift()
+	select {
+	case <-started:
+	case <-f.ctx.Done():
+		t.Fatal("no read after the gate lifted")
+	}
+	changeLogin()
+	close(release)
+	f.eventually("stale read finished", func() bool {
+		lg.mu.Lock()
+		n := len(lg.modelReads)
+		lg.mu.Unlock()
+		return n >= 2 && f.app.gens.leasedWhere(func(g *generation) bool { return g == gen }) == 0
+	})
+	if models := loadProviderRow(t, f, id).GetAccountModels(); len(models) != 0 {
+		t.Fatalf("stale catalog: %v", models)
+	}
+	lg.mu.Lock()
+	defer lg.mu.Unlock()
+	if !slices.Equal(lg.modelReads, []string{id, id}) {
+		t.Fatal(lg.modelReads)
 	}
 }
