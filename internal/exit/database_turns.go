@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"log/slog"
 	"time"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -46,9 +45,9 @@ func (r *turnRecord) event(ev *apppb.BridgeEvent) {
 		r.reason = f.Reason
 	}
 }
-func (d *Database) finish(r *turnRecord, err error) {
+func (d *Database) finish(r *turnRecord, err error) bool {
 	if r.checkpoint && err == nil {
-		return
+		return true
 	}
 	if err != nil && r.outcome != "cancelled" {
 		r.outcome = "failed"
@@ -60,9 +59,7 @@ func (d *Database) finish(r *turnRecord, err error) {
 			r.outcome = "cancelled"
 		}
 	}
-	if err := d.insertTurn(r, time.Now()); err != nil {
-		slog.Error("Exit usage not recorded")
-	}
+	return d.insertTurn(r, time.Now()) == nil
 }
 
 func (d *Database) insertTurn(r *turnRecord, end time.Time) error {

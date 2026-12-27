@@ -28,7 +28,6 @@ func (w *Windows) listed(e *apppb.Engine) []*apppb.EngineWindow {
 		return nil
 	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	var out []*apppb.EngineWindow
 	changed := false
 	for k, n := range w.m {
@@ -53,8 +52,8 @@ func (w *Windows) listed(e *apppb.Engine) []*apppb.EngineWindow {
 		}
 		out = append(out, &apppb.EngineWindow{Provider: k.provider, Model: k.model, Window: n})
 	}
-	if changed {
-		w.save()
-	}
+	saved := !changed || w.save()
+	w.mu.Unlock()
+	reportWindowSave(saved)
 	return out
 }

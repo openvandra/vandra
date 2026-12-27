@@ -35,8 +35,8 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 	// answer, which has its own.
 	var record *turnRecord
 	defer func() {
-		if record != nil {
-			h.Database.finish(record, result)
+		if record != nil && !h.Database.finish(record, result) {
+			slog.Error("Exit usage not recorded")
 		}
 		if result != nil && !errors.Is(result, errFollowed) {
 			slog.Info("exit turn failed", append(exitCause(result).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
@@ -152,7 +152,7 @@ var errFollowed = errors.New("exit: followed")
 
 // run answers turn into a, on ctx, which the requester's link dropping
 // does not end: its asking to stop, a grant's end or KeepAnswersFor do.
-func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answers *Answers, a *answer, peer keywire.Peer,
+func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage) bool, answers *Answers, a *answer, peer keywire.Peer,
 	open *apppb.EngineOpen, e bridge.Engine, engine *bridge.Provider, turn *apppb.BridgeTurn, record *turnRecord, began, receivedAt time.Time) {
 	defer clear(turn.SealKey)
 	run, hosted := ctx.(runContext)
@@ -195,9 +195,10 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 			// SQLite writer must not also prevent saving grants.json.
 			run.host.runs.Add(1)
 		}
-		finish(usage)
+		grantSaved := finish(usage)
+		historySaved := true
 		if record != nil {
-			h.Database.finish(record, err)
+			historySaved = h.Database.finish(record, err)
 			if hosted {
 				run.host.runs.Done()
 			}
@@ -210,6 +211,12 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 			told = followedError{told}
 		}
 		answers.end(a, told, whole && err == nil)
+		if !grantSaved {
+			slog.Error("recording Exit grant usage failed")
+		}
+		if !historySaved {
+			slog.Error("Exit usage not recorded")
+		}
 		if err != nil {
 			slog.Info("exit turn failed", append(exitCause(err).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
 		}
@@ -222,7 +229,11 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 	var events sync.Mutex
 	err := e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
 		events.Lock()
-		defer events.Unlock()
+		windowSaved := true
+		defer func() {
+			events.Unlock()
+			reportWindowSave(windowSaved)
+		}()
 		mu.Lock()
 		if settled {
 			mu.Unlock()
@@ -240,13 +251,19 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		mu.Unlock()
 
 		if n := reportedWindow(ev); n > 0 && h.Windows != nil && h.windowAllowed(ctx, open.GetAgent(), engine, turn.GetModel()) {
+			// A window writer can be slow. Wait for it before taking the
+			// settlement lock, and release that lock before persistence.
+			w := h.Windows
+			w.mu.Lock()
 			mu.Lock()
 			done := settled
+			changed := !done && w.learnLocked(open.GetAgent(), open.GetProvider(), turn.GetModel(), n)
 			mu.Unlock()
+			windowSaved = !changed || w.save()
+			w.mu.Unlock()
 			if done {
 				return context.Canceled
 			}
-			h.Windows.Learn(open.GetAgent(), open.GetProvider(), turn.GetModel(), n)
 		}
 		terminal := ev.GetStop() != nil || ev.GetError() != nil || ev.GetNativeNeeded() != nil
 		if peer.Role == keywire.RoleGuest {

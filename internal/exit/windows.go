@@ -71,21 +71,30 @@ func (w *Windows) Keep(db *Database) error {
 
 // Learn keeps model's window, answered by agent with provider.
 func (w *Windows) Learn(agent, provider, model string, n int64) {
-	if w == nil || n <= 0 || n > maxWindow || len(agent) > 512 || len(provider) > 512 || len(model) > 512 {
+	if w == nil {
 		return
 	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	saved := !w.learnLocked(agent, provider, model, n) || w.save()
+	w.mu.Unlock()
+	reportWindowSave(saved)
+}
+
+// learnLocked only changes memory. The caller holds w.mu through save.
+func (w *Windows) learnLocked(agent, provider, model string, n int64) bool {
+	if n <= 0 || n > maxWindow || len(agent) > 512 || len(provider) > 512 || len(model) > 512 {
+		return false
+	}
 	if w.m == nil {
 		w.m = map[windowKey]int64{}
 	}
 	k := windowKey{agent, provider, model}
 	old, ok := w.m[k]
 	if old == n || !ok && len(w.m) >= maxWindows {
-		return
+		return false
 	}
 	w.m[k] = n
-	w.save()
+	return true
 }
 
 // AccountDigest binds local observations to the native sign-in and plan
@@ -105,7 +114,11 @@ func (w *Windows) SignedIn(agent, digest string) bool {
 		return false
 	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	saved := true
+	defer func() {
+		w.mu.Unlock()
+		reportWindowSave(saved)
+	}()
 	if w.accounts == nil {
 		w.accounts = map[string]string{}
 	}
@@ -124,7 +137,8 @@ func (w *Windows) SignedIn(agent, digest string) bool {
 			}
 		}
 	}
-	if w.save() {
+	saved = w.save()
+	if saved {
 		return true
 	}
 	// Retry the change on the next probe.
@@ -138,14 +152,13 @@ func (w *Windows) SignedIn(agent, digest string) bool {
 
 // save is called with w.mu held.
 func (w *Windows) save() bool {
-	if w.database == nil {
-		return true
-	}
-	if err := w.database.saveWindows(w.m, w.accounts); err != nil {
+	return w.database == nil || w.database.saveWindows(w.m, w.accounts) == nil
+}
+
+func reportWindowSave(saved bool) {
+	if !saved {
 		slog.Error("Exit model windows not kept")
-		return false
 	}
-	return true
 }
 
 // of are agent's windows.

@@ -3,7 +3,6 @@ package exit
 import (
 	"context"
 	"encoding/hex"
-	"log/slog"
 	"math"
 	"time"
 
@@ -24,7 +23,7 @@ type runContext struct {
 	host *Host
 }
 
-func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage), error) {
+func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage) bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	r, err := h.check(p, o)
@@ -66,12 +65,12 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 	}
 	turns[turn] = struct{}{}
 	h.runs.Add(1)
-	return runContext{ctx, h}, func(usage *apppb.BridgeUsage) {
+	return runContext{ctx, h}, func(usage *apppb.BridgeUsage) bool {
 		cancel()
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if _, live := turns[turn]; !live {
-			return
+			return true
 		}
 		defer h.runs.Done()
 		delete(turns, turn)
@@ -85,9 +84,10 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 			r.Grant.CacheWriteTokens = saturate(r.Grant.CacheWriteTokens, usage.CacheWrite)
 			if err := h.file.save(h.records); err != nil {
 				r.Grant.InputTokens, r.Grant.OutputTokens, r.Grant.CacheWriteTokens = input, output, written
-				slog.Error("recording Exit grant usage failed")
+				return false
 			}
 		}
+		return true
 	}, nil
 }
 func saturate(total, used int64) int64 { return total + min(max(0, used), math.MaxInt64-total) }

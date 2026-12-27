@@ -175,7 +175,7 @@ func (block blockedIO) Models(context.Context) map[string][]*apppb.Model {
 }
 
 func TestExitSettlesWithBlockedIO(t *testing.T) {
-	for _, stage := range []string{"log", "catalog"} {
+	for _, stage := range []string{"log", "catalog", "window"} {
 		t.Run(stage, func(t *testing.T) {
 			dir := t.TempDir()
 			h, peer, open := hostWithGrant(t, dir)
@@ -191,10 +191,22 @@ func TestExitSettlesWithBlockedIO(t *testing.T) {
 			}))
 			e := closingEngine{}
 			s := Server{Grants: h, Limits: e, Database: db}
-			if stage == "catalog" {
-				s.Catalog, s.Windows = block, &Windows{}
-			} else {
+			unblock := func() { close(release) }
+			switch stage {
+			case "log":
 				e.reported = make(chan struct{})
+			case "catalog":
+				s.Catalog, s.Windows = block, &Windows{}
+			case "window":
+				s.Windows = &Windows{}
+				if err := s.Windows.Keep(db); err != nil {
+					t.Fatal(err)
+				}
+				s.Windows.Learn("gate", "", "synthetic", 500)
+				s.Windows.mu.Lock()
+				unblock = s.Windows.mu.Unlock
+				// Let the catalog return, but hold the window lock past shutdown.
+				s.Catalog = blockedIO(func() { close(entered) })
 			}
 			var answers Answers
 			a, _, err := answers.join([32]byte{1}, 0, false, nil, 0)
@@ -237,14 +249,26 @@ func TestExitSettlesWithBlockedIO(t *testing.T) {
 				t.Errorf("shutdown waited for blocked %s", stage)
 			}
 			checkSavedUsage(t, dir)
-			close(release)
+			unblock()
 			<-returned
 			<-stopped
 			checkSavedUsage(t, dir)
-			if stage == "catalog" {
+			if stage != "log" {
 				events, _, _, _, _ := answers.next(a, 0)
-				if len(events) != 1 || window(s.Windows, "gate", "", "synthetic") != 0 {
-					t.Error("late catalog result changed the answer or window")
+				if len(events) != 1 {
+					t.Error("late event changed the answer")
+				}
+			}
+			if stage == "catalog" && window(s.Windows, "gate", "", "synthetic") != 0 {
+				t.Error("late catalog result changed the window")
+			}
+			if stage == "window" {
+				var reopened Windows
+				keepWindows(t, &reopened, filepath.Join(dir, "exit.db"))
+				live := window(s.Windows, "gate", "", "synthetic")
+				disk := window(&reopened, "gate", "", "synthetic")
+				if live != 500 || disk != 500 {
+					t.Errorf("window after shutdown: memory %d, disk %d, want 500 in both", live, disk)
 				}
 			}
 		})
