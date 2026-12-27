@@ -82,6 +82,9 @@ func callOpConn(ctx context.Context, c net.Conn, line string) ([]byte, error) {
 	}
 	answer = strings.TrimSpace(answer)
 	if msg, ok := strings.CutPrefix(answer, "error: "); ok {
+		if msg == "timeout" || strings.HasPrefix(msg, "timeout:") {
+			return nil, fmt.Errorf("%w: %s", ErrUncertain, msg)
+		}
 		return nil, errors.New(msg)
 	}
 	return []byte(answer), nil

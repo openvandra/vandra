@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/openvandra/vandra/internal/apppb"
@@ -19,18 +20,17 @@ const sessionUsage = `usage:
   vandra session list [--dir DIR] [--limit N] [--cursor C] [--json]
   vandra session new [--dir DIR] [--op OP] [--agent ID] [--cwd DIR] [--title TEXT]
                      [--model ID] [--effort ID] [--provider ID] [--permission ID]
-                     [--file PATH ...] [--follow] [--wait DURATION] [--timeout DURATION]
-                     [--json] [<text> | -]
-  vandra session send [--dir DIR] [--op OP] [--file PATH ...] [--steer] [--follow]
-                      [--wait DURATION] [--timeout DURATION] [--json] <session> [<text> | -]
+                     [--file PATH ...] [--timeout DURATION] [--json] [<text> | -]
+  vandra session send [--dir DIR] [--op OP] [--file PATH ...] [--steer]
+                      [--timeout DURATION] [--json] <session> [<text> | -]
   vandra session read [--dir DIR] [--limit N] [--before CURSOR] [--json] <session>
-  vandra session follow [--dir DIR] [--cursor CURSOR] [--wait DURATION] [--json] <session>
   vandra session cancel [--dir DIR] [--op OP] [--timeout DURATION] [--json] <session>
   vandra session archive [--dir DIR] [--op OP] [--cascade] [--timeout DURATION] [--json] <session>
 
-Exit codes: 0 success, 1 failure, 2 usage error, 4 waiting for approval, 5 uncertain outcome.
-Mutating commands draw an --op id if omitted; on timeout or disconnect the outcome is
-uncertain and is never auto-resent. Retry with the same --op to check or complete once.`
+Exit codes: 0 success, 1 failure, 2 usage error, 5 uncertain outcome.
+Mutating commands draw an --op id if omitted. The Node deduplicates retries with the
+same --op only under the same CLI device identity and within its retention window;
+on timeout or disconnect check state with 'vandra session read' before retrying.`
 
 func runSession(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
@@ -59,8 +59,6 @@ func sessionCommand(ctx context.Context, args []string, makeClient func(dir stri
 		return runSessionSend(ctx, rest, makeClient, stdin, stdout, stderr)
 	case "read":
 		return runSessionRead(ctx, rest, makeClient, stdout)
-	case "follow":
-		return runSessionFollow(ctx, rest, makeClient, stdout, stderr)
 	case "cancel":
 		return runSessionCancel(ctx, rest, makeClient, stdout, stderr)
 	case "archive":
@@ -192,18 +190,29 @@ func runSessionRead(ctx context.Context, args []string, makeClient func(string) 
 	if err := protojson.Unmarshal(answer, &read); err != nil {
 		return errors.New("invalid session read answer from Node")
 	}
-	if *asJSON {
-		turns := make([]map[string]string, 0, len(read.GetTurns()))
-		for _, t := range read.GetTurns() {
-			turns = append(turns, map[string]string{"role": t.GetRole(), "text": t.GetText()})
+	anyTruncated := false
+	turnsJSON := make([]map[string]any, 0, len(read.GetTurns()))
+	for _, t := range read.GetTurns() {
+		cut := isReadTurnTruncated(t.GetText())
+		if cut {
+			anyTruncated = true
 		}
+		turnsJSON = append(turnsJSON, map[string]any{
+			"role":      t.GetRole(),
+			"text":      t.GetText(),
+			"truncated": cut,
+		})
+	}
+	if *asJSON {
 		return writeJSONLine(stdout, map[string]any{
-			"session": pos[0],
-			"title":   read.GetSession().GetTitle(),
-			"agent":   read.GetSession().GetAgent(),
-			"project": read.GetSession().GetProject(),
-			"turns":   turns,
-			"before":  read.GetBefore(),
+			"session":   pos[0],
+			"title":     read.GetSession().GetTitle(),
+			"agent":     read.GetSession().GetAgent(),
+			"project":   read.GetSession().GetProject(),
+			"summary":   true,
+			"truncated": anyTruncated,
+			"turns":     turnsJSON,
+			"before":    read.GetBefore(),
 		})
 	}
 	if len(read.GetTurns()) == 0 {
@@ -213,11 +222,41 @@ func runSessionRead(ctx context.Context, args []string, makeClient func(string) 
 	for _, t := range read.GetTurns() {
 		printTurn(stdout, t.GetRole(), t.GetText())
 	}
+	if anyTruncated {
+		_, _ = fmt.Fprintln(stdout, "note: one or more messages above were truncated by session.read summary limits")
+	}
 	if read.GetBefore() != "" {
 		_, err = fmt.Fprintf(stdout, "older messages available: --before %s\n", sanitizeTerminal(read.GetBefore(), false))
 		return err
 	}
 	return nil
+}
+
+// isReadTurnTruncated reports whether text carries the truncation marker
+// added by internal/app/read_render.go for bounded session.read summaries.
+func isReadTurnTruncated(text string) bool {
+	if strings.HasSuffix(text, " … [cut]") {
+		return true
+	}
+	const prefix = " … [cut, "
+	const suffix = " more characters]"
+	if !strings.HasSuffix(text, suffix) {
+		return false
+	}
+	i := strings.LastIndex(text, prefix)
+	if i < 0 {
+		return false
+	}
+	digits := text[i+len(prefix) : len(text)-len(suffix)]
+	if len(digits) == 0 {
+		return false
+	}
+	for j := range len(digits) {
+		if digits[j] < '0' || digits[j] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func runSessionCancel(ctx context.Context, args []string, makeClient func(string) sessionClient, stdout, stderr io.Writer) error {
@@ -242,7 +281,7 @@ func runSessionCancel(ctx context.Context, args []string, makeClient func(string
 	defer cancel()
 	body, _ := json.Marshal(map[string]string{"session": pos[0]})
 	if _, err := makeClient(*dir).call(callCtx, "turn.cancel", opID, body); err != nil {
-		return handleMutationError(opID, err, *asJSON, stdout)
+		return handleMutationError(opID, "'vandra session read'", err, *asJSON, stdout)
 	}
 	if *asJSON {
 		return writeJSONLine(stdout, map[string]any{
@@ -283,7 +322,7 @@ func runSessionArchive(ctx context.Context, args []string, makeClient func(strin
 	body, _ := json.Marshal(req)
 	answer, err := makeClient(*dir).call(callCtx, "session.archive", opID, body)
 	if err != nil {
-		return handleMutationError(opID, err, *asJSON, stdout)
+		return handleMutationError(opID, "'vandra session list'", err, *asJSON, stdout)
 	}
 	var res apppb.ArchiveResult
 	if len(answer) > 0 {

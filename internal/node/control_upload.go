@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,19 +23,18 @@ type uploadHandler func(ctx context.Context, size uint64, digest [32]byte, r io.
 // store over the control socket and returns its "upload/<sha256>" blob
 // name and base filename.
 func UploadFile(ctx context.Context, dir, path string) (blob, name string, err error) {
-	f, err := os.Open(path)
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	f, info, err := openRegularUpload(path)
 	if err != nil {
 		return "", "", err
 	}
 	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
+	size := uint64(info.Size())
+	if err := checkUploadSize(size); err != nil {
 		return "", "", err
 	}
-	if !info.Mode().IsRegular() {
-		return "", "", errors.New("attachment must be a regular file")
-	}
-	size := uint64(info.Size())
 	digest, _, err := state.HashBlob(ctx, f, size, app.UploadChunkSize())
 	if err != nil {
 		return "", "", err
@@ -59,6 +57,18 @@ func UploadFile(ctx context.Context, dir, path string) (blob, name string, err e
 	return blob, filepath.Base(path), nil
 }
 
+func checkUploadSize(size uint64) error {
+	if size > app.MaxUploadSize() {
+		return errors.New("too_large: the file is larger than the protocol carries")
+	}
+	return nil
+}
+
+type uploadReply struct {
+	blob string
+	err  error
+}
+
 func uploadToConn(ctx context.Context, conn net.Conn, f io.Reader, size uint64, digest [32]byte, path string) (string, error) {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
@@ -68,18 +78,54 @@ func uploadToConn(ctx context.Context, conn net.Conn, f io.Reader, size uint64, 
 	if _, err := fmt.Fprintf(conn, "upload %d %s\n", size, hex.EncodeToString(digest[:])); err != nil {
 		return "", err
 	}
+
+	// Read the single response line concurrently so an early or mid-stream
+	// server rejection is surfaced instead of a broken-pipe write error.
+	replyCh := make(chan uploadReply, 1)
+	go func() {
+		answer, err := bufio.NewReader(io.LimitReader(conn, maxControlAnswer)).ReadString('\n')
+		if err != nil {
+			replyCh <- uploadReply{err: err}
+			return
+		}
+		answer = strings.TrimSpace(answer)
+		if msg, ok := strings.CutPrefix(answer, "error: "); ok {
+			// Close the connection so any blocked writer unblocks immediately.
+			_ = conn.Close()
+			replyCh <- uploadReply{err: errors.New(msg)}
+			return
+		}
+		replyCh <- uploadReply{blob: answer}
+	}()
+
 	buf := make([]byte, min(uint64(app.UploadChunkSize()), max(size, 1)))
 	var sent uint64
 	for sent < size {
+		select {
+		case rep := <-replyCh:
+			if rep.err != nil {
+				return "", rep.err
+			}
+			return rep.blob, nil
+		default:
+		}
 		if err := setConnDeadline(ctx, conn, callTimeout); err != nil {
 			return "", err
 		}
 		want := int(min(uint64(len(buf)), size-sent))
 		n, rerr := io.ReadFull(f, buf[:want])
 		if rerr != nil {
+			_ = conn.Close()
 			return "", fmt.Errorf("read %s: %w", path, rerr)
 		}
 		if _, werr := conn.Write(buf[:n]); werr != nil {
+			select {
+			case rep := <-replyCh:
+				if rep.err != nil {
+					return "", rep.err
+				}
+			case <-time.After(200 * time.Millisecond):
+			}
 			return "", werr
 		}
 		sent += uint64(n)
@@ -87,15 +133,8 @@ func uploadToConn(ctx context.Context, conn net.Conn, f io.Reader, size uint64, 
 	if err := setConnDeadline(ctx, conn, callTimeout); err != nil {
 		return "", err
 	}
-	answer, err := bufio.NewReader(io.LimitReader(conn, maxControlAnswer)).ReadString('\n')
-	if err != nil {
-		return "", err
-	}
-	answer = strings.TrimSpace(answer)
-	if msg, ok := strings.CutPrefix(answer, "error: "); ok {
-		return "", errors.New(msg)
-	}
-	return answer, nil
+	rep := <-replyCh
+	return rep.blob, rep.err
 }
 
 func setConnDeadline(ctx context.Context, conn net.Conn, fallback time.Duration) error {

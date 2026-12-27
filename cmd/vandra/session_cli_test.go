@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -45,9 +47,6 @@ func (f *fakeSessionBackend) client(string) sessionClient {
 			}
 			return "upload/" + strings.Repeat("a", 64), "attached.txt", nil
 		},
-		sleep: func(ctx context.Context, _ time.Duration) error {
-			return ctx.Err()
-		},
 	}
 }
 
@@ -61,6 +60,10 @@ func marshalProto(t *testing.T, msg proto.Message) []byte {
 }
 
 func requestsPage(t *testing.T, reqs ...*apppb.Request) []byte {
+	return requestsPageMore(t, false, reqs...)
+}
+
+func requestsPageMore(t *testing.T, more bool, reqs ...*apppb.Request) []byte {
 	t.Helper()
 	type row struct {
 		ID   string          `json:"id"`
@@ -72,7 +75,8 @@ func requestsPage(t *testing.T, reqs ...*apppb.Request) []byte {
 	}
 	b, err := json.Marshal(struct {
 		Rows []row `json:"rows"`
-	}{Rows: rows})
+		More bool  `json:"more,omitempty"`
+	}{Rows: rows, More: more})
 	if err != nil {
 		t.Fatalf("marshal requests page: %v", err)
 	}
@@ -88,24 +92,6 @@ func commandInputJSON(t *testing.T, cmd string) string {
 		t.Fatalf("marshal command input: %v", err)
 	}
 	return string(b)
-}
-
-func parseNDJSON(t *testing.T, raw []byte) []map[string]any {
-	t.Helper()
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" {
-		return nil
-	}
-	lines := strings.Split(trimmed, "\n")
-	out := make([]map[string]any, 0, len(lines))
-	for _, line := range lines {
-		var m map[string]any
-		if err := json.Unmarshal([]byte(line), &m); err != nil {
-			t.Fatalf("parse NDJSON line %q: %v", line, err)
-		}
-		out = append(out, m)
-	}
-	return out
 }
 
 func exitCodeOf(err error) int {
@@ -182,24 +168,51 @@ func TestSessionListAndReadStripControlChars(t *testing.T) {
 	if strings.ContainsAny(out.String(), "\x1b\u202e") || !strings.Contains(out.String(), "okred\nline2") || !strings.Contains(out.String(), "--before b1") {
 		t.Fatalf("read human output = %q", out.String())
 	}
+}
+
+func TestSessionReadMarksTruncatedSummary(t *testing.T) {
+	history := &apppb.SessionRead{
+		Session: &apppb.MessageParty{Title: "Long", Agent: "claude", Project: "p"},
+		Turns: []*apppb.ReadTurn{
+			{Role: "user", Text: "write report"},
+			{Role: "assistant", Text: "intro … [cut, 540 more characters]"},
+		},
+	}
+	b := &fakeSessionBackend{
+		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
+			if name == "session.read" {
+				return marshalProto(t, history), nil
+			}
+			return nil, errors.New("unexpected " + name)
+		},
+	}
+
+	var out, errOut bytes.Buffer
+	if err := sessionCommand(t.Context(), []string{"read", "s1"}, b.client, strings.NewReader(""), &out, &errOut); err != nil {
+		t.Fatalf("read human: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(out.String()), "truncated") {
+		t.Fatalf("human output missing truncation notice: %q", out.String())
+	}
 
 	out.Reset()
 	if err := sessionCommand(t.Context(), []string{"read", "--json", "s1"}, b.client, strings.NewReader(""), &out, &errOut); err != nil {
 		t.Fatalf("read --json: %v", err)
 	}
-	if strings.ContainsAny(out.String(), "\x1b\u202e") {
-		t.Fatalf("read json contains raw control chars: %q", out.String())
-	}
-	var readRes struct {
-		Session string `json:"session"`
-		Before  string `json:"before"`
-		Turns   []struct {
-			Role string `json:"role"`
-			Text string `json:"text"`
+	var res struct {
+		Summary   bool `json:"summary"`
+		Truncated bool `json:"truncated"`
+		Turns     []struct {
+			Role      string `json:"role"`
+			Text      string `json:"text"`
+			Truncated bool   `json:"truncated"`
 		} `json:"turns"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &readRes); err != nil || readRes.Session != "s1" || readRes.Before != "b1" || len(readRes.Turns) != 2 || readRes.Turns[0].Role != "user" || readRes.Turns[1].Role != "assistant" {
-		t.Fatalf("read json decoded = %+v (%v)", readRes, err)
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatalf("unmarshal read json: %v", err)
+	}
+	if !res.Summary || !res.Truncated || len(res.Turns) != 2 || res.Turns[0].Truncated || !res.Turns[1].Truncated {
+		t.Fatalf("read json truncation flags = %+v", res)
 	}
 }
 
@@ -230,10 +243,10 @@ func TestSessionNewAndSendWithStdinFilesAndUncertainTimeout(t *testing.T) {
 		t.Fatalf("new --json = %q (%v)", out.String(), err)
 	}
 
-	// 2. session send timeout produces ErrUncertain -> exit code 5 and NO auto-retry.
+	// 2. Server timeout (wrapped in ErrUncertain) -> exit code 5, no auto-retry, directs user to check first.
 	b2 := &fakeSessionBackend{
 		handle: func(_ context.Context, _ string, _ string, _ map[string]any) ([]byte, error) {
-			return nil, errors.Join(node.ErrUncertain, context.DeadlineExceeded)
+			return nil, fmt.Errorf("%w: timeout: the call took too long", node.ErrUncertain)
 		},
 	}
 	out.Reset()
@@ -244,6 +257,9 @@ func TestSessionNewAndSendWithStdinFilesAndUncertainTimeout(t *testing.T) {
 	}
 	if len(b2.calls) != 1 {
 		t.Fatalf("auto-resent on timeout! calls = %d", len(b2.calls))
+	}
+	if !strings.Contains(err.Error(), "session read") || strings.Contains(err.Error(), "retry with --op") {
+		t.Fatalf("uncertain error should direct user to check first, got %q", err.Error())
 	}
 	var uncertain map[string]any
 	if err := json.Unmarshal(out.Bytes(), &uncertain); err != nil || uncertain["status"] != "uncertain" || uncertain["op"] != "op-send-9" {
@@ -263,121 +279,41 @@ func TestSessionNewAndSendWithStdinFilesAndUncertainTimeout(t *testing.T) {
 	}
 }
 
-func TestSessionFollowReconnectsWithoutDuplicatesOrGaps(t *testing.T) {
-	step := 0
-	var seenCursors []string
-	b := &fakeSessionBackend{
-		handle: func(_ context.Context, name, _ string, body map[string]any) ([]byte, error) {
-			switch name {
-			case "requests":
-				return requestsPage(t), nil
-			case "session.follow":
-				cur, _ := body["cursor"].(string)
-				seenCursors = append(seenCursors, cur)
-				step++
-				switch step {
-				case 1:
-					return marshalProto(t, &apppb.SessionFollowed{
-						Turns:   []*apppb.ReadTurn{{Role: "user", Text: "go"}},
-						Live:    []*apppb.ReadTurn{{Role: "assistant", Text: "Hel"}},
-						Running: true,
-						Cursor:  "E.1.L.1",
-					}), nil
-				case 2:
-					return marshalProto(t, &apppb.SessionFollowed{
-						Live:    []*apppb.ReadTurn{{Role: "assistant", Text: "Hello world"}},
-						Running: true,
-						Cursor:  "E.1.L.2",
-					}), nil
-				case 3:
-					return nil, errors.Join(node.ErrUncertain, errors.New("connection reset"))
-				case 4:
-					return marshalProto(t, &apppb.SessionFollowed{
-						Turns:   []*apppb.ReadTurn{{Role: "assistant", Text: "Hello world"}},
-						Running: false,
-						Cursor:  "E.2.L.0",
-					}), nil
-				default:
-					return nil, errors.New("unexpected extra follow")
-				}
-			default:
-				return nil, errors.New("unexpected " + name)
-			}
-		},
-	}
-
-	var out, errOut bytes.Buffer
-	err := sessionCommand(t.Context(), []string{"follow", "s1"}, b.client, strings.NewReader(""), &out, &errOut)
-	if err != nil {
-		t.Fatalf("follow: %v", err)
-	}
-	// Cursor after disconnect MUST be the exact last processed cursor "E.1.L.2".
-	if len(seenCursors) != 4 || seenCursors[2] != "E.1.L.2" || seenCursors[3] != "E.1.L.2" {
-		t.Fatalf("cursors = %v", seenCursors)
-	}
-	// Live stream merged cleanly with finalized turn: "Hello world" appears once, never duplicated.
-	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-	if len(lines) != 2 || lines[0] != "[user] go" || lines[1] != "[assistant] Hello world" {
-		t.Fatalf("lines = %q", lines)
-	}
-	if !strings.Contains(errOut.String(), "reconnecting") {
-		t.Fatalf("expected reconnect notice on stderr, got %q", errOut.String())
-	}
-}
-
-func TestSessionFollowExits4OnPendingApprovalAndShowsFullInput(t *testing.T) {
-	inputJSON := commandInputJSON(t, "rm -rf build && make")
-	pendingReq := &apppb.Request{
-		Id:        "req-1",
-		SessionId: "s1",
-		CreatedMs: 100,
-		Kind: &apppb.Request_Permission{Permission: &apppb.Permission{
-			Tool:  "Bash",
-			Title: "Run deploy",
-			Input: inputJSON,
-			Options: []*apppb.Option{
-				{Id: "allow", Label: "Allow once", Kind: apppb.OptionKind_OPTION_KIND_ALLOW_ONCE},
-				{Id: "deny", Label: "Deny", Kind: apppb.OptionKind_OPTION_KIND_REJECT},
-			},
-		}},
-	}
+func TestSessionSendPreservesTrailingBlankLinesAndInterruptsStdin(t *testing.T) {
+	// 1. Multiple trailing blank lines are preserved (at most one trailing line ending removed).
 	b := &fakeSessionBackend{
 		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
-			switch name {
-			case "session.follow":
-				return marshalProto(t, &apppb.SessionFollowed{Running: true, Cursor: "E.1.L.0"}), nil
-			case "requests":
-				return requestsPage(t, pendingReq), nil
-			default:
-				return nil, errors.New("unexpected " + name)
+			if name == "session.send" {
+				return []byte("{}"), nil
 			}
+			return nil, errors.New("unexpected " + name)
 		},
 	}
-
 	var out, errOut bytes.Buffer
-	err := sessionCommand(t.Context(), []string{"follow", "s1"}, b.client, strings.NewReader(""), &out, &errOut)
-	if exitCodeOf(err) != exitApprovalPending {
-		t.Fatalf("exit code = %d, err = %v (want %d)", exitCodeOf(err), err, exitApprovalPending)
+	if err := sessionCommand(t.Context(), []string{"send", "--op", "nl-1", "s1", "-"}, b.client, strings.NewReader("line1\n\n\n"), &out, &errOut); err != nil {
+		t.Fatalf("send blank lines: %v", err)
 	}
-	got := out.String()
-	if !strings.Contains(got, "req-1") || !strings.Contains(got, inputJSON) || !strings.Contains(got, "vandra requests answer req-1") {
-		t.Fatalf("approval output missing full detail: %q", got)
+	if got := b.calls[0].body["text"]; got != "line1\n\n" {
+		t.Fatalf("sent text = %q, want %q", got, "line1\n\n")
 	}
 
-	// JSON mode emits structured approval event and exits 4.
-	out.Reset()
-	err = sessionCommand(t.Context(), []string{"follow", "--json", "s1"}, b.client, strings.NewReader(""), &out, &errOut)
-	if exitCodeOf(err) != exitApprovalPending {
-		t.Fatalf("json exit code = %d", exitCodeOf(err))
-	}
-	events := parseNDJSON(t, out.Bytes())
-	if len(events) != 1 || events[0]["type"] != "approval" {
-		t.Fatalf("json approval events = %+v", events)
-	}
-	reqObj := events[0]["request"].(map[string]any)
-	permObj := reqObj["permission"].(map[string]any)
-	if reqObj["id"] != "req-1" || permObj["tool"] != "Bash" || permObj["input"] != inputJSON {
-		t.Fatalf("approval request fields = %+v", reqObj)
+	// 2. Cancelling ctx while waiting on stdin returns promptly instead of hanging.
+	pr, pw := io.Pipe()
+	defer func() { _ = pw.Close(); _ = pr.Close() }()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- sessionCommand(ctx, []string{"send", "s1", "-"}, b.client, pr, &out, &errOut)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel stdin err = %v, want context.Canceled", err)
+		}
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("session send hung waiting on stdin after context cancel")
 	}
 }
 
@@ -412,60 +348,5 @@ func TestSessionCancelAndArchive(t *testing.T) {
 	}
 	if b.calls[1].body["cascade"] != true || !strings.Contains(out.String(), "cascaded c1") {
 		t.Fatalf("archive call=%+v out=%q", b.calls[1], out.String())
-	}
-}
-
-func TestSessionSendFollowCapturesPreCursorAndStopsOnPermanentRefusal(t *testing.T) {
-	// 1. send --follow captures cursor before sending, then follows from that cursor.
-	follows := 0
-	b := &fakeSessionBackend{
-		handle: func(_ context.Context, name, _ string, body map[string]any) ([]byte, error) {
-			switch name {
-			case "session.follow":
-				follows++
-				if follows == 1 {
-					return marshalProto(t, &apppb.SessionFollowed{Running: false, Cursor: "PRE.5.L.0"}), nil
-				}
-				if body["cursor"] != "PRE.5.L.0" {
-					t.Errorf("follow cursor = %v, want PRE.5.L.0", body["cursor"])
-				}
-				return marshalProto(t, &apppb.SessionFollowed{
-					Turns: []*apppb.ReadTurn{
-						{Role: "user", Text: "ping"},
-						{Role: "assistant", Text: "pong"},
-					},
-					Running: false,
-					Cursor:  "PRE.7.L.0",
-				}), nil
-			case "session.send":
-				return []byte("{}"), nil
-			default:
-				return nil, errors.New("unexpected " + name)
-			}
-		},
-	}
-	var out, errOut bytes.Buffer
-	if err := sessionCommand(t.Context(), []string{"send", "--follow", "--op", "sf-1", "--json", "s1", "ping"}, b.client, strings.NewReader(""), &out, &errOut); err != nil {
-		t.Fatalf("send --follow: %v", err)
-	}
-	events := parseNDJSON(t, out.Bytes())
-	if len(events) != 4 ||
-		events[0]["type"] != "sent" ||
-		events[1]["type"] != "turn" || events[1]["role"] != "user" || events[1]["text"] != "ping" ||
-		events[2]["type"] != "turn" || events[2]["role"] != "assistant" || events[2]["text"] != "pong" ||
-		events[3]["type"] != "done" || events[3]["running"] != false {
-		t.Fatalf("send --follow events = %+v", events)
-	}
-
-	// 2. Permanent refusal (not_found:) stops immediately without reconnecting.
-	bRefuse := &fakeSessionBackend{
-		handle: func(_ context.Context, _ string, _ string, _ map[string]any) ([]byte, error) {
-			return nil, errors.New("not_found: no such session")
-		},
-	}
-	out.Reset()
-	err := sessionCommand(t.Context(), []string{"follow", "missing"}, bRefuse.client, strings.NewReader(""), &out, &errOut)
-	if exitCodeOf(err) != 1 || len(bRefuse.calls) != 1 {
-		t.Fatalf("refusal follow err=%v calls=%d", err, len(bRefuse.calls))
 	}
 }

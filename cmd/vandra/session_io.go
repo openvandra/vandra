@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,11 +21,8 @@ import (
 const (
 	// exitUsage is returned for invalid CLI arguments or flags.
 	exitUsage = 2
-	// exitApprovalPending is returned when a followed session pauses for
-	// an unanswered approval or question request.
-	exitApprovalPending = 4
 	// exitUncertain is returned when a mutating command times out or loses
-	// its connection after sending; callers must not resend without --op.
+	// its connection after sending; check state before taking further action.
 	exitUncertain = 5
 
 	// maxPromptBytes matches internal/app's maxPrompt (64 KiB).
@@ -36,7 +34,6 @@ const (
 type sessionClient struct {
 	call   func(ctx context.Context, name, op string, body []byte) ([]byte, error)
 	upload func(ctx context.Context, path string) (blob, name string, err error)
-	sleep  func(ctx context.Context, d time.Duration) error
 }
 
 func localSessionClient(dir string) sessionClient {
@@ -47,18 +44,6 @@ func localSessionClient(dir string) sessionClient {
 		upload: func(ctx context.Context, path string) (string, string, error) {
 			return node.UploadFile(ctx, dir, path)
 		},
-		sleep: sleepContext,
-	}
-}
-
-func sleepContext(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
 	}
 }
 
@@ -97,7 +82,7 @@ func prepareOp(op string, asJSON bool, stderr io.Writer) (string, error) {
 	return op, nil
 }
 
-func handleMutationError(op string, err error, asJSON bool, stdout io.Writer) error {
+func handleMutationError(op, checkCmd string, err error, asJSON bool, stdout io.Writer) error {
 	if errors.Is(err, node.ErrUncertain) {
 		if asJSON {
 			_ = writeJSONLine(stdout, map[string]any{
@@ -108,7 +93,7 @@ func handleMutationError(op string, err error, asJSON bool, stdout io.Writer) er
 		}
 		return &exitError{
 			status: exitUncertain,
-			err:    fmt.Errorf("outcome uncertain (op %s): %w; do not resend automatically — retry with --op %s", op, err, op),
+			err:    fmt.Errorf("outcome uncertain (op %s): %w; check state with %s before taking further action", op, err, checkCmd),
 		}
 	}
 	return err
@@ -121,21 +106,66 @@ func withOptionalTimeout(ctx context.Context, d time.Duration) (context.Context,
 	return context.WithTimeout(ctx, d)
 }
 
-func readPromptText(arg string, stdin io.Reader) (string, error) {
+func readPromptText(ctx context.Context, arg string, stdin io.Reader) (string, error) {
 	if arg != "-" {
 		if len(arg) > maxPromptBytes {
 			return "", usageError("message exceeds 64 KiB")
 		}
 		return arg, nil
 	}
-	b, err := io.ReadAll(io.LimitReader(stdin, maxPromptBytes+1))
+	b, err := readStdinContext(ctx, stdin, maxPromptBytes+1)
 	if err != nil {
 		return "", err
 	}
 	if len(b) > maxPromptBytes {
 		return "", usageError("message from standard input exceeds 64 KiB")
 	}
-	return strings.TrimRight(string(b), "\r\n"), nil
+	// Strip at most one trailing line ending so piped commands stay natural
+	// while preserving intentional trailing blank lines.
+	s := string(b)
+	if strings.HasSuffix(s, "\r\n") {
+		return s[:len(s)-2], nil
+	}
+	return strings.TrimSuffix(s, "\n"), nil
+}
+
+func readStdinContext(ctx context.Context, r io.Reader, limit int64) ([]byte, error) {
+	type result struct {
+		b   []byte
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		b, err := io.ReadAll(io.LimitReader(r, limit))
+		ch <- result{b: b, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		return res.b, res.err
+	}
+}
+
+func readLineContext(ctx context.Context, r *bufio.Reader) (string, error) {
+	type result struct {
+		line string
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		line, err := r.ReadString('\n')
+		ch <- result{line: line, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case res := <-ch:
+		if res.err != nil && (!errors.Is(res.err, io.EOF) || len(res.line) == 0) {
+			return "", res.err
+		}
+		return strings.TrimSpace(res.line), nil
+	}
 }
 
 // parseInterspersed parses flags mixed before or after positional args,

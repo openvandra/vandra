@@ -29,22 +29,25 @@ Use `--agents auto` to offer the agents installed on your machine.
 ## Working from the command line
 
 You can list sessions, start conversations, send messages with files, read
-history, follow turns live, interrupt work, answer approvals and questions,
-and archive sessions directly against this machine's running Node through its
-local control socket (the same device identity and permissions as `vandra call`):
+history, interrupt work, answer approvals and questions, and archive sessions
+directly against this machine's running Node through its local control socket
+(the same device identity and permissions as `vandra call`):
 
 ```sh
 vandra session list
-vandra session new --agent claude --cwd /path/to/repo --follow "Summarize the open issues"
-echo "Run the unit tests" | vandra session send --file report.txt --follow <session-id> -
+vandra session new --agent claude --cwd /path/to/repo "Summarize the open issues"
+echo "Run the unit tests" | vandra session send --file report.txt <session-id> -
 vandra session read --limit 40 <session-id>
-vandra session follow <session-id>
 vandra session cancel <session-id>
 vandra session archive <session-id>
 ```
 
+`vandra session read` reads bounded conversation summaries through `session.read`
+and marks truncated entries in both human output and `--json`.
+
 Pending tool approvals and agent questions are inspected in full and answered
-one at a time (there is no approve-all option):
+one at a time (there is no approve-all option, and requests with truncated tool
+input may only be rejected):
 
 ```sh
 vandra requests
@@ -53,23 +56,22 @@ vandra requests answer --option allow <request-id>
 vandra requests answer --answer q1="Option A" <request-id>
 ```
 
-Every command accepts `--json` for stable JSON output (`vandra session follow
---json` streams one JSON object per line) and strips terminal control
-characters from displayed text. Mutating commands accept `--op OP` (or draw
-and print one before sending). If a send, create, cancel, archive or answer
-times out or loses its connection after sending, Vandra reports an uncertain
-outcome instead of auto-resending; retry manually with the printed `--op` to
-run it at most once.
+Every command accepts `--json` for stable JSON output and strips terminal
+control characters from displayed text. Mutating commands accept `--op OP` (or
+draw and print one before sending). The Node deduplicates retries with the same
+`--op` only under the same CLI device identity and within its retention window.
+If a command times out or loses its connection after sending, Vandra reports an
+uncertain outcome instead of auto-resending; check state with `vandra session
+read` or `vandra requests` before taking further action.
 
 Exit codes:
 
-| Code | Meaning                                                               |
-| ---- | --------------------------------------------------------------------- |
-| `0`  | Success (for `follow`, the turn finished and the session is idle)     |
-| `1`  | Failure or refusal from the Node                                      |
-| `2`  | Invalid arguments or usage                                            |
-| `4`  | Waiting for approval or question answer (`follow`)                    |
-| `5`  | Outcome uncertain after timeout or disconnect (retry with `--op`)     |
+| Code | Meaning                                                           |
+| ---- | ----------------------------------------------------------------- |
+| `0`  | Success                                                           |
+| `1`  | Failure or refusal from the Node                                  |
+| `2`  | Invalid arguments or usage                                        |
+| `5`  | Outcome uncertain after timeout or disconnect (check state first) |
 
 ## Adding your own agent
 

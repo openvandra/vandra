@@ -25,7 +25,9 @@ const requestsUsage = `usage:
                          [--timeout DURATION] [--json] <request-id>
 
 Each request is shown in full before answering and answered individually.
-There is no batch approve-all option.`
+There is no batch approve-all option, and truncated tool inputs may only be rejected.
+The Node deduplicates --op retries only under the same CLI device identity and within
+its retention window; on uncertain outcome check with 'vandra requests' first.`
 
 func runRequests(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
@@ -67,9 +69,12 @@ func runRequestsList(ctx context.Context, args []string, makeClient func(string)
 	if len(pos) != 0 {
 		return usageError("usage: vandra requests [list] [--dir DIR] [--session ID] [--json]")
 	}
-	list, err := fetchPendingRequests(ctx, makeClient(*dir), *session)
+	list, truncated, err := fetchPendingRequests(ctx, makeClient(*dir), *session)
 	if err != nil {
 		return err
+	}
+	if truncated {
+		return errors.New("requests list truncated by Node limit; cannot guarantee all pending requests were read")
 	}
 	if *asJSON {
 		out := make([]map[string]any, 0, len(list))
@@ -84,9 +89,13 @@ func runRequestsList(ctx context.Context, args []string, makeClient func(string)
 	}
 	for i, r := range list {
 		if i > 0 {
-			_, _ = fmt.Fprintln(stdout)
+			if _, err := fmt.Fprintln(stdout); err != nil {
+				return err
+			}
 		}
-		writeRequestDetail(stdout, r)
+		if err := writeRequestDetail(stdout, r); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -110,8 +119,7 @@ func runRequestsShow(ctx context.Context, args []string, makeClient func(string)
 	if *asJSON {
 		return writeJSONLine(stdout, requestToJSON(r))
 	}
-	writeRequestDetail(stdout, r)
-	return nil
+	return writeRequestDetail(stdout, r)
 }
 
 func runRequestsAnswer(ctx context.Context, args []string, makeClient func(string) sessionClient, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -138,20 +146,40 @@ func runRequestsAnswer(ctx context.Context, args []string, makeClient func(strin
 	reqID := pos[0]
 	cl := makeClient(*dir)
 	r, err := findPendingRequest(ctx, cl, reqID)
-	if err != nil {
-		return err
-	}
 
-	// Always show the full content of what will be approved/answered.
-	detailOut := stdout
-	if *asJSON {
-		detailOut = stderr
-	}
-	writeRequestDetail(detailOut, r)
-
-	payload, err := buildRequestAnswer(r, *option, *message, answersFlag, textFlag, *decline, stdin, detailOut)
+	var payload map[string]any
+	sessionID := ""
+	kind := ""
 	if err != nil {
-		return err
+		// If the request is no longer pending (and the list was not truncated),
+		// an explicit --op with explicit flags can still retrieve the Node's
+		// idempotent result from a timed-out first attempt.
+		if errors.Is(err, errRequestNotFound) && *op != "" {
+			if p, ok := buildReplayAnswer(reqID, *option, *message, answersFlag, textFlag, *decline); ok {
+				payload = p
+			}
+		}
+		if payload == nil {
+			return err
+		}
+	} else {
+		sessionID = r.GetSessionId()
+		kind = requestKindLabel(r)
+
+		// Always show the full content of what will be approved/answered and
+		// refuse to submit if writing the details fails.
+		detailOut := stdout
+		if *asJSON {
+			detailOut = stderr
+		}
+		if werr := writeRequestDetail(detailOut, r); werr != nil {
+			return fmt.Errorf("display request details: %w", werr)
+		}
+
+		payload, err = buildRequestAnswer(ctx, r, *option, *message, answersFlag, textFlag, *decline, stdin, detailOut)
+		if err != nil {
+			return err
+		}
 	}
 
 	opID, err := prepareOp(*op, *asJSON, stderr)
@@ -162,22 +190,48 @@ func runRequestsAnswer(ctx context.Context, args []string, makeClient func(strin
 	defer cancel()
 	body, _ := json.Marshal(payload)
 	if _, err := cl.call(callCtx, "request.answer", opID, body); err != nil {
-		return handleMutationError(opID, err, *asJSON, stdout)
+		return handleMutationError(opID, "'vandra requests'", err, *asJSON, stdout)
 	}
 	if *asJSON {
-		return writeJSONLine(stdout, map[string]any{
+		out := map[string]any{
 			"status":  "answered",
 			"request": reqID,
-			"session": r.GetSessionId(),
-			"kind":    requestKindLabel(r),
 			"op":      opID,
-		})
+		}
+		if sessionID != "" {
+			out["session"] = sessionID
+		}
+		if kind != "" {
+			out["kind"] = kind
+		}
+		return writeJSONLine(stdout, out)
 	}
 	_, err = fmt.Fprintf(stdout, "answered request %s\n", sanitizeTerminal(reqID, false))
 	return err
 }
 
-func buildRequestAnswer(r *apppb.Request, option, message string, answersFlag, textFlag []string, decline bool, stdin io.Reader, promptOut io.Writer) (map[string]any, error) {
+func buildReplayAnswer(reqID, option, message string, answersFlag, textFlag []string, decline bool) (map[string]any, bool) {
+	if len(answersFlag) > 0 || len(textFlag) > 0 {
+		return nil, false
+	}
+	if option != "" && !decline {
+		p := map[string]any{"requestId": reqID, "optionId": option}
+		if message != "" {
+			p["message"] = message
+		}
+		return p, true
+	}
+	if decline && option == "" {
+		p := map[string]any{"requestId": reqID}
+		if message != "" {
+			p["message"] = message
+		}
+		return p, true
+	}
+	return nil, false
+}
+
+func buildRequestAnswer(ctx context.Context, r *apppb.Request, option, message string, answersFlag, textFlag []string, decline bool, stdin io.Reader, promptOut io.Writer) (map[string]any, error) {
 	payload := map[string]any{"requestId": r.GetId()}
 	switch k := r.GetKind().(type) {
 	case *apppb.Request_Permission:
@@ -188,13 +242,17 @@ func buildRequestAnswer(r *apppb.Request, option, message string, answersFlag, t
 		chosen := option
 		if chosen == "" {
 			var err error
-			chosen, err = promptPermissionOption(opts, stdin, promptOut)
+			chosen, err = promptPermissionOption(ctx, opts, bufio.NewReader(stdin), promptOut)
 			if err != nil {
 				return nil, err
 			}
 		}
-		if !slices.ContainsFunc(opts, func(o *apppb.Option) bool { return o.GetId() == chosen }) {
-			return nil, usageError(fmt.Sprintf("unknown option %q for request %s", chosen, r.GetId()))
+		idx := slices.IndexFunc(opts, func(o *apppb.Option) bool { return o.GetId() == chosen })
+		if idx < 0 {
+			return nil, usageError(fmt.Sprintf("unknown option %q for request %s", sanitizeTerminal(chosen, false), sanitizeTerminal(r.GetId(), false)))
+		}
+		if k.Permission.GetInputTruncated() && !isRejectOption(opts[idx].GetKind()) {
+			return nil, errors.New("cannot approve request with truncated tool input; inspect in full or choose a reject option")
 		}
 		payload["optionId"] = chosen
 		if message != "" {
@@ -217,7 +275,7 @@ func buildRequestAnswer(r *apppb.Request, option, message string, answersFlag, t
 		}
 		qs := k.Questions.GetQuestions()
 		if len(answersFlag) == 0 && len(textFlag) == 0 {
-			answers, declined, err := promptQuestionAnswers(qs, stdin, promptOut)
+			answers, declined, err := promptQuestionAnswers(ctx, qs, bufio.NewReader(stdin), promptOut)
 			if err != nil {
 				return nil, err
 			}
@@ -248,35 +306,61 @@ func buildRequestAnswer(r *apppb.Request, option, message string, answersFlag, t
 		return nil, errors.New("secret requests cannot be answered with command-line flags; pass --decline to decline or answer in a private prompt")
 
 	default:
-		return nil, fmt.Errorf("request %s of kind %s is not supported by requests answer", r.GetId(), requestKindLabel(r))
+		return nil, fmt.Errorf("request %s of kind %s is not supported by requests answer", sanitizeTerminal(r.GetId(), false), requestKindLabel(r))
 	}
 }
 
-func promptPermissionOption(opts []*apppb.Option, stdin io.Reader, out io.Writer) (string, error) {
+func isRejectOption(k apppb.OptionKind) bool {
+	return k == apppb.OptionKind_OPTION_KIND_REJECT || k == apppb.OptionKind_OPTION_KIND_REJECT_AND_STOP
+}
+
+func promptPermissionOption(ctx context.Context, opts []*apppb.Option, reader *bufio.Reader, out io.Writer) (string, error) {
 	if len(opts) == 0 {
 		return "", errors.New("permission request has no options")
 	}
-	_, _ = fmt.Fprint(out, "Choose option id or number: ")
-	line, err := readPromptLine(stdin)
+	numericIDs := hasNumericOptionID(opts)
+	if numericIDs {
+		if _, err := fmt.Fprint(out, "Choose option id: "); err != nil {
+			return "", err
+		}
+	} else {
+		if _, err := fmt.Fprint(out, "Choose option id or number: "); err != nil {
+			return "", err
+		}
+	}
+	line, err := readLineContext(ctx, reader)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return "", err
+		}
 		return "", errors.New("no option chosen")
 	}
-	if idx, err := strconv.Atoi(line); err == nil && idx >= 1 && idx <= len(opts) {
-		return opts[idx-1].GetId(), nil
+	// Exact option ID always wins; numeric index is only accepted when no
+	// option ID itself is numeric so a numeric reject ID can never be misread.
+	if slices.ContainsFunc(opts, func(o *apppb.Option) bool { return o.GetId() == line }) {
+		return line, nil
+	}
+	if !numericIDs {
+		if idx, err := strconv.Atoi(line); err == nil && idx >= 1 && idx <= len(opts) {
+			return opts[idx-1].GetId(), nil
+		}
 	}
 	return line, nil
 }
 
-func promptQuestionAnswers(qs []*apppb.Question, stdin io.Reader, out io.Writer) ([]map[string]any, bool, error) {
-	reader := bufio.NewReader(stdin)
+func promptQuestionAnswers(ctx context.Context, qs []*apppb.Question, reader *bufio.Reader, out io.Writer) ([]map[string]any, bool, error) {
 	answers := make([]map[string]any, 0, len(qs))
 	for _, q := range qs {
-		_, _ = fmt.Fprintf(out, "Answer for %s (number/label, comma-separated if multiple, or 'decline'): ", sanitizeTerminal(q.GetId(), false))
-		raw, err := reader.ReadString('\n')
-		if err != nil && (!errors.Is(err, io.EOF) || len(raw) == 0) {
+		if _, err := fmt.Fprintf(out, "Answer for %s (number/label, comma-separated if multiple, or 'decline'): ", sanitizeTerminal(q.GetId(), false)); err != nil {
+			return nil, false, err
+		}
+		val, err := readLineContext(ctx, reader)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, false, err
+			}
 			return nil, false, errors.New("no answer given")
 		}
-		val := strings.TrimSpace(raw)
 		if strings.EqualFold(val, "decline") {
 			return nil, true, nil
 		}
@@ -291,7 +375,7 @@ func promptQuestionAnswers(qs []*apppb.Question, stdin io.Reader, out io.Writer)
 
 func resolveQuestionReply(q *apppb.Question, raw string) (map[string]any, error) {
 	if raw == "" {
-		return nil, usageError("empty answer for " + q.GetId())
+		return nil, usageError("empty answer for " + sanitizeTerminal(q.GetId(), false))
 	}
 	choices := q.GetChoices()
 	matchChoice := func(token string) (string, bool) {
@@ -313,7 +397,7 @@ func resolveQuestionReply(q *apppb.Question, raw string) (map[string]any, error)
 		for part := range strings.SplitSeq(raw, ",") {
 			label, ok := matchChoice(strings.TrimSpace(part))
 			if !ok {
-				return nil, usageError("unknown choice for " + q.GetId() + ": " + strings.TrimSpace(part))
+				return nil, usageError("unknown choice for " + sanitizeTerminal(q.GetId(), false) + ": " + sanitizeTerminal(strings.TrimSpace(part), false))
 			}
 			if !slices.Contains(picked, label) {
 				picked = append(picked, label)
@@ -324,7 +408,7 @@ func resolveQuestionReply(q *apppb.Question, raw string) (map[string]any, error)
 	if q.GetOther() {
 		return map[string]any{"questionId": q.GetId(), "text": raw}, nil
 	}
-	return nil, usageError("answer for " + q.GetId() + " must match one of its choices")
+	return nil, usageError("answer for " + sanitizeTerminal(q.GetId(), false) + " must match one of its choices")
 }
 
 func parseQuestionFlags(qs []*apppb.Question, answersFlag, textFlag []string) ([]map[string]any, error) {
@@ -341,20 +425,20 @@ func parseQuestionFlags(qs []*apppb.Question, answersFlag, textFlag []string) ([
 		}
 		q, exists := byID[qid]
 		if !exists {
-			return nil, usageError("unknown question id: " + qid)
+			return nil, usageError("unknown question id: " + sanitizeTerminal(qid, false))
 		}
 		if slices.ContainsFunc(q.GetChoices(), func(ch *apppb.Choice) bool { return ch.GetLabel() == val }) {
 			if slices.Contains(picked[qid], val) {
-				return nil, usageError("duplicate choice for " + qid + ": " + val)
+				return nil, usageError("duplicate choice for " + sanitizeTerminal(qid, false) + ": " + sanitizeTerminal(val, false))
 			}
 			picked[qid] = append(picked[qid], val)
 		} else if q.GetOther() {
 			if typed[qid] != "" {
-				return nil, usageError("question answered twice: " + qid)
+				return nil, usageError("question answered twice: " + sanitizeTerminal(qid, false))
 			}
 			typed[qid] = val
 		} else {
-			return nil, usageError("no such choice for " + qid + ": " + val)
+			return nil, usageError("no such choice for " + sanitizeTerminal(qid, false) + ": " + sanitizeTerminal(val, false))
 		}
 	}
 	for _, item := range textFlag {
@@ -364,13 +448,13 @@ func parseQuestionFlags(qs []*apppb.Question, answersFlag, textFlag []string) ([
 		}
 		q, exists := byID[qid]
 		if !exists {
-			return nil, usageError("unknown question id: " + qid)
+			return nil, usageError("unknown question id: " + sanitizeTerminal(qid, false))
 		}
 		if !q.GetOther() {
-			return nil, usageError(qid + " does not accept typed text")
+			return nil, usageError(sanitizeTerminal(qid, false) + " does not accept typed text")
 		}
 		if typed[qid] != "" {
-			return nil, usageError("question answered twice: " + qid)
+			return nil, usageError("question answered twice: " + sanitizeTerminal(qid, false))
 		}
 		typed[qid] = val
 	}
@@ -379,13 +463,13 @@ func parseQuestionFlags(qs []*apppb.Question, answersFlag, textFlag []string) ([
 		id := q.GetId()
 		cs, t := picked[id], typed[id]
 		if len(cs) == 0 && t == "" {
-			return nil, usageError("missing answer for question: " + id)
+			return nil, usageError("missing answer for question: " + sanitizeTerminal(id, false))
 		}
 		if len(cs) > 0 && t != "" {
-			return nil, usageError("pick choices or typed text for " + id + ", not both")
+			return nil, usageError("pick choices or typed text for " + sanitizeTerminal(id, false) + ", not both")
 		}
 		if len(cs) > 1 && !q.GetMultiple() {
-			return nil, usageError(id + " accepts only one choice")
+			return nil, usageError(sanitizeTerminal(id, false) + " accepts only one choice")
 		}
 		entry := map[string]any{"questionId": id}
 		if len(cs) > 0 {
@@ -396,13 +480,4 @@ func parseQuestionFlags(qs []*apppb.Question, answersFlag, textFlag []string) ([
 		out = append(out, entry)
 	}
 	return out, nil
-}
-
-func readPromptLine(r io.Reader) (string, error) {
-	b := bufio.NewReader(r)
-	line, err := b.ReadString('\n')
-	if err != nil && (!errors.Is(err, io.EOF) || len(line) == 0) {
-		return "", err
-	}
-	return strings.TrimSpace(line), nil
 }

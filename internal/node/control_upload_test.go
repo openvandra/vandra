@@ -70,12 +70,29 @@ func TestCallOpConnDistinguishesPreSendRefusalAndUncertain(t *testing.T) {
 	if err != nil || string(out) != `{"ok":true}` {
 		t.Fatalf("ok = %q, %v", out, err)
 	}
+
+	// Server timeout response MUST wrap ErrUncertain (Astra 2).
+	c4, s4 := net.Pipe()
+	go func() {
+		defer func() { _ = s4.Close() }()
+		_, _ = bufio.NewReader(s4).ReadString('\n')
+		_, _ = io.WriteString(s4, "error: timeout: the call took too long\n")
+	}()
+	if _, err := callOpConn(t.Context(), c4, "call slow.me op-5 {}"); !errors.Is(err, ErrUncertain) || !strings.Contains(err.Error(), "timeout:") {
+		t.Fatalf("server timeout err = %v (want ErrUncertain)", err)
+	}
+	_ = c4.Close()
 }
 
 func TestUploadConnStreamsAndValidates(t *testing.T) {
 	// Directory is rejected before dialing.
 	if _, _, err := UploadFile(t.Context(), shortDir(t), t.TempDir()); err == nil {
 		t.Fatal("accepted directory as upload")
+	}
+
+	// Oversized file is rejected before hashing.
+	if err := checkUploadSize(app.MaxUploadSize() + 1); err == nil || !strings.Contains(err.Error(), "too_large:") {
+		t.Fatalf("oversized err = %v", err)
 	}
 
 	// Valid file streams cleanly across uploadToConn -> serveLocalUpload.
@@ -112,6 +129,32 @@ func TestUploadConnStreamsAndValidates(t *testing.T) {
 	wantSum := sha256.Sum256(payload)
 	if blob != "upload/"+hex.EncodeToString(wantSum[:]) || gotSize != uint64(len(payload)) || !bytes.Equal(gotBytes, payload) {
 		t.Fatalf("got blob=%q size=%d bytes=%q", blob, gotSize, gotBytes)
+	}
+
+	// Server rejection before reading full body surfaces the server's error, not broken pipe.
+	big := bytes.Repeat([]byte("z"), 256<<10)
+	bigDigest, _, err := state.HashBlob(t.Context(), bytes.NewReader(big), uint64(len(big)), app.UploadChunkSize())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, rs := net.Pipe()
+	go func() {
+		defer func() { _ = rs.Close() }()
+		r := bufio.NewReader(rs)
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		serveLocalUpload(t.Context(), rs, r, strings.TrimPrefix(strings.TrimSpace(line), "upload "), func(context.Context, uint64, [32]byte, io.Reader) (string, error) {
+			return "", errors.New("full: disk has no room")
+		})
+	}()
+	ctxReject, cancelReject := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancelReject()
+	_, err = uploadToConn(ctxReject, rc, bytes.NewReader(big), uint64(len(big)), bigDigest, "big.bin")
+	_ = rc.Close()
+	if err == nil || !strings.Contains(err.Error(), "full: disk has no room") {
+		t.Fatalf("mid-stream reject err = %v, want server error", err)
 	}
 
 	// Malformed upload header is refused cleanly without invoking handler.

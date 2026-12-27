@@ -8,27 +8,32 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
+var errRequestNotFound = errors.New("pending request not found")
+
 // fetchPendingRequests reads the Node's "requests" collection and returns
-// unanswered requests, optionally filtered to one session, oldest first.
-func fetchPendingRequests(ctx context.Context, cl sessionClient, sessionID string) ([]*apppb.Request, error) {
+// unanswered requests, optionally filtered to one session, oldest first,
+// along with whether the Node truncated the collection read.
+func fetchPendingRequests(ctx context.Context, cl sessionClient, sessionID string) ([]*apppb.Request, bool, error) {
 	answer, err := cl.call(ctx, "requests", "", nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var page struct {
 		Rows []struct {
 			ID   string          `json:"id"`
 			Data json.RawMessage `json:"data"`
 		} `json:"rows"`
+		More bool `json:"more"`
 	}
 	if err := json.Unmarshal(answer, &page); err != nil {
-		return nil, errors.New("invalid requests collection from Node")
+		return nil, false, errors.New("invalid requests collection from Node")
 	}
 	var pending []*apppb.Request
 	for _, row := range page.Rows {
@@ -47,11 +52,11 @@ func fetchPendingRequests(ctx context.Context, cl sessionClient, sessionID strin
 	slices.SortFunc(pending, func(a, b *apppb.Request) int {
 		return cmp.Or(cmp.Compare(a.GetCreatedMs(), b.GetCreatedMs()), cmp.Compare(a.GetId(), b.GetId()))
 	})
-	return pending, nil
+	return pending, page.More, nil
 }
 
 func findPendingRequest(ctx context.Context, cl sessionClient, reqID string) (*apppb.Request, error) {
-	list, err := fetchPendingRequests(ctx, cl, "")
+	list, truncated, err := fetchPendingRequests(ctx, cl, "")
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +65,19 @@ func findPendingRequest(ctx context.Context, cl sessionClient, reqID string) (*a
 			return r, nil
 		}
 	}
-	return nil, fmt.Errorf("not_found: pending request %s not found", sanitizeTerminal(reqID, false))
+	if truncated {
+		return nil, fmt.Errorf("requests list truncated by Node limit; request %s may still be pending", sanitizeTerminal(reqID, false))
+	}
+	return nil, fmt.Errorf("not_found: %w: %s", errRequestNotFound, sanitizeTerminal(reqID, false))
+}
+
+func hasNumericOptionID(opts []*apppb.Option) bool {
+	for _, o := range opts {
+		if _, err := strconv.Atoi(strings.TrimSpace(o.GetId())); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func requestKindLabel(r *apppb.Request) string {
@@ -153,9 +170,24 @@ func optionKindLabel(k apppb.OptionKind) string {
 }
 
 // writeRequestDetail prints the full details of a pending request so the
-// user sees everything that will execute before deciding.
-func writeRequestDetail(w io.Writer, r *apppb.Request) {
-	_, _ = fmt.Fprintf(w, "request %s  session %s  [%s]\n",
+// user sees everything that will execute before deciding. Any write error
+// is returned so callers never submit an unshown approval.
+func writeRequestDetail(w io.Writer, r *apppb.Request) error {
+	var writeErr error
+	printf := func(format string, args ...any) {
+		if writeErr != nil {
+			return
+		}
+		_, writeErr = fmt.Fprintf(w, format, args...)
+	}
+	println := func(line string) {
+		if writeErr != nil {
+			return
+		}
+		_, writeErr = fmt.Fprintln(w, line)
+	}
+
+	printf("request %s  session %s  [%s]\n",
 		sanitizeTerminal(r.GetId(), false),
 		sanitizeTerminal(r.GetSessionId(), false),
 		requestKindLabel(r),
@@ -164,42 +196,51 @@ func writeRequestDetail(w io.Writer, r *apppb.Request) {
 	case *apppb.Request_Permission:
 		p := k.Permission
 		if p.GetTool() != "" {
-			_, _ = fmt.Fprintf(w, "  tool: %s\n", sanitizeTerminal(p.GetTool(), false))
+			printf("  tool: %s\n", sanitizeTerminal(p.GetTool(), false))
 		}
 		if p.GetTitle() != "" {
-			_, _ = fmt.Fprintf(w, "  title: %s\n", sanitizeTerminal(p.GetTitle(), false))
+			printf("  title: %s\n", sanitizeTerminal(p.GetTitle(), false))
 		}
 		if p.GetDetail() != "" {
-			_, _ = fmt.Fprintf(w, "  detail:\n%s\n", indentLines(sanitizeTerminal(p.GetDetail(), true), "    "))
+			printf("  detail:\n%s\n", indentLines(sanitizeTerminal(p.GetDetail(), true), "    "))
 		}
 		if p.GetInput() != "" {
-			_, _ = fmt.Fprintf(w, "  input:\n%s\n", indentLines(sanitizeTerminal(p.GetInput(), true), "    "))
+			printf("  input:\n%s\n", indentLines(sanitizeTerminal(p.GetInput(), true), "    "))
 		}
 		if p.GetInputTruncated() {
-			_, _ = fmt.Fprintln(w, "  warning: tool input was truncated by the Node")
+			println("  warning: tool input was truncated by the Node (approval blocked; only reject options are allowed)")
 		}
-		_, _ = fmt.Fprintln(w, "  options:")
+		println("  options:")
+		numericIDs := hasNumericOptionID(p.GetOptions())
 		for i, o := range p.GetOptions() {
-			_, _ = fmt.Fprintf(w, "    %d. %s  (%s) [%s]\n",
-				i+1,
-				sanitizeTerminal(o.GetId(), false),
-				sanitizeTerminal(o.GetLabel(), false),
-				optionKindLabel(o.GetKind()),
-			)
+			if numericIDs {
+				printf("    - %s  (%s) [%s]\n",
+					sanitizeTerminal(o.GetId(), false),
+					sanitizeTerminal(o.GetLabel(), false),
+					optionKindLabel(o.GetKind()),
+				)
+			} else {
+				printf("    %d. %s  (%s) [%s]\n",
+					i+1,
+					sanitizeTerminal(o.GetId(), false),
+					sanitizeTerminal(o.GetLabel(), false),
+					optionKindLabel(o.GetKind()),
+				)
+			}
 		}
 	case *apppb.Request_Questions:
 		for _, q := range k.Questions.GetQuestions() {
 			header := sanitizeTerminal(q.GetHeader(), false)
 			if header != "" {
-				_, _ = fmt.Fprintf(w, "  question %s (%s): %s\n", sanitizeTerminal(q.GetId(), false), header, sanitizeTerminal(q.GetText(), true))
+				printf("  question %s (%s): %s\n", sanitizeTerminal(q.GetId(), false), header, sanitizeTerminal(q.GetText(), true))
 			} else {
-				_, _ = fmt.Fprintf(w, "  question %s: %s\n", sanitizeTerminal(q.GetId(), false), sanitizeTerminal(q.GetText(), true))
+				printf("  question %s: %s\n", sanitizeTerminal(q.GetId(), false), sanitizeTerminal(q.GetText(), true))
 			}
 			for i, c := range q.GetChoices() {
 				if c.GetDescription() != "" {
-					_, _ = fmt.Fprintf(w, "    %d. %s — %s\n", i+1, sanitizeTerminal(c.GetLabel(), false), sanitizeTerminal(c.GetDescription(), false))
+					printf("    %d. %s — %s\n", i+1, sanitizeTerminal(c.GetLabel(), false), sanitizeTerminal(c.GetDescription(), false))
 				} else {
-					_, _ = fmt.Fprintf(w, "    %d. %s\n", i+1, sanitizeTerminal(c.GetLabel(), false))
+					printf("    %d. %s\n", i+1, sanitizeTerminal(c.GetLabel(), false))
 				}
 			}
 			var hints []string
@@ -210,22 +251,23 @@ func writeRequestDetail(w io.Writer, r *apppb.Request) {
 				hints = append(hints, "free-text answer allowed")
 			}
 			if len(hints) > 0 {
-				_, _ = fmt.Fprintf(w, "    (%s)\n", strings.Join(hints, ", "))
+				printf("    (%s)\n", strings.Join(hints, ", "))
 			}
 		}
 	case *apppb.Request_Secret:
 		s := k.Secret
-		_, _ = fmt.Fprintf(w, "  secret: %s\n", sanitizeTerminal(s.GetLabel(), false))
+		printf("  secret: %s\n", sanitizeTerminal(s.GetLabel(), false))
 		if s.GetReason() != "" {
-			_, _ = fmt.Fprintf(w, "  reason: %s\n", sanitizeTerminal(s.GetReason(), true))
+			printf("  reason: %s\n", sanitizeTerminal(s.GetReason(), true))
 		}
 	case *apppb.Request_Start:
 		s := k.Start
-		_, _ = fmt.Fprintf(w, "  start agent: %s  cwd: %s\n", sanitizeTerminal(s.GetChoice().GetAgent(), false), sanitizeTerminal(s.GetChoice().GetCwd(), false))
+		printf("  start agent: %s  cwd: %s\n", sanitizeTerminal(s.GetChoice().GetAgent(), false), sanitizeTerminal(s.GetChoice().GetCwd(), false))
 		if s.GetPrompt() != "" {
-			_, _ = fmt.Fprintf(w, "  prompt:\n%s\n", indentLines(sanitizeTerminal(s.GetPrompt(), true), "    "))
+			printf("  prompt:\n%s\n", indentLines(sanitizeTerminal(s.GetPrompt(), true), "    "))
 		}
 	}
+	return writeErr
 }
 
 func indentLines(s, prefix string) string {

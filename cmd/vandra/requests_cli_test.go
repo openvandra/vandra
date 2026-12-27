@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openvandra/vandra/internal/apppb"
 	"github.com/openvandra/vandra/internal/node"
@@ -150,6 +152,209 @@ func TestRequestsListShowAndPermissionAnswer(t *testing.T) {
 	}
 }
 
+func TestRequestsListAndShowFailWhenTruncated(t *testing.T) {
+	other := &apppb.Request{
+		Id:        "req-other",
+		SessionId: "s-other",
+		CreatedMs: 10,
+		Kind: &apppb.Request_Permission{Permission: &apppb.Permission{
+			Tool: "Bash", Title: "Other",
+			Options: []*apppb.Option{{Id: "deny", Label: "Deny", Kind: apppb.OptionKind_OPTION_KIND_REJECT}},
+		}},
+	}
+	page := requestsPageMore(t, true, other)
+	b := &fakeSessionBackend{
+		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
+			if name == "requests" {
+				return page, nil
+			}
+			return nil, errors.New("unexpected " + name)
+		},
+	}
+
+	// Filtered list MUST error rather than claiming "no pending requests".
+	var out, errOut bytes.Buffer
+	err := requestsCommand(t.Context(), []string{"list", "--session", "s-missing"}, b.client, strings.NewReader(""), &out, &errOut)
+	if err == nil || strings.Contains(out.String(), "no pending requests") {
+		t.Fatalf("truncated list err=%v out=%q", err, out.String())
+	}
+
+	// Show of a missing ID when truncated MUST report truncation, not not_found.
+	out.Reset()
+	err = requestsCommand(t.Context(), []string{"show", "req-missing"}, b.client, strings.NewReader(""), &out, &errOut)
+	if err == nil || strings.Contains(err.Error(), "not_found") || !strings.Contains(strings.ToLower(err.Error()), "truncated") {
+		t.Fatalf("truncated show err=%v", err)
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken stdout") }
+
+func TestRequestsAnswerBlocksTruncatedApprovalAndWriteFailure(t *testing.T) {
+	truncReq := &apppb.Request{
+		Id:        "req-trunc",
+		SessionId: "s1",
+		CreatedMs: 100,
+		Kind: &apppb.Request_Permission{Permission: &apppb.Permission{
+			Tool:           "Bash",
+			Title:          "Large command",
+			InputTruncated: true,
+			Options: []*apppb.Option{
+				{Id: "allow", Label: "Allow once", Kind: apppb.OptionKind_OPTION_KIND_ALLOW_ONCE},
+				{Id: "deny", Label: "Deny", Kind: apppb.OptionKind_OPTION_KIND_REJECT},
+			},
+		}},
+	}
+	page := requestsPage(t, truncReq)
+	b := &fakeSessionBackend{
+		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
+			switch name {
+			case "requests":
+				return page, nil
+			case "request.answer":
+				return []byte("{}"), nil
+			default:
+				return nil, errors.New("unexpected " + name)
+			}
+		},
+	}
+
+	// Approving truncated input MUST be refused without calling request.answer.
+	var out, errOut bytes.Buffer
+	err := requestsCommand(t.Context(), []string{"answer", "--option", "allow", "req-trunc"}, b.client, strings.NewReader(""), &out, &errOut)
+	if err == nil || len(b.calls) != 1 {
+		t.Fatalf("truncated allow err=%v calls=%d (must refuse)", err, len(b.calls))
+	}
+
+	// Rejecting truncated input remains allowed.
+	b.calls = nil
+	out.Reset()
+	if err := requestsCommand(t.Context(), []string{"answer", "--option", "deny", "--op", "d-1", "req-trunc"}, b.client, strings.NewReader(""), &out, &errOut); err != nil || len(b.calls) != 2 {
+		t.Fatalf("truncated deny err=%v calls=%d", err, len(b.calls))
+	}
+
+	// Detail write failure MUST abort before calling request.answer.
+	normalPage, _ := sampleRequests(t)
+	bNormal := &fakeSessionBackend{
+		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
+			if name == "requests" {
+				return normalPage, nil
+			}
+			t.Fatal("submitted request.answer despite failing to display details")
+			return nil, nil
+		},
+	}
+	if err := requestsCommand(t.Context(), []string{"answer", "--option", "allow", "req-perm"}, bNormal.client, strings.NewReader(""), failingWriter{}, &errOut); err == nil {
+		t.Fatal("expected write failure error")
+	}
+}
+
+func TestRequestsAnswerNumericOptionIDNotMisreadAsIndex(t *testing.T) {
+	// Option 1 (index 1) has ID "2" (allow); Option 2 (index 2) has ID "1" (reject).
+	// Typing "1" MUST pick ID "1" (reject), NEVER index 1 (allow).
+	numReq := &apppb.Request{
+		Id:        "req-num",
+		SessionId: "s1",
+		CreatedMs: 100,
+		Kind: &apppb.Request_Permission{Permission: &apppb.Permission{
+			Tool:  "Bash",
+			Title: "Numeric option IDs",
+			Input: commandInputJSON(t, "echo hi"),
+			Options: []*apppb.Option{
+				{Id: "2", Label: "Allow", Kind: apppb.OptionKind_OPTION_KIND_ALLOW_ONCE},
+				{Id: "1", Label: "Deny", Kind: apppb.OptionKind_OPTION_KIND_REJECT},
+			},
+		}},
+	}
+	page := requestsPage(t, numReq)
+	b := &fakeSessionBackend{
+		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
+			switch name {
+			case "requests":
+				return page, nil
+			case "request.answer":
+				return []byte("{}"), nil
+			default:
+				return nil, errors.New("unexpected " + name)
+			}
+		},
+	}
+	var out, errOut bytes.Buffer
+	if err := requestsCommand(t.Context(), []string{"answer", "--op", "num-1", "req-num"}, b.client, strings.NewReader("1\n"), &out, &errOut); err != nil {
+		t.Fatalf("numeric option answer: %v", err)
+	}
+	if len(b.calls) != 2 || b.calls[1].body["optionId"] != "1" {
+		t.Fatalf("typed '1' sent optionId=%v (want '1' Deny, not '2' Allow)", b.calls[1].body["optionId"])
+	}
+}
+
+func TestRequestsAnswerInteractiveInterruptsOnCancel(t *testing.T) {
+	page, _ := sampleRequests(t)
+	b := &fakeSessionBackend{
+		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
+			if name == "requests" {
+				return page, nil
+			}
+			return nil, errors.New("unexpected " + name)
+		},
+	}
+	pr, pw := io.Pipe()
+	defer func() { _ = pw.Close(); _ = pr.Close() }()
+	ctx, cancel := context.WithCancel(t.Context())
+	var out, errOut bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- requestsCommand(ctx, []string{"answer", "req-perm"}, b.client, pr, &out, &errOut)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel interactive err = %v, want context.Canceled", err)
+		}
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("requests answer hung waiting on stdin after context cancel")
+	}
+}
+
+func TestRequestsAnswerOpRetryWhenAlreadyAnswered(t *testing.T) {
+	// Empty pending requests (first attempt succeeded on Node before reply was lost).
+	empty := requestsPage(t)
+	b := &fakeSessionBackend{
+		handle: func(_ context.Context, name, op string, body map[string]any) ([]byte, error) {
+			switch name {
+			case "requests":
+				return empty, nil
+			case "request.answer":
+				if op == "ans-retry-1" && body["requestId"] == "req-perm" && body["optionId"] == "allow" {
+					return []byte("{}"), nil
+				}
+				return nil, errors.New("not_found: request not found")
+			default:
+				return nil, errors.New("unexpected " + name)
+			}
+		},
+	}
+
+	// With explicit --op + --option, retries idempotently against Node and succeeds.
+	var out, errOut bytes.Buffer
+	if err := requestsCommand(t.Context(), []string{"answer", "--op", "ans-retry-1", "--option", "allow", "--json", "req-perm"}, b.client, strings.NewReader(""), &out, &errOut); err != nil {
+		t.Fatalf("idempotent retry: %v", err)
+	}
+	if len(b.calls) != 2 || b.calls[1].name != "request.answer" || b.calls[1].op != "ans-retry-1" {
+		t.Fatalf("calls = %+v", b.calls)
+	}
+
+	// Without --op, missing request fails immediately with not_found (does not call request.answer).
+	b.calls = nil
+	out.Reset()
+	if err := requestsCommand(t.Context(), []string{"answer", "--option", "allow", "req-perm"}, b.client, strings.NewReader(""), &out, &errOut); err == nil || len(b.calls) != 1 {
+		t.Fatalf("fresh missing request err=%v calls=%d", err, len(b.calls))
+	}
+}
+
 func TestRequestsAnswerQuestionsAndSecretAndUncertain(t *testing.T) {
 	page, _ := sampleRequests(t)
 	b := &fakeSessionBackend{
@@ -181,7 +386,6 @@ func TestRequestsAnswerQuestionsAndSecretAndUncertain(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &resp); err != nil || resp["status"] != "answered" || resp["kind"] != "questions" {
 		t.Fatalf("questions json = %q (%v)", out.String(), err)
 	}
-	// Full request details were printed to stderr in --json mode.
 	if !strings.Contains(errOut.String(), "Which environment?") {
 		t.Fatalf("expected full questions on stderr in --json mode, got %q", errOut.String())
 	}
