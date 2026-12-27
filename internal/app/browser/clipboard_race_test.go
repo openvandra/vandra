@@ -12,14 +12,18 @@ import (
 
 func TestPasteDoesNotSurviveItsAuthorizedFocusOrDocument(t *testing.T) {
 	b := launched(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`<body style="margin:0"><input id=i>`))
+	events := make(frameEvents, 2)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if events.report(r) {
+			return
+		}
+		_, _ = w.Write([]byte(`<body style="margin:0"><input id=i>` + frameEditorEvents))
 	}))
 	defer other.Close()
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `<body style="margin:0"><input id=i><iframe style="position:absolute;left:0;top:80px;border:0" src="%s"></iframe>`, other.URL)
+		_, _ = fmt.Fprintf(w, `<body style="margin:0"><input id=i><iframe style="position:absolute;left:0;top:80px;border:0" src="%s/frame"></iframe>`, other.URL)
 	}))
 	defer site.Close()
 	for _, navigation := range []bool{false, true} {
@@ -29,7 +33,7 @@ func TestPasteDoesNotSurviveItsAuthorizedFocusOrDocument(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = p.Close(ctx) }()
-			p.Settle(ctx, time.Second)
+			events.await(t, ctx, "/frame", "painted", nil)
 			if err := p.Evaluate(ctx, `document.getElementById('i').focus();navigator.clipboard.writeText('parent baseline')`, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -60,13 +64,9 @@ func TestPasteDoesNotSurviveItsAuthorizedFocusOrDocument(t *testing.T) {
 				if err := p.Navigate(ctx, other.URL); err != nil {
 					t.Fatal(err)
 				}
-				p.Settle(ctx, time.Second)
+				events.await(t, ctx, "/", "painted", nil)
 			} else {
-				for _, kind := range []string{"mousePressed", "mouseReleased"} {
-					if err := p.Mouse(ctx, Mouse{Type: kind, X: 40, Y: 90, Button: "left", Clicks: 1}); err != nil {
-						t.Fatal(err)
-					}
-				}
+				events.focus(t, ctx, "/frame", p, 90)
 			}
 			b.c.wmu.Lock()
 			err = send(ctx, delivery)

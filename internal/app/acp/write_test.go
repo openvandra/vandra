@@ -54,7 +54,9 @@ func TestAWriteTheAgentDoesNotReadDoesNotHoldUpCancelling(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case err := <-done:
+		t.Fatalf("prompt ended before its first byte: %v", err)
+	case <-time.After(5 * time.Second):
 		t.Fatal("prompt write did not start")
 	}
 	cancel()

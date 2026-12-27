@@ -900,8 +900,23 @@ func TestMultiAccountConcurrencyIdleReapReattachAndPlan(t *testing.T) {
 		}
 	}
 
-	// Wait past idleAfter: added accounts must be reaped, default must NOT be reaped.
-	time.Sleep(250 * time.Millisecond)
+	// The idle timer can fire well after idleAfter. Wait until StopIfIdle
+	// has dropped the added accounts' processes without starting new ones.
+	reap := ctx(t)
+	tick := time.NewTicker(10 * time.Millisecond)
+	for _, rt := range a.allRuntimes() {
+		if rt.id == "" {
+			continue
+		}
+		for rt.acp.Initialized().ProtocolVersion != 0 {
+			select {
+			case <-tick.C:
+			case <-reap.Done():
+				t.Fatalf("account %s still running after idle: %v", rt.id, reap.Err())
+			}
+		}
+	}
+	tick.Stop()
 
 	// Trigger another turn on default and acctA: default keeps its existing process,
 	// while acctA spawns a fresh process.
@@ -979,13 +994,17 @@ func TestMultiAccountConcurrencyIdleReapReattachAndPlan(t *testing.T) {
 	var boundNative string
 	select {
 	case boundNative = <-holdOut.boundCh:
-	case <-time.After(5 * time.Second):
-		t.Fatal("held turn never bound")
+	case err := <-turnDone:
+		t.Fatalf("held turn ended before binding: %v", err)
+	case <-turnCtx.Done():
+		t.Fatalf("waiting for held turn to bind: %v", turnCtx.Err())
 	}
 	select {
 	case <-holdOut.liveCh:
-	case <-time.After(5 * time.Second):
-		t.Fatal("held turn never streamed")
+	case err := <-turnDone:
+		t.Fatalf("held turn ended before streaming: %v", err)
+	case <-turnCtx.Done():
+		t.Fatalf("waiting for held turn to stream: %v", turnCtx.Err())
 	}
 	detach(app.ErrDetached)
 	if err := <-turnDone; !errors.Is(err, app.ErrDetached) {
@@ -1018,8 +1037,18 @@ func TestMultiAccountConcurrencyIdleReapReattachAndPlan(t *testing.T) {
 
 	// Reattaching the real added account completes once the gate file is written.
 	reDone := make(chan error, 1)
-	go func() { reDone <- after.Reattach(ctx(t), acctRef, &output{}) }()
-	time.Sleep(100 * time.Millisecond)
+	reCtx := ctx(t)
+	attached := make(chan struct{})
+	out := &reattachOutput{signal: sync.OnceFunc(func() { close(attached) })}
+	go func() { reDone <- after.Reattach(reCtx, acctRef, out) }()
+	// The recorder calls Alive when the new output is attached.
+	select {
+	case <-attached:
+	case err := <-reDone:
+		t.Fatalf("reattach ended before attaching: %v", err)
+	case <-reCtx.Done():
+		t.Fatalf("waiting for reattach: %v", reCtx.Err())
+	}
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1110,6 +1139,13 @@ func readStartCounts(t *testing.T, path string) map[string]int {
 	}
 	return counts
 }
+
+type reattachOutput struct {
+	output
+	signal func()
+}
+
+func (o *reattachOutput) Alive() { o.signal() }
 
 type gateOutput struct {
 	output
