@@ -104,6 +104,12 @@ export * from "./agents.ts";
 export * from "./child-defaults.ts";
 export * from "./compat.ts";
 export * from "./events.ts";
+export {
+  MethodKind,
+  method as declaredMethod,
+  type Surface,
+  surface as declaredSurfaces,
+} from "./gen/vandra/app/v1/api_options_pb.ts";
 export * from "./gen/vandra/app/v1/app_pb.ts";
 export {
   type Engine,

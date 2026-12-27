@@ -1,0 +1,75 @@
+{
+  "name": "Vandra NSH",
+  "id": "org.openvandra.preview",
+  "version": "0.0.0",
+  "build": 1,
+  "nsh": "=0.8.1",
+  "dependencies": {
+    "agentui-nsh": {
+      "github": "openvandra/agentui-nsh",
+      "tag": "0.1.42",
+      "version": "=0.1.42"
+    },
+    "vandra-keychain": {
+      "path": "ext/vandra-keychain"
+    },
+    "nsh-extra": {
+      "version": "=0.8.1",
+      "features": ["share"]
+    },
+    "vandra-mobile": {
+      "path": "ext/vandra-mobile"
+    }
+  },
+  "entry": "App.tsx",
+  "icon": {
+    "ios": "icon.png",
+    "macos": "icon.png",
+    "android": {
+      "foreground": "icon-android.png",
+      "background": "#F2EBDD"
+    }
+  },
+  "capabilities": {
+    "network": {
+      "hosts": ["*"]
+    },
+    "windows": true,
+    "application": true,
+    "picker": true,
+    "clipboard": true,
+    "share": true,
+    "notifications": true,
+    "fs": {
+      "read": ["${dataDir}/shared-files"],
+      "write": ["${dataDir}/shared-files"]
+    },
+    "openUrl": {
+      "schemes": ["https", "http"]
+    }
+  },
+  "theme": "theme.json",
+  "macos": {
+    "infoPlist": {
+      "NSMicrophoneUsageDescription": "Dictate messages or provide audio to a remote browser page you explicitly allow.",
+      "NSCameraUsageDescription": "Provide the camera to a remote browser page you explicitly allow.",
+      "NSBonjourServices": ["_vandra._tcp"],
+      "NSLocalNetworkUsageDescription": "Connect to the Vandra Node you choose on your local network."
+    },
+    "entitlements": {
+      "com.apple.security.device.audio-input": true,
+      "com.apple.security.device.camera": true
+    }
+  },
+  "ios": {
+    "infoPlist": {
+      "NSBonjourServices": ["_vandra._tcp"],
+      "NSCameraUsageDescription": "Scan a pairing code or provide the camera to a remote browser page you explicitly allow.",
+      "NSMicrophoneUsageDescription": "Dictate messages or provide audio to a remote browser page you explicitly allow.",
+      "NSLocalNetworkUsageDescription": "Connect to the Vandra Node you choose on your local network.",
+      "NSAppTransportSecurity": {
+        "NSAllowsLocalNetworking": true
+      }
+    }
+  }
+}

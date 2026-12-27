@@ -1,4 +1,4 @@
-"""Select documentation, Windows terminal and macOS shell checks from verified changes."""
+"""Select documentation, native, terminal and macOS shell checks from verified changes."""
 
 import os
 import subprocess
@@ -47,37 +47,49 @@ def documentation(path):
     }
 
 
-def classify():
+def native_input(path):
+    # The Node and browser have their own jobs. The native consumer owns
+    # its manifest, commit lock and platform extensions under apps/nsh.
+    if path.endswith((b".go", b"/go.mod", b"/go.sum")):
+        return False
+    return path.startswith((b"apps/nsh/", b"packages/app/"))
+
+
+def select_jobs():
     event = os.environ["GITHUB_EVENT_NAME"]
     base, tip = os.environ["BASE"], os.environ["TIP"]
     if event == "pull_request":
         if git("show", "-s", "--format=%P", "HEAD").decode().split() != [base, tip]:
-            return "full", True, True
+            return "full", True, True, "run"
         ancestors = git("merge-base", "--all", base, tip).split()
         if len(ancestors) != 1:
-            return "full", True, True
+            return "full", True, True, "run"
         # Cover both the submitted changes and the actual merge tree.
         comparisons = [(ancestors[0].decode(), tip), (base, "HEAD")]
     elif event == "push" and base.strip("0") and git("rev-parse", "HEAD").decode().strip() == tip:
         comparisons = [(base, tip)]
     else:
-        return "full", True, True
+        return "full", True, True, "run"
 
     docs = event == "pull_request"
-    conpty = shell = False
+    conpty = shell = native = False
     for revisions in comparisons:
         # Keep both sides of renames and handle paths containing newlines.
         raw = git("diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none",
                   *revisions, "--")
         if not raw:
             docs = False
+            native = True
             continue
         fields = raw.split(b"\0")
         if fields.pop() or len(fields) % 2:
-            return "full", True, True
+            return "full", True, True, "run"
         for metadata, path in zip(fields[::2], fields[1::2]):
             old, new, _, _, status = metadata.removeprefix(b":").split()
             # A later path may still require ConPTY after docs is ruled out.
+            if (native_input(path) or not path or {old, new} - {b"000000", b"100644", b"100755"}
+                    or status not in (b"A", b"M", b"D")):
+                native = True
             if terminal_path(path):
                 conpty = True
             if macos_shell_path(path):
@@ -85,14 +97,19 @@ def classify():
             if ({old, new} - {b"000000", b"100644"} or status not in (b"A", b"M", b"D")
                     or not documentation(path)):
                 docs = False
-    return ("docs" if docs else "full"), conpty, shell
+    return ("docs" if docs else "full"), conpty, shell, ("run" if native else "skip")
+
+
+def classify():
+    try:
+        return select_jobs()
+    except (KeyError, ValueError, OSError, subprocess.CalledProcessError):
+        return "full", True, True, "run"
 
 
 if __name__ == "__main__":
-    try:
-        scope, conpty, shell = classify()
-    except (KeyError, ValueError, OSError, subprocess.CalledProcessError):
-        scope, conpty, shell = "full", True, True
+    scope, conpty, shell, native = classify()
     print("scope=" + scope)
     print("conpty=" + ("true" if conpty else "false"))
     print("macos_shell=" + ("true" if shell else "false"))
+    print("nsh=" + native)

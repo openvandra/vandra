@@ -1,0 +1,680 @@
+import {
+  AgentAppPage,
+  AgentAppProjectSection,
+  Badge,
+  Button,
+  Icon,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  Text,
+} from "agentui/native";
+import { batch, computed, effect, type JSX, platform, signal, View } from "nsh";
+import type { Route } from "../../../web/src/sessions/network.ts";
+import type { Snapshot } from "../client/client.ts";
+import type { NetworkStore } from "../client/network-store.ts";
+import { nodeConnection } from "../client/node-connection.ts";
+import type { HomeGroupIds, NodeHomeIndex } from "../client/node-home.ts";
+import type { ConnectionPhase } from "../client/node-state.ts";
+import type { NodeStore } from "../client/node-store.ts";
+import { reuse } from "../client/reuse.ts";
+import { ConnectionMark } from "./ConnectionMark.tsx";
+import { ConversationLines, IndexedConversationLines } from "./ConversationLines.tsx";
+import {
+  type ConversationGroup,
+  conversationGroups,
+  conversationRows,
+} from "./conversationRows.ts";
+import { type HomeProject, homeProjects } from "./homeProjects.ts";
+import { homeSessions } from "./homeSessions.ts";
+import { sharedText, t } from "./messages.ts";
+import { NodeIcon } from "./NodeIcon.tsx";
+import { type PageMention, PageMentions, type PageMentionsAnswer } from "./PageMentions.tsx";
+import { IndexedProjectLines, ProjectLines } from "./ProjectLines.tsx";
+
+const INITIAL_HOME_ROWS = 30;
+
+function StoreNodeTab(props: { nodeKey: string; network: () => NetworkStore }) {
+  const name = signal("");
+  const os = signal("");
+  const conn = signal<ConnectionPhase>("connecting");
+  const visibleProjects = signal(0);
+  effect(() => {
+    const node = props.network().node(props.nodeKey);
+    if (!node) return;
+    const u1 = node.connection.watchField("name", name.set, true);
+    const u2 = node.connection.watchField("os", os.set, true);
+    const u3 = node.connection.watchField("connection", conn.set, true);
+    const u4 = node.projects.watchCount("visible", visibleProjects.set, true);
+    return () => {
+      u1();
+      u2();
+      u3();
+      u4();
+    };
+  });
+  return (
+    <TabsTrigger value={props.nodeKey}>
+      <View class="flex-row items-center gap-1.5">
+        <NodeIcon os={os()} />
+        <Text>{name() || props.nodeKey.slice(0, 12)}</Text>
+      </View>
+      <Badge variant="secondary">
+        {conn() !== "connected"
+          ? conn() === "connecting"
+            ? t("connection.connecting")
+            : "Offline"
+          : String(visibleProjects())}
+      </Badge>
+    </TabsTrigger>
+  );
+}
+
+function StoreHomePage(props: {
+  network: NetworkStore;
+  onVisibleProjects?: (node: string, paths: readonly string[]) => void;
+  composer: JSX.Element;
+  onNode: (id: string) => void;
+  onSession: (id: string) => void;
+  branches: ReadonlyMap<string, string>;
+  onProject: (path: string) => void;
+  onAddProject: () => void;
+  projectMenu: (project: HomeProject) => JSX.Element;
+  mentions?: PageMentionsAnswer;
+  onSearch?: (query: string) => void;
+  onOpenMention?: (mention: PageMention) => void;
+}) {
+  const query = signal("");
+  const now = Date.now();
+  const nodeKeys = signal<readonly string[]>(props.network.nodeKeys);
+  const activeNode = signal<NodeStore | undefined>(props.network.activeNode());
+
+  effect(() => {
+    const net = props.network;
+    const u1 = net.watchNodeOrder(nodeKeys.set, true);
+    const u2 = net.watchActiveNode(activeNode.set, true);
+    return () => {
+      u1();
+      u2();
+    };
+  });
+
+  // Per-field connection signals for the focused Node only: an rtt tick never
+  // triggers any list or row recalculation.
+  const nodeName = signal("");
+  const nodeOS = signal("");
+  const connected = signal(false);
+  const connPhase = signal<ConnectionPhase>("connecting");
+  const route = signal<Route | undefined>(undefined);
+  const rtt = signal<number | undefined>(undefined);
+
+  // Fine-grained order signals from the active Node's resident NodeHomeIndex.
+  const activeIndex = signal<NodeHomeIndex | undefined>(undefined);
+  const pressingIds = signal<readonly string[]>([]);
+  const looseGroups = signal<readonly HomeGroupIds[]>([]);
+  const projectIds = signal<readonly string[]>([]);
+  const projectLimit = signal(INITIAL_HOME_ROWS);
+  const looseLimit = signal(INITIAL_HOME_ROWS);
+  const pressingLimit = signal(INITIAL_HOME_ROWS);
+  const filterRevision = signal(0);
+  let revision = 0;
+  effect(() => {
+    const q = query().trim();
+    projectLimit.set(INITIAL_HOME_ROWS);
+    looseLimit.set(INITIAL_HOME_ROWS);
+    pressingLimit.set(INITIAL_HOME_ROWS);
+    if (q) return activeIndex()?.watchMatches(q, () => filterRevision.set(++revision));
+  });
+  let lastHomeNodeKey = activeNode()?.key ?? "";
+
+  effect(() => {
+    const node = activeNode();
+    const nextKey = node?.key ?? "";
+    const nodeChanged = nextKey !== lastHomeNodeKey;
+    lastHomeNodeKey = nextKey;
+    if (!node) {
+      batch(() => {
+        nodeName.set("");
+        nodeOS.set("");
+        connected.set(false);
+        connPhase.set("connecting");
+        route.set(undefined);
+        rtt.set(undefined);
+        activeIndex.set(undefined);
+        pressingIds.set([]);
+        looseGroups.set([]);
+        projectIds.set([]);
+        projectLimit.set(INITIAL_HOME_ROWS);
+        pressingLimit.set(INITIAL_HOME_ROWS);
+        looseLimit.set(INITIAL_HOME_ROWS);
+        if (nodeChanged && query()) query.set("");
+      });
+      if (nodeChanged) props.onSearch?.("");
+      return;
+    }
+    const idx = node.home(now);
+    batch(() => {
+      nodeName.set(node.connection.name);
+      nodeOS.set(node.connection.os);
+      connected.set(node.connection.connected);
+      connPhase.set(node.connection.connection);
+      route.set(node.connection.route);
+      rtt.set(node.connection.rtt);
+      activeIndex.set(idx);
+      pressingIds.set(idx.pressingIds);
+      looseGroups.set(idx.looseGroups);
+      projectIds.set(idx.projectIds);
+      if (nodeChanged) {
+        projectLimit.set(INITIAL_HOME_ROWS);
+        pressingLimit.set(INITIAL_HOME_ROWS);
+        looseLimit.set(INITIAL_HOME_ROWS);
+      }
+      if (nodeChanged && query()) query.set("");
+    });
+    if (nodeChanged) props.onSearch?.("");
+    const u1 = node.connection.watchField("name", nodeName.set);
+    const u2 = node.connection.watchField("os", nodeOS.set);
+    const u3 = node.connection.watchField("connected", connected.set);
+    const u4 = node.connection.watchField("connection", connPhase.set);
+    const u5 = node.connection.watchField("route", route.set);
+    const u6 = node.connection.watchField("rtt", rtt.set);
+    const u7 = idx.watchPressing(pressingIds.set);
+    const u8 = idx.watchLoose(looseGroups.set);
+    const u9 = idx.watchProjectOrder(projectIds.set);
+    return () => {
+      u1();
+      u2();
+      u3();
+      u4();
+      u5();
+      u6();
+      u7();
+      u8();
+      u9();
+    };
+  });
+
+  const shownPressing = computed(() => {
+    const idx = activeIndex();
+    const ids = pressingIds();
+    const q = query().trim();
+    if (q) filterRevision();
+    return !q || !idx ? ids : idx.filteredPressing(q);
+  });
+  const shownLoose = computed(() => {
+    const idx = activeIndex();
+    const groups = looseGroups();
+    const q = query().trim();
+    if (q) filterRevision();
+    return !q || !idx ? groups : idx.filteredLoose(q);
+  });
+  const shownProjects = computed(() => {
+    const idx = activeIndex();
+    const paths = projectIds();
+    const q = query().trim();
+    return !q || !idx ? paths : idx.filteredProjects(q);
+  });
+  const visibleProjects = computed(() => {
+    const all = shownProjects();
+    return all.length <= projectLimit() ? all : all.slice(0, projectLimit());
+  });
+  effect(() => props.onVisibleProjects?.(activeNode()?.key ?? "", visibleProjects()));
+  const totalLooseCount = computed(() =>
+    shownLoose().reduce((sum, group) => sum + group.ids.length, 0),
+  );
+  const visibleLoose = computed(() => {
+    const all = shownLoose();
+    let remaining = looseLimit();
+    const out: HomeGroupIds[] = [];
+    for (const group of all) {
+      if (remaining <= 0) break;
+      const ids = group.ids.length <= remaining ? group.ids : group.ids.slice(0, remaining);
+      remaining -= ids.length;
+      if (ids.length > 0) out.push({ key: group.key, ids });
+    }
+    return out;
+  });
+  const projectName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+
+  return (
+    <AgentAppPage
+      tabs={
+        <If when={nodeKeys().length > 1}>
+          <Tabs value={activeNode()?.key ?? ""} onValueChange={({ value }) => props.onNode(value)}>
+            <TabsList variant="line">
+              <Each of={nodeKeys()} key={(key) => key}>
+                {(key) => <StoreNodeTab nodeKey={key()} network={() => props.network} />}
+              </Each>
+            </TabsList>
+          </Tabs>
+        </If>
+      }
+      title={nodeName() || "Node"}
+      actions={
+        <View class="flex-row items-center gap-2">
+          <NodeIcon os={nodeOS()} />
+          <ConnectionMark state={connected() ? "connected" : connPhase()} />
+          <If when={connected() && route()}>
+            <Icon
+              tone="muted"
+              name={
+                route()?.kind === "relayed"
+                  ? "Globe02"
+                  : route()?.kind === "forwarded"
+                    ? "Route01"
+                    : "Wifi01"
+              }
+            />
+          </If>
+          <Text tone="muted" size="sm">
+            {connected()
+              ? route()?.kind === "direct"
+                ? "Direct"
+                : route()?.kind === "relayed"
+                  ? "Relayed"
+                  : route()?.kind === "forwarded"
+                    ? "Forwarded"
+                    : "Connected"
+              : connPhase() === "connecting"
+                ? t("connection.connecting")
+                : "Offline"}
+            {connected() && rtt() ? ` · ${Math.max(1, Math.round(rtt()!))} ms` : ""}
+          </Text>
+        </View>
+      }
+      footer={props.composer}
+    >
+      <InputGroup size={platform.idiom === "phone" ? "lg" : "default"}>
+        <InputGroupAddon>
+          <Icon name="Search01" tone="muted" />
+        </InputGroupAddon>
+        <InputGroupInput
+          placeholder="Search"
+          accessibilityLabel="Search"
+          value={query()}
+          onValueChange={(event) => {
+            const value = event.value.slice(0, 256);
+            query.set(value);
+            props.onSearch?.(value);
+          }}
+        />
+      </InputGroup>
+      <If when={Boolean(activeIndex()) && shownPressing().length > 0}>
+        <AgentAppProjectSection title={sharedText("project.attention")}>
+          <IndexedConversationLines
+            ids={shownPressing().slice(0, pressingLimit())}
+            index={activeIndex()!}
+            nodeKey={activeNode()?.key ?? ""}
+            now={now}
+            showStatus
+            place={(row) =>
+              row.session.scratch || row.session.home
+                ? sharedText("draft.none")
+                : projectName(row.session.checkout || row.session.cwd)
+            }
+            onSelect={props.onSession}
+          />
+          <If when={shownPressing().length > pressingLimit()}>
+            <Button
+              variant="ghost"
+              size="xs"
+              onPress={() => pressingLimit.set(pressingLimit() + INITIAL_HOME_ROWS)}
+            >
+              Show more conversations
+            </Button>
+          </If>
+        </AgentAppProjectSection>
+      </If>
+      <If when={!query().trim() || shownProjects().length > 0}>
+        <AgentAppProjectSection
+          title={sharedText("projects.title")}
+          action={
+            <Button variant="ghost" size="xs" onPress={props.onAddProject}>
+              <Icon name="PlusSign" />
+              {sharedText("project.add")}
+            </Button>
+          }
+        >
+          <If
+            when={Boolean(activeIndex()) && shownProjects().length > 0}
+            else={
+              <Text tone="muted" size="sm">
+                {sharedText("projects.noneHint")}
+              </Text>
+            }
+          >
+            <IndexedProjectLines
+              paths={visibleProjects()}
+              index={activeIndex()!}
+              nodeKey={activeNode()?.key ?? ""}
+              branches={props.branches}
+              now={now}
+              onSelect={props.onProject}
+              menu={props.projectMenu}
+            />
+            <If when={shownProjects().length > projectLimit()}>
+              <Button
+                variant="ghost"
+                size="xs"
+                onPress={() => projectLimit.set(projectLimit() + INITIAL_HOME_ROWS)}
+              >
+                {`Show more projects (${shownProjects().length - projectLimit()} left)`}
+              </Button>
+            </If>
+          </If>
+        </AgentAppProjectSection>
+      </If>
+      <If when={Boolean(activeIndex()) && visibleLoose().length > 0}>
+        <AgentAppProjectSection title={sharedText("machine.loose")}>
+          <Each of={visibleLoose()} key={(group) => group.key}>
+            {(group) => (
+              <View class="gap-1">
+                <Text size="xs" tone="muted">
+                  {t(`project.${group().key}` as "project.today")}
+                </Text>
+                <IndexedConversationLines
+                  ids={group().ids}
+                  index={activeIndex()!}
+                  nodeKey={activeNode()?.key ?? ""}
+                  now={now}
+                  showStatus={false}
+                  onSelect={props.onSession}
+                />
+              </View>
+            )}
+          </Each>
+          <If when={totalLooseCount() > looseLimit()}>
+            <Button
+              variant="ghost"
+              size="xs"
+              onPress={() => looseLimit.set(looseLimit() + INITIAL_HOME_ROWS)}
+            >
+              {`Show more conversations (${totalLooseCount() - looseLimit()} left)`}
+            </Button>
+          </If>
+        </AgentAppProjectSection>
+      </If>
+      <PageMentions
+        query={query()}
+        mentions={props.mentions}
+        titles={shownPressing().length + shownProjects().length + shownLoose().length}
+        onOpen={props.onOpenMention}
+      />
+    </AgentAppPage>
+  );
+}
+
+function SnapshotHomePage(props: {
+  state: Snapshot;
+  composer: JSX.Element;
+  onNode: (id: string) => void;
+  onSession: (id: string) => void;
+  branches: ReadonlyMap<string, string>;
+  onProject: (path: string) => void;
+  onAddProject: () => void;
+  projectMenu: (project: HomeProject) => JSX.Element;
+  mentions?: PageMentionsAnswer;
+  onSearch?: (query: string) => void;
+  onOpenMention?: (mention: PageMention) => void;
+}) {
+  const query = signal("");
+  const limit = signal(INITIAL_HOME_ROWS);
+  const more = () => limit.set(limit() + INITIAL_HOME_ROWS);
+  let lastSnapshotNode = props.state.nodeId;
+  effect(() => {
+    const nextNode = props.state.nodeId;
+    if (nextNode === lastSnapshotNode) return;
+    lastSnapshotNode = nextNode;
+    limit.set(INITIAL_HOME_ROWS);
+    if (query()) query.set("");
+    props.onSearch?.("");
+  });
+  const now = Date.now();
+  const machines = computed(() => props.state.topology);
+  const sessions = computed(() => props.state.sessions);
+  const requests = computed(() => props.state.requests);
+  const usage = computed(() => props.state.usage);
+  const saved = computed(() => props.state.projects);
+  const rows = computed(() => conversationRows(sessions(), requests(), usage(), false));
+  const shown = computed(
+    () => new Set(homeSessions(sessions(), requests(), query()).map((session) => session.id)),
+  );
+  const groups = computed((previous: ConversationGroup[] | undefined) =>
+    reuse(
+      previous,
+      conversationGroups(
+        rows()
+          .filter((row) => shown().has(row.session.id))
+          .sort((a, b) => b.active - a.active),
+        now,
+      ),
+    ),
+  );
+  const pressing = computed(() => groups().find((group) => group.key === "now")?.rows ?? []);
+  const loose = computed(() => groups().filter((group) => group.key !== "now"));
+  const projects = computed((previous: HomeProject[] | undefined) =>
+    reuse(previous, homeProjects(saved(), rows(), query())),
+  );
+  const projectName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+  return (
+    <AgentAppPage
+      tabs={
+        <If when={machines().length > 1}>
+          <Tabs value={props.state.nodeId} onValueChange={({ value }) => props.onNode(value)}>
+            <TabsList variant="line">
+              <Each of={machines()} key={(machine) => machine.id}>
+                {(machine) => (
+                  <TabsTrigger value={machine().id}>
+                    <View class="flex-row items-center gap-1.5">
+                      <NodeIcon os={machine().os} />
+                      <Text>{machine().name}</Text>
+                    </View>
+                    <Badge variant="secondary">
+                      {machine().connection !== "connected"
+                        ? machine().connection === "connecting"
+                          ? t("connection.connecting")
+                          : "Offline"
+                        : String(
+                            (machine().id === props.state.nodeId
+                              ? props.state.projects
+                              : (props.state.sidebarNodes.find((node) => node.key === machine().id)
+                                  ?.projects ?? [])
+                            ).filter((project) => !project.hidden).length,
+                          )}
+                    </Badge>
+                  </TabsTrigger>
+                )}
+              </Each>
+            </TabsList>
+          </Tabs>
+        </If>
+      }
+      title={props.state.nodeName}
+      actions={
+        <View class="flex-row items-center gap-2">
+          <NodeIcon os={props.state.nodeOS} />
+          <ConnectionMark state={nodeConnection(props.state)} />
+          <If when={props.state.connected && props.state.route}>
+            <Icon
+              tone="muted"
+              name={
+                props.state.route?.kind === "relayed"
+                  ? "Globe02"
+                  : props.state.route?.kind === "forwarded"
+                    ? "Route01"
+                    : "Wifi01"
+              }
+            />
+          </If>
+          <Text tone="muted" size="sm">
+            {props.state.connected
+              ? props.state.route?.kind === "direct"
+                ? "Direct"
+                : props.state.route?.kind === "relayed"
+                  ? "Relayed"
+                  : props.state.route?.kind === "forwarded"
+                    ? "Forwarded"
+                    : "Connected"
+              : nodeConnection(props.state) === "connecting"
+                ? t("connection.connecting")
+                : "Offline"}
+            {props.state.connected && props.state.rtt
+              ? ` · ${Math.max(1, Math.round(props.state.rtt))} ms`
+              : ""}
+          </Text>
+        </View>
+      }
+      footer={props.composer}
+    >
+      <InputGroup size={platform.idiom === "phone" ? "lg" : "default"}>
+        <InputGroupAddon>
+          <Icon name="Search01" tone="muted" />
+        </InputGroupAddon>
+        <InputGroupInput
+          placeholder="Search"
+          accessibilityLabel="Search"
+          value={query()}
+          onValueChange={(event) => {
+            const value = event.value.slice(0, 256);
+            query.set(value);
+            limit.set(INITIAL_HOME_ROWS);
+            props.onSearch?.(value);
+          }}
+        />
+      </InputGroup>
+      <If when={pressing().length > 0}>
+        <AgentAppProjectSection title={sharedText("project.attention")}>
+          <ConversationLines
+            rows={pressing().slice(0, limit())}
+            now={now}
+            place={(row) =>
+              row.session.scratch || row.session.home
+                ? sharedText("draft.none")
+                : projectName(row.session.checkout || row.session.cwd)
+            }
+            onSelect={props.onSession}
+          />
+        </AgentAppProjectSection>
+      </If>
+      <If when={!query().trim() || projects().length > 0}>
+        <AgentAppProjectSection
+          title={sharedText("projects.title")}
+          action={
+            <Button variant="ghost" size="xs" onPress={props.onAddProject}>
+              <Icon name="PlusSign" />
+              {sharedText("project.add")}
+            </Button>
+          }
+        >
+          <If
+            when={projects().length > 0}
+            else={
+              <Text tone="muted" size="sm">
+                {sharedText("projects.noneHint")}
+              </Text>
+            }
+          >
+            <ProjectLines
+              projects={projects().slice(0, limit())}
+              branches={props.branches}
+              now={now}
+              onSelect={props.onProject}
+              menu={props.projectMenu}
+            />
+          </If>
+        </AgentAppProjectSection>
+      </If>
+      <If when={loose().length > 0}>
+        <AgentAppProjectSection title={sharedText("machine.loose")}>
+          <Each of={loose()} key={(group) => group.key}>
+            {(group) => (
+              <View class="gap-1">
+                <Text size="xs" tone="muted">
+                  {t(`project.${group().key}` as "project.today")}
+                </Text>
+                <ConversationLines
+                  rows={group().rows.slice(0, limit())}
+                  now={now}
+                  onSelect={props.onSession}
+                />
+              </View>
+            )}
+          </Each>
+        </AgentAppProjectSection>
+      </If>
+      <If
+        when={
+          pressing().length > limit() ||
+          projects().length > limit() ||
+          loose().some((group) => group.rows.length > limit())
+        }
+      >
+        <Button variant="ghost" size="xs" onPress={more}>
+          Show more
+        </Button>
+      </If>
+      <PageMentions
+        query={query()}
+        mentions={props.mentions}
+        titles={pressing().length + projects().length + loose().length}
+        onOpen={props.onOpenMention}
+      />
+    </AgentAppPage>
+  );
+}
+
+export function HomePage(props: {
+  state: Snapshot;
+  network?: NetworkStore;
+  onVisibleProjects?: (node: string, paths: readonly string[]) => void;
+  composer: JSX.Element;
+  onNode: (id: string) => void;
+  onSession: (id: string) => void;
+  branches: ReadonlyMap<string, string>;
+  onProject: (path: string) => void;
+  onAddProject: () => void;
+  projectMenu: (project: HomeProject) => JSX.Element;
+  // mentions are what was said on this machine that mentions the search.
+  mentions?: PageMentionsAnswer;
+  onSearch?: (query: string) => void;
+  onOpenMention?: (mention: PageMention) => void;
+}) {
+  return (
+    <If
+      when={props.network}
+      else={
+        <SnapshotHomePage
+          state={props.state}
+          composer={props.composer}
+          onNode={props.onNode}
+          onSession={props.onSession}
+          branches={props.branches}
+          onProject={props.onProject}
+          onAddProject={props.onAddProject}
+          projectMenu={props.projectMenu}
+          mentions={props.mentions}
+          onSearch={props.onSearch}
+          onOpenMention={props.onOpenMention}
+        />
+      }
+    >
+      <StoreHomePage
+        network={props.network!}
+        onVisibleProjects={props.onVisibleProjects}
+        composer={props.composer}
+        onNode={props.onNode}
+        onSession={props.onSession}
+        branches={props.branches}
+        onProject={props.onProject}
+        onAddProject={props.onAddProject}
+        projectMenu={props.projectMenu}
+        mentions={props.mentions}
+        onSearch={props.onSearch}
+        onOpenMention={props.onOpenMention}
+      />
+    </If>
+  );
+}

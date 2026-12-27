@@ -1,0 +1,131 @@
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { Failure, type Remote } from "@openvandra/keywire/state";
+import { AddWorktreeSchema, ListWorktreesSchema, WorktreesSchema } from "@vandra/app";
+import { expect, test } from "nsh/test";
+import { answering } from "../fixture-remote.ts";
+import { type WorktreeAttempt, WorktreeClient } from "./worktrees.ts";
+
+function node(branch: string) {
+  const waiting = new Map<string, () => void>();
+  const remote = {
+    ...answering(async (_name, args) => {
+      const { path } = fromBinary(ListWorktreesSchema, args);
+      await new Promise<void>((resolve) => waiting.set(path, resolve));
+      if (path === "/broken") throw new Error("Synthetic failure");
+      return toBinary(
+        WorktreesSchema,
+        create(WorktreesSchema, {
+          checkouts: [
+            { path, branch },
+            { path: "/gone", branch: "gone", gone: true },
+          ],
+          branches: ["other"],
+          main: "main",
+        }),
+      );
+    }),
+  } as unknown as Remote;
+  const settle = async (path: string) => {
+    waiting.get(path)!();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  return { remote, settle };
+}
+
+test("a late answer for another project is let go, and a failed one says why", async () => {
+  const { remote, settle } = node("feature");
+  const client = new WorktreeClient();
+  client.attach(remote, "a");
+  void client.select("/first");
+  void client.select("/second");
+  await settle("/second");
+  await settle("/first");
+  expect(client.snapshot.path).toBe("/second");
+  expect(client.snapshot.checkouts.map((entry) => entry.path)).toEqual(["/second"]);
+  expect(client.snapshot.branches).toEqual(["main", "feature", "other"]);
+  void client.select("/broken");
+  await settle("/broken");
+  expect(client.snapshot.error.includes("Synthetic failure")).toBe(true);
+});
+
+test("a reconnection keeps the checkouts in sight, and another Node's never do", async () => {
+  const first = node("feature");
+  const client = new WorktreeClient();
+  client.attach(first.remote, "a");
+  void client.select("/first");
+  await first.settle("/first");
+  client.attach(undefined);
+  client.attach(first.remote, "a");
+  expect(client.snapshot.checkouts.length).toBe(1);
+  client.attach(node("elsewhere").remote, "b");
+  expect(client.snapshot.checkouts.length).toBe(0);
+});
+
+// losing is a Node that adds worktrees and whose answers to that are lost.
+function losing(options: { partial?: boolean; unlisted?: number } = {}) {
+  const made: string[] = [];
+  let added = 0;
+  let unlisted = options.unlisted ?? 0;
+  const remote = {
+    ...answering(async (name, args) => {
+      if (name !== "worktree.list") {
+        added++;
+        made.push(fromBinary(AddWorktreeSchema, args).branch);
+        throw new Error("Synthetic lost link");
+      }
+      if (added && unlisted-- > 0) throw new Error("Synthetic lost link");
+      return toBinary(
+        WorktreesSchema,
+        create(WorktreesSchema, {
+          checkouts: [
+            { path: "/app", branch: "open" },
+            ...made.map((branch) => ({ path: `/new/${branch}`, branch })),
+          ],
+          main: "main",
+          partial: options.partial,
+        }),
+      );
+    }),
+  } as unknown as Remote;
+  const client = new WorktreeClient();
+  client.attach(remote, "a");
+  return { client, added: () => added };
+}
+const failure = (work: Promise<unknown>) =>
+  work.then(
+    () => "",
+    (cause) => String(cause),
+  );
+
+test("a worktree whose answer was lost is looked for, not made again", async () => {
+  const { client, added } = losing({ unlisted: 1 });
+  const attempt: WorktreeAttempt = { branch: "mine" };
+  const lost = await failure(client.make("/app", attempt, "main", true));
+  expect(lost.includes("did not say")).toBe(true);
+  expect(await client.make("/app", attempt, "main", true)).toBe("/new/mine");
+  expect(attempt.unproven).toBe(true);
+  expect(added()).toBe(1);
+});
+
+test("a branch there before, or not surely this message's, is never taken up", async () => {
+  const { client, added } = losing({ partial: true });
+  const taken = await failure(client.make("/app", { branch: "open" }, "main", true));
+  expect(taken.includes("already exists")).toBe(true);
+  expect(added()).toBe(0);
+  const unsure = await failure(client.make("/app", { branch: "mine" }, "main", true));
+  expect(unsure.includes("not surely")).toBe(true);
+  expect(added()).toBe(1);
+});
+
+test("a worktree git cannot read is told from a link that was lost", async () => {
+  const failing = (code: string) => {
+    const client = new WorktreeClient();
+    const remote = answering(async () => {
+      throw new Failure(code, "Synthetic failure");
+    });
+    client.attach(remote as unknown as Remote, "a");
+    return client;
+  };
+  expect(await failing("failed").whole("session")).toBe("unread");
+  expect(await failure(failing("unreachable").whole("session"))).toContain("Synthetic failure");
+});

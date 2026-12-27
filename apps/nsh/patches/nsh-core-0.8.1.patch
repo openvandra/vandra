@@ -1,0 +1,41 @@
+--- a/src/core/mod.rs
++++ b/src/core/mod.rs
+@@ -7656,6 +7656,11 @@
+         if from != NO_KEY {
+             self.input_bar_moves(child);
+             self.note_move(from, parent);
++        } else if !self.pace.away.is_empty() {
++            // CHANGED by Vandra: what waited in a subtree when it left
++            // waits again when inserted back; see VANDRA.md.
++            let mut away = std::mem::take(&mut self.pace.away);
++            self.pace.waiting.append(&mut away);
+         }
+         let mut before = before.map(|b| self.key(b)).transpose()?;
+         // Appended below the built-in bar, which stays on top.
+--- a/src/core/pace.rs
++++ b/src/core/pace.rs
+@@ -79,6 +79,11 @@
+     /// Waiting views whose parent is made (by key; their ids tell a slot
+     /// taken by another node).
+     pub(super) waiting: Vec<(Key, crate::NodeId)>,
++    // CHANGED by Vandra: set aside waiting views removed from the tree; see VANDRA.md.
++    /// Waiting views in a subtree out of the tree, whose made ancestors are
++    /// not made again when it is back ([`Core::insert`]): they wait again
++    /// then.
++    pub(super) away: Vec<(Key, crate::NodeId)>,
+     /// Content culling left views it would have made for the budget.
+     pub(super) culled_waiting: bool,
+ }
+@@ -303,8 +308,11 @@
+                         .nodes
+                         .get(node.parent as usize)
+                         .is_some_and(|parent| parent.created)
+-                    || !self.in_tree(key)
+                 {
++                    continue;
++                }
++                if !self.in_tree(key) {
++                    self.pace.away.push((key, id));
+                     continue;
+                 }
+                 let far = if self.culls_content {

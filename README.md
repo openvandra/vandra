@@ -26,6 +26,9 @@ bin/vandra node --agents fake
 
 Use `--agents auto` to offer the agents installed on your machine.
 
+The [native client preview](apps/nsh/README.md) runs on macOS, iPhone and
+Android. See the guide to build it from source and pair with a Node.
+
 ## Working from the command line
 
 You can list sessions, start conversations, send messages with files, read

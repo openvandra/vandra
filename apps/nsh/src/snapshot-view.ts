@@ -1,0 +1,88 @@
+import { computed } from "nsh";
+import type { Snapshot } from "./client/client.ts";
+
+const fields: Record<keyof Snapshot, true> = {
+  pendingPairing: true,
+  pairingVersion: true,
+  phase: true,
+  code: true,
+  connected: true,
+  sidebarNodes: true,
+  sessions: true,
+  agents: true,
+  providers: true,
+  voice: true,
+  routers: true,
+  limits: true,
+  routerSettings: true,
+  writes: true,
+  voiceCommand: true,
+  offeredCommands: true,
+  usage: true,
+  hours: true,
+  hoursStatus: true,
+  hoursError: true,
+  hoursFailed: true,
+  hoursSyncing: true,
+  prices: true,
+  childDefaults: true,
+  projectDefaults: true,
+  turnRecords: true,
+  turnsReady: true,
+  itemOffsets: true,
+  transcriptEpoch: true,
+  transcriptBase: true,
+  projects: true,
+  devices: true,
+  sessionCommands: true,
+  sessionCommandActions: true,
+  ownCommands: true,
+  providerCommands: true,
+  providerCommandActions: true,
+  deviceCommands: true,
+  deviceCommandActions: true,
+  nodeId: true,
+  nodeResourceId: true,
+  machines: true,
+  networkId: true,
+  sessionsReady: true,
+  nodeName: true,
+  nodeOS: true,
+  route: true,
+  rtt: true,
+  relays: true,
+  topology: true,
+  connections: true,
+  installations: true,
+  networkName: true,
+  ownKey: true,
+  requests: true,
+  selected: true,
+  sessionInvalidated: true,
+  queued: true,
+  queueEntries: true,
+  sent: true,
+  items: true,
+  liveIds: true,
+  attachments: true,
+  media: true,
+  catchingUp: true,
+  error: true,
+  unsent: true,
+  moreHistory: true,
+  loadingHistory: true,
+  historyLimited: true,
+  scrollPosition: true,
+};
+
+/**
+ * The snapshot as a component reads it: one object for good, whose every field
+ * tells of its own changes alone. A new snapshot comes many times a second,
+ * mostly with one list replaced, and what reads the others is left alone.
+ */
+export function snapshotView(latest: () => Snapshot): Snapshot {
+  const view = {};
+  for (const name of Object.keys(fields) as (keyof Snapshot)[])
+    Object.defineProperty(view, name, { enumerable: true, get: computed(() => latest()[name]) });
+  return view as Snapshot;
+}
