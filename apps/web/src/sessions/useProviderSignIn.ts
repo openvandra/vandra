@@ -8,6 +8,7 @@ export type ProviderSignInState =
       phase: "starting" | "challenge" | "submitting" | "failed";
       challenge?: AgentSignInChallenge;
       problem?: string;
+      verificationUrl?: string;
     }
   | undefined;
 
@@ -52,7 +53,12 @@ export function useProviderSignIn(client: Remote | undefined) {
           return setState(
             e.event.value.signedIn
               ? undefined
-              : { provider, phase: "failed", problem: e.event.value.problem },
+              : {
+                  provider,
+                  phase: "failed",
+                  problem: e.event.value.problem,
+                  verificationUrl: e.event.value.verificationUrl,
+                },
           );
         }
       }

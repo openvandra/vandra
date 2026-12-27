@@ -193,3 +193,27 @@ func TestRecoveryManifestCorruption(t *testing.T) {
 		}
 	}
 }
+
+func TestStoredGenerationTracksReplacement(t *testing.T) {
+	m := NewMachine(epoch1)
+	store := rows{}
+	get := func(collection, id string) ([]byte, bool, error) {
+		b, ok := store[id]
+		return b, ok && collection == Collection, nil
+	}
+	if _, err := StoredGeneration(get, "x"); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("read a missing control document")
+	}
+	for i, gen := range []string{"g1", "g2"} {
+		p := Proposal{Op: gen, Principal: "member", At: int64(i + 1), Command: instanceCmd(m, "x", gen)}
+		if err := m.Apply(uint64(i+1), p).Err(); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Flush(store); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := StoredGeneration(get, "x"); err != nil || got != gen {
+			t.Fatalf("got %q, %v, want %q", got, err, gen)
+		}
+	}
+}

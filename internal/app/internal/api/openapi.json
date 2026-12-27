@@ -1897,6 +1897,165 @@
         "x-vandra-level": "manage"
       }
     },
+    "/api/plugin.configure": {
+      "post": {
+        "description": "Patch settings from plugin.info on this Node. Node defaults require MANAGE over the Node. Session overrides require CONTROL of that session. Supply the revisions read, including the parent for a session. A conflict returns current settings without changing them. Use the original operation with plugin.op after a timeout.",
+        "operationId": "plugin_configure",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expectedRevision": {
+                    "description": "Compared against the current scope revision before applying edits. Legacy dedicated commands without a revision (such as node.compactPolicy and session.update) remain last-write-wins for older clients, and advance this same revision so a subsequent stale plugin.configure reports conflict.",
+                    "type": "string"
+                  },
+                  "generation": {
+                    "type": "string"
+                  },
+                  "instance": {
+                    "type": "string"
+                  },
+                  "parentRevision": {
+                    "description": "Required at session scope. Omit at Node scope.",
+                    "type": "string"
+                  },
+                  "schemaRevision": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "description": "Only \"node\" and \"session\" are accepted.",
+                    "type": "string"
+                  },
+                  "session": {
+                    "type": "string"
+                  },
+                  "set": {
+                    "contentEncoding": "base64",
+                    "description": "A JSON object of replacements, disjoint from unset.",
+                    "type": "string"
+                  },
+                  "unset": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "conflict": {
+                      "description": "A conflict records a completed comparison without applying any edits.",
+                      "type": "boolean"
+                    },
+                    "current": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "fields": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "editable": {
+                                "type": "boolean"
+                              },
+                              "effectiveJson": {
+                                "contentEncoding": "base64",
+                                "type": "string"
+                              },
+                              "localJson": {
+                                "contentEncoding": "base64",
+                                "description": "Absent JSON means unset. Zero, false and the empty string are values.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "restoreJson": {
+                                "contentEncoding": "base64",
+                                "type": "string"
+                              },
+                              "secretSet": {
+                                "description": "Secret fields return only this bit in place of values and source.",
+                                "type": "boolean"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "visible": {
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "parentRevision": {
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "string"
+                        },
+                        "schemaJson": {
+                          "contentEncoding": "base64",
+                          "type": "string"
+                        },
+                        "schemaRevision": {
+                          "type": "string"
+                        },
+                        "scope": {
+                          "type": "string"
+                        },
+                        "session": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "generation": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "parentRevision": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "session": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Patch settings from plugin.info on this Node.",
+        "x-vandra-level": "control"
+      }
+    },
     "/api/plugin.disable": {
       "post": {
         "description": "Disable a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops \u003ckind\u003e\".",
@@ -1948,7 +2107,7 @@
     },
     "/api/plugin.info": {
       "post": {
-        "description": "Reads one plugin and the permissions granted to it. Tokens require Network or Node scope.",
+        "description": "Reads a plugin and its grants. Except for scoped session views, tokens require Network or Node scope.",
         "operationId": "plugin_info",
         "requestBody": {
           "content": {
@@ -1957,6 +2116,12 @@
                 "additionalProperties": false,
                 "properties": {
                   "instance": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "session": {
                     "type": "string"
                   }
                 },
@@ -1973,6 +2138,72 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "config": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "fields": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "editable": {
+                                "type": "boolean"
+                              },
+                              "effectiveJson": {
+                                "contentEncoding": "base64",
+                                "type": "string"
+                              },
+                              "localJson": {
+                                "contentEncoding": "base64",
+                                "description": "Absent JSON means unset. Zero, false and the empty string are values.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "restoreJson": {
+                                "contentEncoding": "base64",
+                                "type": "string"
+                              },
+                              "secretSet": {
+                                "description": "Secret fields return only this bit in place of values and source.",
+                                "type": "boolean"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "visible": {
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "parentRevision": {
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "string"
+                        },
+                        "schemaJson": {
+                          "contentEncoding": "base64",
+                          "type": "string"
+                        },
+                        "schemaRevision": {
+                          "type": "string"
+                        },
+                        "scope": {
+                          "type": "string"
+                        },
+                        "session": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "fresh": {
                       "description": "fresh says this Node may make widening writes now: enable and grant.",
                       "type": "boolean"
@@ -2025,6 +2256,28 @@
                           },
                           "type": "array"
                         },
+                        "config": {
+                          "additionalProperties": false,
+                          "description": "Absent on older Nodes and for plugins without settings at this scope.",
+                          "properties": {
+                            "editable": {
+                              "type": "boolean"
+                            },
+                            "fields": {
+                              "type": "integer"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "schemaRevision": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
                         "disabledHere": {
                           "type": "boolean"
                         },
@@ -2070,20 +2323,28 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Reads one plugin and the permissions granted to it.",
+        "summary": "Reads a plugin and its grants.",
         "x-vandra-level": "read"
       }
     },
     "/api/plugin.list": {
       "post": {
-        "description": "Lists the Network's plugins as this Node knows them. Tokens require Network or Node scope.",
+        "description": "Lists plugins on this Node. Except for scoped session views, tokens require Network or Node scope.",
         "operationId": "plugin_list",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "additionalProperties": false,
-                "properties": {},
+                "properties": {
+                  "scope": {
+                    "description": "Empty selects the Node. \"session\" requires a local session id.",
+                    "type": "string"
+                  },
+                  "session": {
+                    "type": "string"
+                  }
+                },
                 "type": "object"
               }
             }
@@ -2107,6 +2368,28 @@
                               "type": "string"
                             },
                             "type": "array"
+                          },
+                          "config": {
+                            "additionalProperties": false,
+                            "description": "Absent on older Nodes and for plugins without settings at this scope.",
+                            "properties": {
+                              "editable": {
+                                "type": "boolean"
+                              },
+                              "fields": {
+                                "type": "integer"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "schemaRevision": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
                           },
                           "disabledHere": {
                             "type": "boolean"
@@ -2155,7 +2438,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Lists the Network's plugins as this Node knows them.",
+        "summary": "Lists plugins on this Node.",
         "x-vandra-level": "read"
       }
     },
@@ -2171,6 +2454,11 @@
                 "properties": {
                   "ack": {
                     "type": "boolean"
+                  },
+                  "commandId": {
+                    "contentEncoding": "base64",
+                    "description": "For local configuration commands sent with a native 16-byte id. Mutually exclusive with op, principal and ack.",
+                    "type": "string"
                   },
                   "node": {
                     "type": "string"
@@ -2386,6 +2674,12 @@
                 "additionalProperties": false,
                 "properties": {
                   "instance": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "session": {
                     "type": "string"
                   }
                 },

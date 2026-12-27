@@ -62,6 +62,21 @@ type state struct {
 	PolicyDigest [32]byte       `json:"policy_digest"`
 }
 
+// StoredGeneration reads the active generation in the caller's store
+// transaction. The applied image and the restriction overlay take their
+// own locks before opening transactions, so it must not lock either.
+func StoredGeneration(get func(string, string) ([]byte, bool, error), instance string) (string, error) {
+	b, ok, err := get(Collection, metaRow)
+	if err != nil {
+		return "", err
+	}
+	var s state
+	if !ok || json.Unmarshal(b, &s) != nil {
+		return "", ErrUnavailable
+	}
+	return s.Active[instance], nil
+}
+
 // Flush writes what changed since the last Flush.
 func (m *Machine) Flush(tx Tx) error {
 	if m.chunks["r00"] == 0 {

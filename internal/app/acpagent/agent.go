@@ -67,6 +67,8 @@ type Config struct {
 	// Holder runs a detached holder process; empty runs the holder within
 	// this process. Unused on Windows.
 	Holder []string
+	// ExtraFiles are inherited by a short-lived agent run by the in-process Unix holder.
+	ExtraFiles []*os.File
 }
 
 // Agent is an ACP agent as an app.Agent.

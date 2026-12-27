@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,7 +73,7 @@ func (r *Reader) Spent(input, output, thought, cacheRead int64) {
 // says none, which holds it off for longer. Asked after a turn, it is due
 // only once turns have used enough since the last read, so an idle agy is
 // never read; asked by a person, once the last read is old enough.
-func (r *Reader) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+func (r *Reader) PlanLimits(ctx context.Context, afterTurn bool, extraFiles ...*os.File) ([]*apppb.LimitWindow, error) {
 	if known(r.Version) && !supported(r.Version) {
 		r.fail(errOld, 0)
 		return nil, nil
@@ -96,7 +97,7 @@ func (r *Reader) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 		timeout = runFor
 	}
 	read, cancel := context.WithTimeout(stoppable, timeout)
-	b, err := run(read, r.Path, r.Dir, r.Env, "usage", "--json")
+	b, err := run(read, r.Path, r.Dir, r.Env, extraFiles)
 	cancel()
 	stop()
 	close(done)

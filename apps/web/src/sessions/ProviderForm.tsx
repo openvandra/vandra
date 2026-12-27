@@ -60,6 +60,7 @@ import {
 import { type Chosen, chosenFor } from "./providerModels.ts";
 import {
   agentNames,
+  providerAccountLink,
   providerAddress,
   providerLabel,
   providerReach,
@@ -506,6 +507,7 @@ export function ProviderForm({
                         ? t("agents.signInFailed", { problem: signIn.state.problem })
                         : t("providers.signInFailedGeneric")}
                     </PrivateError>
+                    <SignInLink kind="verification" url={signIn.state.verificationUrl} />
                     <div>
                       <Button type="button" size="sm" variant="ghost" onClick={signIn.cancel}>
                         {t("dialog.cancel")}
@@ -524,23 +526,7 @@ export function ProviderForm({
                 ) : (
                   <>
                     <p className="text-muted-foreground text-xs">{t("providers.signInStepOpen")}</p>
-                    {!masked && signIn.state.challenge?.url && (
-                      <a
-                        href={signIn.state.challenge.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-w-0 items-center gap-1 text-foreground text-sm underline underline-offset-4"
-                      >
-                        <span className="truncate">
-                          {shownSignInUrl(signIn.state.challenge.url)}
-                        </span>
-                        <HugeiconsIcon
-                          icon={LinkSquare02Icon}
-                          strokeWidth={2}
-                          className="size-3 shrink-0"
-                        />
-                      </a>
-                    )}
+                    <SignInLink kind="challenge" url={signIn.state.challenge?.url} />
                     <div className="flex flex-wrap items-center gap-2">
                       <Input
                         id="provider-signin-code"
@@ -670,13 +656,30 @@ export function ProviderForm({
   );
 }
 
-function shownSignInUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    return `${u.host}${u.pathname === "/" ? "" : u.pathname}`;
-  } catch {
-    return url;
-  }
+function SignInLink({
+  url,
+  kind,
+}: {
+  url: string | undefined;
+  kind: "challenge" | "verification";
+}) {
+  if (useMasking() || !url) return null;
+  const link = providerAccountLink(url, kind);
+  if (!link) return null;
+  return (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex min-w-0 items-center gap-1 text-foreground text-sm underline underline-offset-4"
+    >
+      <span className="truncate">
+        {link.host}
+        {link.pathname === "/" ? "" : link.pathname}
+      </span>
+      <HugeiconsIcon icon={LinkSquare02Icon} strokeWidth={2} className="size-3 shrink-0" />
+    </a>
+  );
 }
 
 // useResolution is the Node's resolution of target for dialects, asked

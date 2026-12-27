@@ -67,7 +67,7 @@ func (a *localAccountGate) AgentAccounts() bool { return a.supported }
 func (a *localAccountGate) Models(context.Context) ([]*apppb.Model, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return slices.Clone(a.defaultModels), nil
+	return proto.CloneOf(&apppb.PluginModels{Models: a.defaultModels}).GetModels(), nil
 }
 
 func (a *localAccountGate) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
@@ -272,6 +272,29 @@ func seedReadyLocalAccount(t *testing.T, f *fixture, id, email, label string, re
 		t.Fatal(err)
 	}
 	return out
+}
+
+// setDefaultModels updates the agent's own catalog through offerLoop so an
+// asynchronous startup account probe refresh cannot overwrite a test's list.
+func setDefaultModels(t *testing.T, f *fixture, g *localAccountGate, list []*apppb.Model) {
+	t.Helper()
+	cloned := proto.CloneOf(&apppb.PluginModels{Models: list}).GetModels()
+	g.mu.Lock()
+	g.defaultModels = cloned
+	g.mu.Unlock()
+	f.app.gens.refresh("gate")
+	want := f.app.withFamilies(bounded(proto.CloneOf(&apppb.PluginModels{Models: list}).GetModels()))
+	f.eventually("default models", func() bool {
+		return modelsEqual(f.agentRow("gate").GetModels(), want)
+	})
+}
+
+// readyLocalAccountProbe keeps an asynchronous startup probeLocalAccounts from
+// marking a freshly saved test account signed out without touching its models.
+func readyLocalAccountProbe(email, label string) func(context.Context, string, bool) (*apppb.PluginAccountProbeResult, error) {
+	return func(context.Context, string, bool) (*apppb.PluginAccountProbeResult, error) {
+		return &apppb.PluginAccountProbeResult{Account: &apppb.AgentAccount{Email: email, Label: label}}, nil
+	}
 }
 
 func loadProviderRow(t *testing.T, f *fixture, id string) *apppb.Provider {
@@ -1698,6 +1721,66 @@ func TestWokenNilStartingAccountLeavesNoStartingCount(t *testing.T) {
 	}
 }
 
+func TestProviderSignInVerificationChannel(t *testing.T) {
+	const required = "account verification required"
+	const link = "https://accounts.google.com/v3/signin/continue?state=synthetic"
+	const callback = "http://localhost/callback?code=sample%2Freply&scope=test"
+	f, lg := newLocalAccountFixture(t)
+	id := uri.NewID().String()
+	saveLocalAccount(t, f, id, "Account", "gate")
+	before := loadProviderRow(t, f, id)
+	for _, tc := range []struct {
+		name, problem, url, wantProblem, wantURL string
+	}{
+		{"verification", required, link, required, link},
+		{"ordinary parameters", required, link + "&next=100%25&response_type=code", required, link + "&next=100%25&response_type=code"},
+		{"encoded key", required, link + "&c%6Fde=other", required, ""},
+		{"client secret", required, link + "&clientSecret=test", required, ""},
+		{"API key", required, link + "#apiKey=test", required, ""},
+		{"password", required, link + "&pass-word=test", required, ""},
+		{"abbreviated password", required, link + "&PassWd=test", required, ""},
+		{"mixed separators", required, link + "&code%2D_verifier=test", required, ""},
+		{"fragment", required, link + "#access_token=other", required, ""},
+		{"fragment with state", required, link + "#state=ok&ID_TOKEN=test", required, ""},
+		{"nested callback", required, link + "&next=%3Frefresh_token%3Dtest", required, ""},
+		{"callback code", required, link + "&next=sample%2Freply", required, ""},
+		{"spoofed host", required, "https://accounts.google.com.example.org/", required, ""},
+		{"user info", required, "https://user@accounts.google.com/", required, ""},
+		{"explicit port", required, "https://accounts.google.com:443/", required, ""},
+		{"insecure", required, "http://accounts.google.com/", required, ""},
+		{"terminal control", required, link + "\x1b", required, ""},
+		{"oversized", required, link + strings.Repeat("x", maxSignInURL), required, ""},
+		{"untrusted problem", "code=synthetic " + link, link, "sign-in failed", ""},
+		{"code error", "authorization code is invalid or expired", link, "authorization code is invalid or expired", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lg.mu.Lock()
+			lg.signInFn = func(ctx context.Context, _, _ string, challenge func(context.Context, SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error) {
+				if _, err := challenge(ctx, SignInChallenge{URL: "https://accounts.google.com/auth"}); err != nil {
+					return nil, err
+				}
+				return &apppb.PluginAccountSignInResult{Problem: tc.problem, VerificationUrl: tc.url}, nil
+			}
+			lg.mu.Unlock()
+			ch := newFakeSignInChannel()
+			ch.recvd <- mustMarshal(&apppb.ProviderSignInReply{Code: callback})
+			if err := f.app.providerSignIn(f.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.ProviderSignIn{Provider: id}), ch); err != nil {
+				t.Fatal(err)
+			}
+			if ch.nextEvent(t).GetChallenge() == nil {
+				t.Fatal("missing challenge")
+			}
+			done := ch.nextEvent(t).GetDone()
+			if done.GetSignedIn() || done.GetProblem() != tc.wantProblem || done.GetVerificationUrl() != tc.wantURL {
+				t.Fatal("unexpected failure details on sign-in channel")
+			}
+			if !proto.Equal(before, loadProviderRow(t, f, id)) {
+				t.Fatal("failed sign-in changed the provider")
+			}
+		})
+	}
+}
+
 func (a *localAccountGate) DiscoverModels(context.Context) error { return nil }
 
 func (a *localAccountGate) AccountModels(ctx context.Context, id string) ([]*apppb.Model, error) {
@@ -1715,7 +1798,11 @@ func TestEffortResetKeepsListedModel(t *testing.T) {
 	for _, provider := range []string{"", uri.NewID().String()} {
 		for _, cold := range [][]*apppb.Model{nil, {{Name: "Default"}}} {
 			t.Run("account="+provider, func(t *testing.T) {
-				f, lg := newLocalAccountFixture(t)
+				f, lg := newLocalAccountFixture(t, func(_ *App, g *localAccountGate) {
+					if provider != "" {
+						g.probeFn = readyLocalAccountProbe("a@example.com", "Extra")
+					}
+				})
 				waitModels(t, f)
 				if provider != "" {
 					saveLocalAccount(t, f, provider, "Extra", "gate")
@@ -1725,9 +1812,7 @@ func TestEffortResetKeepsListedModel(t *testing.T) {
 						seedReadyLocalAccount(t, f, provider, "a@example.com", "Extra", nil, list)
 						return
 					}
-					f.app.mu.Lock()
-					f.app.models["gate"] = list
-					f.app.mu.Unlock()
+					setDefaultModels(t, f, lg, list)
 				}
 				set([]*apppb.Model{{Id: "big", Efforts: []*apppb.Effort{{Id: "low"}}}})
 				f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: provider, Cwd: t.TempDir(), Model: "big", Effort: "low"})

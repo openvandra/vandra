@@ -5,9 +5,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
@@ -322,8 +326,9 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 		return &state.Rejection{Code: "unsupported", Message: "agent " + agentID + " does not support local accounts"}
 	}
 
+	var submitted atomic.Value
 	res, err := aa.AccountSignIn(ctx, id, expectedEmail, func(chCtx context.Context, c SignInChallenge) (string, error) {
-		if !validProviderSignInURL(c.URL) {
+		if !ValidProviderSignInURL(c.URL) {
 			return "", errors.New("invalid sign-in URL")
 		}
 		chMsg := &apppb.AgentSignInChallenge{Url: c.URL}
@@ -351,6 +356,7 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 		if code == "" || len(code) > maxAccountSignInCode || strings.ContainsFunc(code, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 			return "", errors.New("invalid authorization code")
 		}
+		submitted.Store(code)
 		return code, nil
 	})
 	if ctx.Err() != nil {
@@ -358,11 +364,16 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 	}
 	signedIn := false
 	problem := ""
+	var verificationURL string
 	if err != nil {
 		problem = "sign-in failed"
 	} else if res != nil {
 		signedIn = res.GetSignedIn()
 		problem = sanitizeSignInProblem(res.GetProblem())
+		code, _ := submitted.Load().(string)
+		if !signedIn && problem == "account verification required" && ValidProviderVerificationURL(res.GetVerificationUrl(), code) {
+			verificationURL = res.GetVerificationUrl()
+		}
 	}
 
 	var newVersion string
@@ -400,8 +411,9 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 
 	doneBytes, err := proto.Marshal(&apppb.ProviderSignInEvent{
 		Event: &apppb.ProviderSignInEvent_Done{Done: &apppb.AgentSignInDone{
-			SignedIn: signedIn,
-			Problem:  problem,
+			SignedIn:        signedIn,
+			Problem:         problem,
+			VerificationUrl: verificationURL,
 		}},
 	})
 	if err != nil {
@@ -410,20 +422,65 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 	return ch.Send(ctx, doneBytes)
 }
 
-func validProviderSignInURL(raw string) bool {
-	if raw == "" || len(raw) > maxSignInURL {
+// ValidProviderSignInURL restricts local account links to Google's HTTPS
+// origin, including when opened by a browser or printed in a terminal.
+func ValidProviderSignInURL(raw string) bool {
+	return ValidProviderVerificationURL(raw, "")
+}
+
+var (
+	fieldSeparators = strings.NewReplacer("_", "", "-", "")
+	callbackCode    = regexp.MustCompile(`(?i)[?#&]code=([^&#]*)`)
+	escapedOctet    = regexp.MustCompile(`%[[:xdigit:]]{2}`)
+)
+
+// ValidProviderVerificationURL also excludes credentials echoed by the
+// login process. The reply may be a code or a complete callback URL.
+func ValidProviderVerificationURL(raw, submitted string) bool {
+	if len(raw) > maxSignInURL || !strings.HasPrefix(raw, "https://accounts.google.com/") || !utf8.ValidString(raw) {
 		return false
 	}
 	for _, r := range raw {
-		if r < 0x20 || r == 0x7f {
+		if r == '\\' || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return false
 		}
 	}
-	u, err := url.Parse(raw)
+	if _, err := url.Parse(raw); err != nil {
+		return false
+	}
+	if match := callbackCode.FindStringSubmatch(submitted); match != nil {
+		submitted = match[1]
+	} else if strings.Contains(submitted, "://") {
+		return false
+	}
+	code, err := url.PathUnescape(submitted)
 	if err != nil {
 		return false
 	}
-	return u.Scheme == "https" && strings.EqualFold(u.Hostname(), "accounts.google.com") && u.Port() == "" && u.User == nil
+	// A continuation parameter can itself contain an escaped callback.
+	// Reject deeper nesting instead of repeatedly decoding untrusted input.
+	for range 4 {
+		if code != "" && (strings.Contains(raw, code) || strings.Contains(raw, submitted)) {
+			return false
+		}
+		for field := range strings.FieldsFuncSeq(raw, func(r rune) bool { return strings.ContainsRune("?#&;", r) }) {
+			name, _, _ := strings.Cut(field, "=")
+			switch fieldSeparators.Replace(strings.ToLower(name)) {
+			case "code", "authcode", "authorizationcode", "devicecode", "usercode", "codeverifier",
+				"token", "accesstoken", "refreshtoken", "idtoken", "oauthtoken", "authtoken",
+				"bearertoken", "sessiontoken", "clientsecret", "apikey", "password", "passwd":
+				return false
+			}
+		}
+		if !escapedOctet.MatchString(raw) {
+			return true
+		}
+		raw, err = url.PathUnescape(raw)
+		if err != nil {
+			return false
+		}
+	}
+	return false
 }
 
 // sanitizeSignInProblem maps plugin problem text to an allowlisted fixed
@@ -441,6 +498,10 @@ func sanitizeSignInProblem(problem string) string {
 		"signed in with a different email; keeping the existing login",
 		"re-login requires a known email; delete and recreate this account",
 		"invalid authorization code",
+		"authorization code is invalid or expired",
+		"account verification required",
+		"could not complete authorization. Request a new code and try again",
+		"could not start sign-in. Try again",
 		"account sign-in already in progress",
 		"sign-in failed and restoring the previous login failed; sign in again or recreate this account":
 		return problem
