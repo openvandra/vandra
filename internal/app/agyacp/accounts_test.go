@@ -1887,271 +1887,42 @@ func TestAccountModelReadsDoNotStartAProcess(t *testing.T) {
 	}
 }
 
-func TestIdleReapConcurrencyAndColdProbe(t *testing.T) {
-	t.Run("turn start wins over firing idle reap", func(t *testing.T) {
-		realHome := t.TempDir()
-		pluginDir := t.TempDir()
-		startLog := filepath.Join(t.TempDir(), "starts.log")
-		id := uri.NewID().String()
-		acctHome := filepath.Join(pluginDir, "accounts", id, "home")
+func TestColdDiscoveryProbeStopsProcess(t *testing.T) {
+	realHome := t.TempDir()
+	pluginDir := t.TempDir()
+	idCold := uri.NewID().String()
+	idWarm := uri.NewID().String()
+	writeSyntheticToken(t, filepath.Join(pluginDir, "accounts", idCold, "home"), "cold@example.com", "cold-tok")
+	writeSyntheticToken(t, filepath.Join(pluginDir, "accounts", idWarm, "home"), "warm@example.com", "warm-tok")
 
-		a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{}, fakeStartLogEnv+"="+startLog)
-		a.idleAfter = time.Nanosecond
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+	a.idleAfter = time.Hour
 
-		reapEntered := make(chan struct{})
-		releaseReap := make(chan struct{})
-		reapDone := make(chan struct{})
-		turnEntered := make(chan struct{})
-		releaseTurn := make(chan struct{})
-		var turn2Active atomic.Bool
-		var reapOnce, afterOnce, turnOnce sync.Once
-		a.onBeforeIdleReap = func(got string) {
-			if got == id {
-				reapOnce.Do(func() {
-					close(reapEntered)
-					<-releaseReap
-				})
-			}
-		}
-		a.onAfterIdleReap = func(got string) {
-			if got == id {
-				afterOnce.Do(func() { close(reapDone) })
-			}
-		}
-		a.onBeforeTurnACP = func(got string) {
-			if got == id && turn2Active.Load() {
-				turnOnce.Do(func() {
-					close(turnEntered)
-					<-releaseTurn
-				})
-			}
-		}
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "def", Cwd: t.TempDir()}, app.Prompt{Text: "hello"}, &output{}); err != nil {
+		t.Fatalf("default turn: %v", err)
+	}
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "warm", Cwd: t.TempDir(), Provider: accountProvider(idWarm)}, app.Prompt{Text: "hello"}, &output{}); err != nil {
+		t.Fatalf("warm turn: %v", err)
+	}
 
-		cwd := t.TempDir()
-		out1 := &output{}
-		if err := a.Turn(ctx(t), app.SessionRef{ID: "s1", Cwd: cwd, Provider: accountProvider(id)}, app.Prompt{Text: "first"}, out1); err != nil {
-			t.Fatalf("first turn: %v", err)
-		}
-		<-reapEntered
+	resCold, err := a.AccountProbe(ctx(t), idCold, true)
+	if err != nil || resCold.GetSignedOut() || len(resCold.GetModels()) == 0 {
+		t.Fatalf("cold AccountProbe = (%+v, %v)", resCold, err)
+	}
+	rtCold, err := a.existingRuntime(accountProvider(idCold))
+	if err != nil || rtCold == nil || rtCold.acp.Running() {
+		t.Fatalf("cold discovery probe left agy acp process running: rt=%v err=%v", rtCold, err)
+	}
 
-		turn2Active.Store(true)
-		turn2Err := make(chan error, 1)
-		go func() {
-			turn2Err <- a.Turn(ctx(t), app.SessionRef{ID: "s1", Native: out1.bound, Cwd: cwd, Provider: accountProvider(id)}, app.Prompt{Text: "second"}, &output{})
-		}()
-		<-turnEntered
-
-		// Let the already-fired idle reaper run while Turn 2 is past enterRuntime
-		// and about to enter rt.acp.Turn. It must NOT close the process.
-		close(releaseReap)
-		<-reapDone
-
-		rt, err := a.existingRuntime(accountProvider(id))
-		if err != nil || rt == nil || !rt.acp.Running() {
-			t.Fatalf("idle reap closed process while Turn 2 was starting: rt=%v err=%v", rt, err)
-		}
-
-		close(releaseTurn)
-		if err := <-turn2Err; err != nil {
-			t.Fatalf("second turn: %v", err)
-		}
-		if starts := readStartCounts(t, startLog); starts[acctHome] != 1 {
-			t.Fatalf("added account restarted during concurrent idle reap: starts=%v, want 1", starts)
-		}
-	})
-
-	t.Run("plan read holds off idle reap then reaps and resumes", func(t *testing.T) {
-		realHome := t.TempDir()
-		pluginDir := t.TempDir()
-		startLog := filepath.Join(t.TempDir(), "starts.log")
-		id := uri.NewID().String()
-		acctHome := filepath.Join(pluginDir, "accounts", id, "home")
-
-		a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
-			UsageByHome: map[string]float64{acctHome: 0.40},
-		}, fakeStartLogEnv+"="+startLog)
-		a.idleAfter = time.Nanosecond
-
-		reap1Entered := make(chan struct{})
-		releaseReap1 := make(chan struct{})
-		reap1Done := make(chan struct{})
-		reap2Done := make(chan struct{})
-		planEntered := make(chan struct{})
-		releasePlan := make(chan struct{})
-		var reapSeq, afterSeq atomic.Int32
-		var planOnce sync.Once
-		a.onBeforeIdleReap = func(got string) {
-			if got == id && reapSeq.Add(1) == 1 {
-				close(reap1Entered)
-				<-releaseReap1
-			}
-		}
-		a.onAfterIdleReap = func(got string) {
-			if got == id {
-				switch afterSeq.Add(1) {
-				case 1:
-					close(reap1Done)
-				case 2:
-					close(reap2Done)
-				}
-			}
-		}
-		a.onBeforePlanRead = func(got string) {
-			if got == id {
-				planOnce.Do(func() {
-					close(planEntered)
-					<-releasePlan
-				})
-			}
-		}
-
-		cwd := t.TempDir()
-		out1 := &output{}
-		if err := a.Turn(ctx(t), app.SessionRef{ID: "s1", Cwd: cwd, Provider: accountProvider(id)}, app.Prompt{Text: "first"}, out1); err != nil {
-			t.Fatalf("first turn: %v", err)
-		}
-		<-reap1Entered
-
-		planErr := make(chan error, 1)
-		go func() {
-			_, err := a.AccountPlanLimits(ctx(t), accountProvider(id), false)
-			planErr <- err
-		}()
-		<-planEntered
-
-		close(releaseReap1)
-		<-reap1Done
-
-		rt, err := a.existingRuntime(accountProvider(id))
-		if err != nil || rt == nil || !rt.acp.Running() {
-			t.Fatalf("idle reap closed process during AccountPlanLimits: rt=%v err=%v", rt, err)
-		}
-
-		close(releasePlan)
-		if err := <-planErr; err != nil {
-			t.Fatalf("AccountPlanLimits: %v", err)
-		}
-		<-reap2Done
-		if rt.acp.Running() {
-			t.Fatal("process was not idle-reaped after AccountPlanLimits finished")
-		}
-
-		// Next turn restarts agy acp and resumes the original session.
-		if err := a.Turn(ctx(t), app.SessionRef{ID: "s1", Native: out1.bound, Cwd: cwd, Provider: accountProvider(id)}, app.Prompt{Text: "resume"}, &output{}); err != nil {
-			t.Fatalf("resume turn after idle reap: %v", err)
-		}
-		if starts := readStartCounts(t, startLog); starts[acctHome] != 2 {
-			t.Fatalf("expected 2 starts across idle reap and resume: %v", starts)
-		}
-	})
-
-	t.Run("sign-in holds off idle reap and cancel rearms", func(t *testing.T) {
-		realHome := t.TempDir()
-		pluginDir := t.TempDir()
-		id := uri.NewID().String()
-		acctHome := filepath.Join(pluginDir, "accounts", id, "home")
-		writeSyntheticToken(t, acctHome, "alice@example.com", "existing-tok")
-
-		a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
-			LoginEmail: "alice@example.com",
-		})
-		a.idleAfter = time.Nanosecond
-
-		reap1Entered := make(chan struct{})
-		releaseReap1 := make(chan struct{})
-		reap1Done := make(chan struct{})
-		reap2Done := make(chan struct{})
-		var reapSeq, afterSeq atomic.Int32
-		a.onBeforeIdleReap = func(got string) {
-			if got == id && reapSeq.Add(1) == 1 {
-				close(reap1Entered)
-				<-releaseReap1
-			}
-		}
-		a.onAfterIdleReap = func(got string) {
-			if got == id {
-				switch afterSeq.Add(1) {
-				case 1:
-					close(reap1Done)
-				case 2:
-					close(reap2Done)
-				}
-			}
-		}
-
-		if err := a.Turn(ctx(t), app.SessionRef{ID: "s1", Cwd: t.TempDir(), Provider: accountProvider(id)}, app.Prompt{Text: "first"}, &output{}); err != nil {
-			t.Fatalf("first turn: %v", err)
-		}
-		<-reap1Entered
-
-		inChallenge := make(chan struct{})
-		releaseChallenge := make(chan struct{})
-		signInDone := make(chan *apppb.PluginAccountSignInResult, 1)
-		go func() {
-			res, _ := a.AccountSignIn(ctx(t), id, "alice@example.com", func(context.Context, app.SignInChallenge) (string, error) {
-				close(inChallenge)
-				<-releaseChallenge
-				return "", errors.New("canceled")
-			})
-			signInDone <- res
-		}()
-		<-inChallenge
-
-		close(releaseReap1)
-		<-reap1Done
-
-		rt, err := a.existingRuntime(accountProvider(id))
-		if err != nil || rt == nil || !rt.acp.Running() {
-			t.Fatalf("idle reap closed process during AccountSignIn: rt=%v err=%v", rt, err)
-		}
-
-		close(releaseChallenge)
-		if res := <-signInDone; res.GetSignedIn() {
-			t.Fatalf("canceled sign-in unexpectedly succeeded: %+v", res)
-		}
-		<-reap2Done
-		if rt.acp.Running() {
-			t.Fatal("process was not idle-reaped after canceled AccountSignIn")
-		}
-	})
-
-	t.Run("cold discovery probe stops process while warm and default stay running", func(t *testing.T) {
-		realHome := t.TempDir()
-		pluginDir := t.TempDir()
-		idCold := uri.NewID().String()
-		idWarm := uri.NewID().String()
-		writeSyntheticToken(t, filepath.Join(pluginDir, "accounts", idCold, "home"), "cold@example.com", "cold-tok")
-		writeSyntheticToken(t, filepath.Join(pluginDir, "accounts", idWarm, "home"), "warm@example.com", "warm-tok")
-
-		a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
-		a.idleAfter = time.Hour
-
-		if err := a.Turn(ctx(t), app.SessionRef{ID: "def", Cwd: t.TempDir()}, app.Prompt{Text: "hello"}, &output{}); err != nil {
-			t.Fatalf("default turn: %v", err)
-		}
-		if err := a.Turn(ctx(t), app.SessionRef{ID: "warm", Cwd: t.TempDir(), Provider: accountProvider(idWarm)}, app.Prompt{Text: "hello"}, &output{}); err != nil {
-			t.Fatalf("warm turn: %v", err)
-		}
-
-		resCold, err := a.AccountProbe(ctx(t), idCold, true)
-		if err != nil || resCold.GetSignedOut() || len(resCold.GetModels()) == 0 {
-			t.Fatalf("cold AccountProbe = (%+v, %v)", resCold, err)
-		}
-		rtCold, err := a.existingRuntime(accountProvider(idCold))
-		if err != nil || rtCold == nil || rtCold.acp.Running() {
-			t.Fatalf("cold discovery probe left agy acp process running: rt=%v err=%v", rtCold, err)
-		}
-
-		resWarm, err := a.AccountProbe(ctx(t), idWarm, true)
-		if err != nil || resWarm.GetSignedOut() {
-			t.Fatalf("warm AccountProbe = (%+v, %v)", resWarm, err)
-		}
-		rtWarm, err := a.existingRuntime(accountProvider(idWarm))
-		if err != nil || rtWarm == nil || !rtWarm.acp.Running() {
-			t.Fatalf("warm account probe unexpectedly closed warm process: rt=%v err=%v", rtWarm, err)
-		}
-		if !a.defaultRT.acp.Running() {
-			t.Fatal("default login process was unexpectedly closed")
-		}
-	})
+	resWarm, err := a.AccountProbe(ctx(t), idWarm, true)
+	if err != nil || resWarm.GetSignedOut() {
+		t.Fatalf("warm AccountProbe = (%+v, %v)", resWarm, err)
+	}
+	rtWarm, err := a.existingRuntime(accountProvider(idWarm))
+	if err != nil || rtWarm == nil || !rtWarm.acp.Running() {
+		t.Fatalf("warm account probe unexpectedly closed warm process: rt=%v err=%v", rtWarm, err)
+	}
+	if !a.defaultRT.acp.Running() {
+		t.Fatal("default login process was unexpectedly closed")
+	}
 }

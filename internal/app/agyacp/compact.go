@@ -24,11 +24,11 @@ func (a *Agent) Compact(ctx context.Context, s app.SessionRef, out app.Output) e
 			return errors.New("agy-acp: session does not belong to this account")
 		}
 	}
-	rt, lock, done, err := a.enterRuntime(ctx, id, true, (*accountRuntime).beginACP)
+	rt, lock, err := a.runtimeFor(ctx, id, true)
 	if err != nil {
 		return err
 	}
 	defer releaseAccount(lock)
-	defer done()
+	rt.cancelIdleReap()
 	return classifyTurnError(rt.id, rt.acp.CompactWith(ctx, s, out, "/compact"))
 }

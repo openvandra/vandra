@@ -462,7 +462,7 @@ type App struct {
 	gens *generations
 	// plans are the agents whose plan is being read now.
 	plans        planReads
-	accountPlans accountPlanQueue
+	accountPlans serialGate
 	runCtx       context.Context
 	// accountsPoke wakes the serialized account-probe loop to drain the
 	// coalesced per-agent pending set. accountProbesAhead names the agents

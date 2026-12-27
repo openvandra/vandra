@@ -1991,3 +1991,334 @@ func TestLocalAccountPlanReadsAndProbesAreSequential(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+func TestStuckLocalAccountDoesNotBlockOthers(t *testing.T) {
+	t.Run("plan limits", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			g := newLocalAccountGate(&gate{})
+			a := New(Offered{ID: "gate", Agent: g})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			a.runCtx = ctx
+			srv := openState(a, memStore())
+			defer func() { _ = srv.Close() }()
+
+			ids := []string{uri.NewID().String(), uri.NewID().String()}
+			slices.Sort(ids)
+			idA, idB := ids[0], ids[1]
+			verA, verB := newKeyVersion(), newKeyVersion()
+			if err := srv.Update(ctx, func(tx state.Tx) error {
+				for i, item := range []struct{ id, ver string }{{idA, verA}, {idB, verB}} {
+					row := &apppb.Provider{
+						Id:         item.id,
+						Name:       "Acct-" + strconv.Itoa(i+1),
+						Agent:      "gate",
+						Kind:       apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+						Local:      true,
+						KeyVersion: item.ver,
+						State:      apppb.AgentState_AGENT_STATE_READY,
+					}
+					if err := putMessage(tx, providers, item.id, row); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			var callsA, callsB atomic.Int32
+			unblockA := make(chan struct{})
+			releaseB := make(chan struct{})
+			g.mu.Lock()
+			g.accountPlanFn = func(_ context.Context, p *Provider, _ bool) ([]*apppb.LimitWindow, error) {
+				used := 0.25
+				if p.ID == idA {
+					if callsA.Add(1) == 1 {
+						// Ignore ctx cancellation to simulate a hung plugin RPC.
+						<-unblockA
+						return []*apppb.LimitWindow{{Id: "w-late-a", Label: "5h", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, UsedFraction: &used}}, nil
+					}
+					return []*apppb.LimitWindow{{Id: "w-fresh-a", Label: "5h", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, UsedFraction: &used}}, nil
+				}
+				callsB.Add(1)
+				<-releaseB
+				return []*apppb.LimitWindow{{Id: "w-b", Label: "5h", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, UsedFraction: &used}}, nil
+			}
+			g.mu.Unlock()
+
+			// A occupies the single slot and hangs past planReadTimeout.
+			a.triggerAccountPlanRead("gate", idA, verA)
+			synctest.Wait()
+			if got := callsA.Load(); got != 1 {
+				t.Fatalf("callsA = %d, want 1", got)
+			}
+
+			// Queue B behind stuck A.
+			if _, err := (limitsReader{a}).Query(ctx, keywire.Peer{Role: keywire.RoleMember}, nil); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if got := callsB.Load(); got != 0 {
+				t.Fatalf("B entered while A still within timeout: callsB=%d", got)
+			}
+
+			// Once A hits planReadTimeout, the slot moves on to B.
+			time.Sleep(planReadTimeout)
+			synctest.Wait()
+			if got := callsB.Load(); got != 1 {
+				t.Fatalf("B did not acquire slot after A timed out: callsB=%d", got)
+			}
+
+			// Waiting for the slot must not eat B's own planReadTimeout.
+			time.Sleep(planReadTimeout - time.Second)
+			close(releaseB)
+			synctest.Wait()
+			if _, ok, err := srv.Get(ctx, limits, idB); err != nil || !ok {
+				t.Fatalf("limits row missing for B: ok=%v err=%v", ok, err)
+			}
+
+			// While A's first call has not returned, another read must not start for A.
+			if _, err := (limitsReader{a}).Query(ctx, keywire.Peer{Role: keywire.RoleMember}, nil); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if got := callsA.Load(); got != 1 {
+				t.Fatalf("stuck account A started a second call: callsA=%d", got)
+			}
+
+			// When A's hung call finally returns, its late result must be discarded.
+			close(unblockA)
+			synctest.Wait()
+			if _, ok, err := srv.Get(ctx, limits, idA); err != nil || ok {
+				t.Fatalf("late plan result for A was unexpectedly saved: ok=%v err=%v", ok, err)
+			}
+
+			// After returning, A can be read again cleanly.
+			if _, err := (limitsReader{a}).Query(ctx, keywire.Peer{Role: keywire.RoleMember}, nil); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if got := callsA.Load(); got != 2 {
+				t.Fatalf("A did not recover after stuck call returned: callsA=%d", got)
+			}
+			if _, ok, err := srv.Get(ctx, limits, idA); err != nil || !ok {
+				t.Fatalf("limits row missing for A after recovery: ok=%v err=%v", ok, err)
+			}
+			cancel()
+			a.turns.Wait()
+			synctest.Wait()
+		})
+	})
+
+	t.Run("probes", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			g := newLocalAccountGate(&gate{})
+			a := New(Offered{ID: "gate", Agent: g})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			a.runCtx = ctx
+			srv := openState(a, memStore())
+			defer func() { _ = srv.Close() }()
+
+			ids := []string{uri.NewID().String(), uri.NewID().String()}
+			slices.Sort(ids)
+			idA, idB := ids[0], ids[1]
+			if err := srv.Update(ctx, func(tx state.Tx) error {
+				for i, id := range ids {
+					row := &apppb.Provider{
+						Id:         id,
+						Name:       "Acct-" + strconv.Itoa(i+1),
+						Agent:      "gate",
+						Kind:       apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+						Local:      true,
+						KeyVersion: newKeyVersion(),
+						State:      apppb.AgentState_AGENT_STATE_READY,
+					}
+					if err := putMessage(tx, providers, id, row); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			var callsA, callsB atomic.Int32
+			unblockA := make(chan struct{})
+			g.mu.Lock()
+			g.probeFn = func(_ context.Context, id string, _ bool) (*apppb.PluginAccountProbeResult, error) {
+				if id == idA {
+					if callsA.Add(1) == 1 {
+						// Ignore ctx cancellation to simulate a hung plugin RPC.
+						<-unblockA
+						return &apppb.PluginAccountProbeResult{Account: &apppb.AgentAccount{Email: "late@example.com"}}, nil
+					}
+					return &apppb.PluginAccountProbeResult{Account: &apppb.AgentAccount{Email: "a@example.com"}}, nil
+				}
+				callsB.Add(1)
+				return &apppb.PluginAccountProbeResult{Account: &apppb.AgentAccount{Email: "b@example.com"}}, nil
+			}
+			g.mu.Unlock()
+
+			go a.probeLocalAccounts(ctx, "gate", false)
+			synctest.Wait()
+			if callsA.Load() != 1 || callsB.Load() != 0 {
+				t.Fatalf("before timeout: callsA=%d callsB=%d, want 1 and 0", callsA.Load(), callsB.Load())
+			}
+
+			// After offerTimeout, the slot moves on and B is probed.
+			time.Sleep(offerTimeout)
+			synctest.Wait()
+			if callsB.Load() != 1 {
+				t.Fatalf("B was not probed after A timed out: callsB=%d", callsB.Load())
+			}
+			readEmail := func(id string) string {
+				row, ok, err := srv.Get(ctx, providers, id)
+				if err != nil || !ok {
+					t.Fatalf("read provider %s: ok=%v err=%v", id, ok, err)
+				}
+				var p apppb.Provider
+				if err := proto.Unmarshal(row.Data, &p); err != nil {
+					t.Fatal(err)
+				}
+				return p.GetAccount().GetEmail()
+			}
+			if got := readEmail(idB); got != "b@example.com" {
+				t.Fatalf("B email = %q, want b@example.com", got)
+			}
+
+			// Another refresh while A is still stuck skips A and still probes B.
+			a.queueLocalAccountProbe("gate")
+			synctest.Wait()
+			if callsA.Load() != 1 || callsB.Load() != 2 {
+				t.Fatalf("while A stuck: callsA=%d callsB=%d, want 1 and 2", callsA.Load(), callsB.Load())
+			}
+
+			// Late result from A's hung probe must be discarded.
+			close(unblockA)
+			synctest.Wait()
+			if got := readEmail(idA); got != "" {
+				t.Fatalf("late probe result for A was unexpectedly saved: email=%q", got)
+			}
+
+			// After returning, A can be probed again cleanly.
+			a.queueLocalAccountProbe("gate")
+			synctest.Wait()
+			if callsA.Load() != 2 || readEmail(idA) != "a@example.com" {
+				t.Fatalf("A did not recover after stuck probe returned: callsA=%d email=%q", callsA.Load(), readEmail(idA))
+			}
+			cancel()
+			a.turns.Wait()
+			synctest.Wait()
+		})
+	})
+}
+
+type failProviderGetOnceStore struct {
+	*state.MemStore
+	failID string
+	armed  atomic.Bool
+}
+
+type failProviderGetTx struct {
+	state.StoreTx
+	store *failProviderGetOnceStore
+}
+
+func (tx failProviderGetTx) Get(col, id string) (state.Row, bool, error) {
+	if col == providers && id == tx.store.failID && tx.store.armed.CompareAndSwap(true, false) {
+		return state.Row{}, false, errors.New("injected provider read error")
+	}
+	return tx.StoreTx.Get(col, id)
+}
+
+func (s *failProviderGetOnceStore) Update(ctx context.Context, fn func(state.StoreTx) error) error {
+	return s.MemStore.Update(ctx, func(tx state.StoreTx) error {
+		return fn(failProviderGetTx{StoreTx: tx, store: s})
+	})
+}
+
+func TestLimitsReadMidTxFailureLeavesNoStuckPlan(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ids := []string{uri.NewID().String(), uri.NewID().String()}
+		slices.Sort(ids)
+		idB := ids[1]
+
+		store := &failProviderGetOnceStore{MemStore: memStore(), failID: idB}
+		g := newLocalAccountGate(&gate{})
+		a := New(Offered{ID: "gate", Agent: g})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		a.runCtx = ctx
+		srv := openState(a, store)
+		defer func() { _ = srv.Close() }()
+
+		if err := srv.Update(ctx, func(tx state.Tx) error {
+			for i, id := range ids {
+				row := &apppb.Provider{
+					Id:         id,
+					Name:       "Acct-" + strconv.Itoa(i+1),
+					Agent:      "gate",
+					Kind:       apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+					Local:      true,
+					KeyVersion: newKeyVersion(),
+					State:      apppb.AgentState_AGENT_STATE_READY,
+				}
+				if err := putMessage(tx, providers, id, row); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		var calls atomic.Int32
+		g.mu.Lock()
+		g.accountPlanFn = func(_ context.Context, p *Provider, _ bool) ([]*apppb.LimitWindow, error) {
+			calls.Add(1)
+			used := 0.25
+			return []*apppb.LimitWindow{{
+				Id:           "w-" + p.ID,
+				Label:        "5h",
+				Kind:         apppb.LimitKind_LIMIT_KIND_FIVE_HOUR,
+				UsedFraction: &used,
+			}}, nil
+		}
+		g.mu.Unlock()
+
+		// Fail midway through limits.read after A has been scanned and before B finishes.
+		store.armed.Store(true)
+		if _, err := (limitsReader{a}).Query(ctx, keywire.Peer{Role: keywire.RoleMember}, nil); err == nil {
+			t.Fatal("expected limits.read to fail on injected mid-tx error")
+		}
+		synctest.Wait()
+		if got := calls.Load(); got != 0 {
+			t.Fatalf("plan reads started despite failed tx: calls=%d", got)
+		}
+		a.plans.mu.Lock()
+		leaked := len(a.plans.plans)
+		a.plans.mu.Unlock()
+		if leaked != 0 {
+			t.Fatalf("failed tx leaked %d entries in plans", leaked)
+		}
+
+		// Subsequent limits.read succeeds for both A and B.
+		if _, err := (limitsReader{a}).Query(ctx, keywire.Peer{Role: keywire.RoleMember}, nil); err != nil {
+			t.Fatalf("retry limits.read: %v", err)
+		}
+		synctest.Wait()
+		if got := calls.Load(); got != 2 {
+			t.Fatalf("retry calls = %d, want 2", got)
+		}
+		for _, id := range ids {
+			if _, ok, err := srv.Get(ctx, limits, id); err != nil || !ok {
+				t.Fatalf("limits row missing for %s after retry: ok=%v err=%v", id, ok, err)
+			}
+		}
+		cancel()
+		a.turns.Wait()
+		synctest.Wait()
+	})
+}

@@ -84,10 +84,6 @@ type Agent struct {
 	onBeforeInit         func(id string)
 	onBeforeDeleteRemove func(id string)
 	onAfterTokenSwap     func(ctx context.Context, id string) error
-	onBeforeIdleReap     func(id string)
-	onAfterIdleReap      func(id string)
-	onBeforeTurnACP      func(id string)
-	onBeforePlanRead     func(id string)
 
 	mu       sync.Mutex
 	accounts map[string]*accountRuntime    // valid provider ID -> runtime
@@ -125,8 +121,6 @@ type accountRuntime struct {
 	tier      Tier
 	email     string
 	idleTimer *time.Timer
-	idleGen   uint64
-	idleHolds int
 }
 
 // The levels agy runs sessions at, each one of its modes by the same id,
@@ -341,52 +335,11 @@ func (rt *accountRuntime) setup(s acp.SessionSetup, fresh bool) {
 
 func (rt *accountRuntime) cancelIdleReap() {
 	rt.mu.Lock()
-	rt.idleGen++
 	if rt.idleTimer != nil {
 		rt.idleTimer.Stop()
 		rt.idleTimer = nil
 	}
 	rt.mu.Unlock()
-}
-
-// beginACP cancels any pending idle reap and marks an ACP operation active
-// atomically under rt.mu so a firing idle timer cannot close the process
-// before Turn, Compact, Reattach, or discovery enters rt.acp.
-func (rt *accountRuntime) beginACP() func() {
-	rt.mu.Lock()
-	rt.idleGen++
-	if rt.idleTimer != nil {
-		rt.idleTimer.Stop()
-		rt.idleTimer = nil
-	}
-	release := rt.acp.EnterActivity()
-	rt.mu.Unlock()
-	return release
-}
-
-// beginIdleHold suppresses idle reaping during non-ACP account operations
-// (such as plan reads) without marking rt.acp.Busy() for sign-in or delete.
-func (rt *accountRuntime) beginIdleHold() func() {
-	if rt.id == "" {
-		return func() {}
-	}
-	rt.mu.Lock()
-	rt.idleGen++
-	if rt.idleTimer != nil {
-		rt.idleTimer.Stop()
-		rt.idleTimer = nil
-	}
-	rt.idleHolds++
-	rt.mu.Unlock()
-	return func() {
-		rt.mu.Lock()
-		rt.idleHolds--
-		reschedule := rt.idleHolds == 0 && !rt.acp.Busy() && rt.acp.Running()
-		rt.mu.Unlock()
-		if reschedule {
-			rt.scheduleIdleReap()
-		}
-	}
 }
 
 func (rt *accountRuntime) scheduleIdleReap() {
@@ -398,74 +351,13 @@ func (rt *accountRuntime) scheduleIdleReap() {
 		wait = defaultIdleReap
 	}
 	rt.mu.Lock()
-	if rt.idleHolds > 0 || rt.acp.Busy() || !rt.acp.Running() {
-		rt.mu.Unlock()
-		return
-	}
-	rt.idleGen++
-	gen := rt.idleGen
 	if rt.idleTimer != nil {
 		rt.idleTimer.Stop()
 	}
 	rt.idleTimer = time.AfterFunc(wait, func() {
-		rt.reapIdle(gen)
+		rt.acp.StopIfIdle()
 	})
 	rt.mu.Unlock()
-}
-
-func (rt *accountRuntime) reapIdle(gen uint64) {
-	if hook := rt.agent.onBeforeIdleReap; hook != nil {
-		hook(rt.id)
-	}
-	rt.agent.mu.Lock()
-	closed := rt.agent.closed
-	signing := rt.agent.signing[rt.id] != nil
-	rt.mu.Lock()
-	var closeFn func()
-	if !closed && !signing && rt.idleGen == gen && rt.idleHolds == 0 {
-		var ok bool
-		closeFn, ok = rt.acp.DetachIdle()
-		if ok {
-			rt.idleTimer = nil
-		}
-	}
-	rt.mu.Unlock()
-	rt.agent.mu.Unlock()
-	if closeFn != nil {
-		closeFn()
-	}
-	if hook := rt.agent.onAfterIdleReap; hook != nil {
-		hook(rt.id)
-	}
-}
-
-// stopIfIdle closes an idle added-account ACP process immediately without
-// waiting for idleAfter (used after cold model-discovery probes).
-func (rt *accountRuntime) stopIfIdle() {
-	if rt.id == "" {
-		return
-	}
-	rt.agent.mu.Lock()
-	closed := rt.agent.closed
-	signing := rt.agent.signing[rt.id] != nil
-	rt.mu.Lock()
-	var closeFn func()
-	if !closed && !signing && rt.idleHolds == 0 {
-		var ok bool
-		closeFn, ok = rt.acp.DetachIdle()
-		if ok {
-			rt.idleGen++
-			if rt.idleTimer != nil {
-				rt.idleTimer.Stop()
-				rt.idleTimer = nil
-			}
-		}
-	}
-	rt.mu.Unlock()
-	rt.agent.mu.Unlock()
-	if closeFn != nil {
-		closeFn()
-	}
 }
 
 func (rt *accountRuntime) close() {

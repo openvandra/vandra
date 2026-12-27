@@ -80,45 +80,33 @@ func (a *Agent) AccountPlanLimits(ctx context.Context, p *app.Provider, afterTur
 	if id == "" {
 		return a.PlanLimits(ctx, afterTurn)
 	}
-	rt, lock, done, err := a.enterRuntime(ctx, id, true, (*accountRuntime).beginIdleHold)
+	rt, lock, err := a.runtimeFor(ctx, id, true)
 	if err != nil {
 		return nil, err
 	}
 	defer releaseAccount(lock)
-	defer done()
-	if hook := a.onBeforePlanRead; hook != nil {
-		hook(rt.id)
-	}
 	return rt.plan.PlanLimits(ctx, afterTurn, lock)
 }
 
 // The caller holds the shared lock through the operation, including when
 // the runtime was cached. Reattachment must not recreate a deleted account.
 func (a *Agent) runtimeFor(ctx context.Context, id string, create bool) (*accountRuntime, *os.File, error) {
-	rt, lock, _, err := a.enterRuntime(ctx, id, create, nil)
-	return rt, lock, err
-}
-
-func (a *Agent) enterRuntime(ctx context.Context, id string, create bool, enter func(*accountRuntime) func()) (*accountRuntime, *os.File, func(), error) {
 	if id == "" {
-		return a.defaultRT, nil, func() {}, nil
+		return a.defaultRT, nil, nil
 	}
 	lock, _, err := a.beginAccountRead(ctx, id, create)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	if lock == nil {
-		return nil, nil, nil, app.ErrNoTurn
+		return nil, nil, app.ErrNoTurn
 	}
-	rt, done, err := a.runtimeLocked(ctx, id, enter)
+	rt, err := a.runtimeLocked(ctx, id)
 	if err != nil {
 		releaseAccount(lock)
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	if done == nil {
-		done = func() {}
-	}
-	return rt, lock, done, nil
+	return rt, lock, nil
 }
 
 // Status can refresh credentials too. A probe must lock even when no
@@ -161,28 +149,20 @@ func (a *Agent) beginAccountRead(ctx context.Context, id string, create bool) (*
 	return lock, ready, nil
 }
 
-func (a *Agent) runtimeLocked(ctx context.Context, id string, enter func(*accountRuntime) func()) (*accountRuntime, func(), error) {
+func (a *Agent) runtimeLocked(ctx context.Context, id string) (*accountRuntime, error) {
 	// Shared directory locks let probes and turns overlap. Only the first
 	// construction of this account's runtime needs an in-process barrier.
 	for {
 		a.mu.Lock()
-		if a.closed {
-			a.mu.Unlock()
-			return nil, nil, errors.New("agy-acp: agent is closed")
-		}
 		if rt := a.accounts[id]; rt != nil {
-			var release func()
-			if enter != nil {
-				release = enter(rt)
-			}
 			a.mu.Unlock()
-			return rt, release, nil
+			return rt, nil
 		}
 		if done := a.initWait[id]; done != nil {
 			a.mu.Unlock()
 			select {
 			case <-ctx.Done():
-				return nil, nil, ctx.Err()
+				return nil, ctx.Err()
 			case <-done:
 				continue
 			}
@@ -203,7 +183,7 @@ func (a *Agent) runtimeLocked(ctx context.Context, id string, enter func(*accoun
 	}
 	acctDir, acctHome, settingsDir, wrapperBin, err := a.prepareAccountHome(id, a.wrapOS == "darwin")
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	rt, err := a.newRuntime(
 		context.Background(), id, acctDir, acctHome, settingsDir,
@@ -211,21 +191,17 @@ func (a *Agent) runtimeLocked(ctx context.Context, id string, enter func(*accoun
 		filepath.Join(acctDir, accountKeptFile), a.holdKey(id), true,
 	)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
 		rt.close()
-		return nil, nil, errors.New("agy-acp: agent is closed")
+		return nil, errors.New("agy-acp: agent is closed")
 	}
 	a.accounts[id] = rt
-	var release func()
-	if enter != nil {
-		release = enter(rt)
-	}
 	a.mu.Unlock()
-	return rt, release, nil
+	return rt, nil
 }
 
 func (a *Agent) signedOut(id string) *apppb.PluginAccountProbeResult {
@@ -264,7 +240,7 @@ func (a *Agent) probeLocked(ctx context.Context, id string, lock *os.File, disco
 	if !signedIn {
 		return a.signedOut(id), nil
 	}
-	rt, _, err := a.runtimeLocked(ctx, id, nil)
+	rt, err := a.runtimeLocked(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -275,10 +251,8 @@ func (a *Agent) probeLocked(ctx context.Context, id string, lock *os.File, disco
 	if discover {
 		hadProc := rt.acp.Running()
 		err := rt.discoverModels(ctx)
-		if !hadProc {
-			// A cold discovery probe should not leave a fresh agy acp process
-			// resident for idleAfter when refreshing many accounts in sequence.
-			rt.stopIfIdle()
+		if !hadProc && rt.acp.StopIfIdle() {
+			rt.cancelIdleReap()
 		}
 		if err != nil {
 			if errors.Is(err, app.ErrOAuthExpired) {
@@ -339,11 +313,7 @@ func (a *Agent) AccountSignIn(
 		signCancel()
 		a.mu.Lock()
 		delete(a.signing, providerID)
-		rt := a.accounts[providerID]
 		a.mu.Unlock()
-		if rt != nil {
-			rt.scheduleIdleReap()
-		}
 		a.signInWG.Done()
 	}()
 

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -600,6 +601,75 @@ func (a *App) accountForProbe(ctx context.Context, gen *generation, key accountP
 	return p
 }
 
+// serialGate runs per-account plugin calls one at a time. Each call holds the
+// slot only until it returns or its timeout expires; if the plugin still has
+// not returned, the slot moves on, late results are discarded, and the same
+// account will not start another call until the stuck one returns.
+type serialGate struct {
+	mu   sync.Mutex
+	slot chan struct{}
+	busy map[string]bool
+}
+
+func runSerial[T any](ctx context.Context, g *serialGate, id string, timeout time.Duration, fn func(context.Context) (T, error)) (T, bool, error) {
+	var zero T
+	g.mu.Lock()
+	if g.busy[id] {
+		g.mu.Unlock()
+		return zero, false, nil
+	}
+	if g.slot == nil {
+		g.slot = make(chan struct{}, 1)
+	}
+	slot := g.slot
+	g.mu.Unlock()
+
+	select {
+	case slot <- struct{}{}:
+	case <-ctx.Done():
+		return zero, false, ctx.Err()
+	}
+
+	g.mu.Lock()
+	if g.busy[id] {
+		g.mu.Unlock()
+		<-slot
+		return zero, false, nil
+	}
+	if g.busy == nil {
+		g.busy = map[string]bool{}
+	}
+	g.busy[id] = true
+	g.mu.Unlock()
+
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	type outcome struct {
+		val T
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		v, err := fn(callCtx)
+		g.mu.Lock()
+		delete(g.busy, id)
+		g.mu.Unlock()
+		done <- outcome{v, err}
+	}()
+
+	select {
+	case out := <-done:
+		<-slot
+		if callCtx.Err() != nil {
+			return zero, true, callCtx.Err()
+		}
+		return out.val, true, out.err
+	case <-callCtx.Done():
+		<-slot
+		return zero, true, callCtx.Err()
+	}
+}
+
 func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, versionBefore string, discover bool) {
 	gen := a.gens.currentOf(agentID)
 	if gen == nil {
@@ -626,31 +696,30 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 		a.mu.Unlock()
 	}()
 	if prev.done != nil {
-		<-prev.done
+		select {
+		case <-prev.done:
+		case <-ctx.Done():
+			return
+		}
 	}
-	// Run one local account probe at a time per agent generation so startup
-	// and refresh checks never launch all accounts' processes concurrently.
-	select {
-	case gen.accountProbeSlot <- struct{}{}:
-		defer func() { <-gen.accountProbeSlot }()
-	case <-ctx.Done():
+	res, ran, err := runSerial(ctx, &gen.accountProbeGate, providerID, offerTimeout, func(probeCtx context.Context) (*apppb.PluginAccountProbeResult, error) {
+		held, err := a.gens.acquire(probeCtx, agentID)
+		if err != nil {
+			return nil, err
+		}
+		defer held.release()
+		if held.generation != gen || a.accountForProbe(probeCtx, gen, key) == nil {
+			return nil, nil
+		}
+		aa, ok := as[AgentAccounts](held.Agent)
+		if !ok || !aa.AgentAccounts() {
+			return nil, nil
+		}
+		return aa.AccountProbe(probeCtx, providerID, discover)
+	})
+	if !ran {
 		return
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, offerTimeout)
-	defer cancel()
-	held, err := a.gens.acquire(probeCtx, agentID)
-	if err != nil {
-		return
-	}
-	defer held.release()
-	if held.generation != gen || a.accountForProbe(probeCtx, gen, key) == nil {
-		return
-	}
-	aa, ok := as[AgentAccounts](held.Agent)
-	if !ok || !aa.AgentAccounts() {
-		return
-	}
-	res, err := aa.AccountProbe(probeCtx, providerID, discover)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Warn("local agent account probe failed", "agent", agentID, "provider", providerID)
@@ -906,7 +975,7 @@ func (a *App) triggerAccountPlanRead(agentID, providerID, version string) {
 		return
 	}
 	if a.plans.start(providerID, version, "") {
-		a.enqueueAccountPlanReads(run, accountPlanJob{agent: agentID, provider: providerID})
+		go a.readAccountPlansAsked(run, agentID, providerID)
 	}
 }
 
