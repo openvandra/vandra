@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"math"
 	"sync"
 
 	"github.com/openvandra/vandra/internal/apppb"
@@ -155,12 +156,38 @@ func (w *Windows) save() bool {
 	return w.database == nil || w.database.saveWindows(w.m, w.accounts) == nil
 }
 
-// reportWindowSave does not wait for the log: its callers may be inside a
-// turn's events or hold the account's lock, which a stop needs.
+var windowSaveLog struct {
+	sync.Mutex
+	writing bool
+	pending uint64
+}
+
+// Callers may hold an account lock needed for shutdown. Keep one writer
+// across all windows and never hold the counter lock while logging.
 func reportWindowSave(saved bool) {
-	if !saved {
-		go slog.Error("Exit model windows not kept")
+	if saved {
+		return
 	}
+	l := &windowSaveLog
+	l.Lock()
+	if l.writing {
+		if l.pending < math.MaxUint64 {
+			l.pending++
+		}
+		l.Unlock()
+		return
+	}
+	l.writing = true
+	l.Unlock()
+	go func() {
+		for count := uint64(1); count != 0; {
+			slog.Error("Exit model windows not kept", "count", count)
+			l.Lock()
+			count, l.pending = l.pending, 0
+			l.writing = count != 0
+			l.Unlock()
+		}
+	}()
 }
 
 // of are agent's windows.
