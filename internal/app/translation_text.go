@@ -23,18 +23,21 @@ var numberedID = regexp.MustCompile(`#?(?:[a-zA-Z]+[0-9]|` + digits.String() + `
 var ordinal = regexp.MustCompile(`^(?:[0-9]*1[123]th|(?:[0-9]*[02-9])?(?:1st|2nd|3rd)|[0-9]*[04-9]th)$`)
 
 const pathScripts = `\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ー`
-const pathBody = `^(?:[` + pathScripts + `]+(?:[A-Za-z([{<"'*]|\.\.?[/\\]))?[!-~]*`
+const pathBody = `^(?:\p{Han}+(?:[A-Za-z([{<"'*]|\.\.?[/\\]))?[!-~]*`
 const pathSuffix = `[` + pathScripts + `][` + pathScripts + `A-Za-z0-9]*[.,;:!?\])}>"'*]*`
 
 var asciiPathWithProse = regexp.MustCompile(pathBody + `(?:(?:[A-Za-z0-9\])}>"'*]|/\.\.\.)` + pathSuffix + `)?$`)
+var urlWithOpenTail = regexp.MustCompile(`://.*(?:[?#].*|:)[^!-~]`)
 var pathWithSeparator = regexp.MustCompile(pathBody + `[,;:!]` + pathSuffix + `$`)
 
 func nonASCIILetter(r rune) bool { return r > unicode.MaxASCII && unicode.IsLetter(r) }
 
 // Split only at whitespace or non-ASCII punctuation so the mask and guard see
-// the same ASCII run. Except for alternatives like 启用/禁用, CJK prose can only
-// surround one ASCII path. It can precede a letter, ./, ../ or opening bracket,
-// and follow a letter, digit, /... or closing bracket. Quotes and * work on
+// the same ASCII run. Except for alternatives like 启用/禁用, prose can only
+// surround one ASCII path. Han can precede a letter, ./, ../ or opening bracket;
+// kana or Hangul there is more likely a directory such as サーバーA/config.json.
+// CJK can follow a letter, digit, /... or closing bracket, but not a URL's query,
+// fragment or colon, whose value it could be. Quotes and * work on
 // either side. A comma, semicolon, colon or ! can introduce prose only without ?.
 // Trailing prose can include ASCII letters and digits, with punctuation, closing
 // brackets, quotes or * at the end.
@@ -43,7 +46,13 @@ func ambiguousPath(text string) bool {
 		return unicode.IsSpace(r) || r > unicode.MaxASCII && unicode.IsPunct(r)
 	})
 	for _, word := range words {
-		if !strings.ContainsAny(word, `/\`) || asciiPathWithProse.MatchString(word) {
+		if !strings.ContainsAny(word, `/\`) {
+			continue
+		}
+		if urlWithOpenTail.MatchString(word) {
+			return true
+		}
+		if asciiPathWithProse.MatchString(word) {
 			continue
 		}
 		if !strings.Contains(word, "?") && pathWithSeparator.MatchString(word) {

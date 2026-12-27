@@ -149,6 +149,7 @@ func TestTranslationPathBoundary(t *testing.T) {
 	chinese := []string{
 		"docs/report(1)-中文.pdf", "docs/report(1)中文.pdf", "./資料/app.go",
 		"https://example.org/search?tags=go,web&q=中文", "https://example.org/search?tags=go,中文",
+		"请检查 https://example.org/wiki/Category:物理学", "https://example.org/docs#usage说明",
 		"请对比src/a.go和src/b.go", "src/app.go里的foo_bar", "src/app.go里的foo-bar", "src/app.go里的foo.bar",
 		"./data/2025-备份.csv", "./src/app_测试.go", "docs/api-说明.md", `C:\work\report-中文.txt`,
 		"./src/a.中文", "./src/v2配置.ts", "/tmp/test中文.txt", "docs/README中文版.md", "备份2025/data.csv",
@@ -167,8 +168,8 @@ func TestTranslationPathBoundary(t *testing.T) {
 		language string
 		sources  []string
 	}{
-		{"ja", []string{"./資料/app.go", "./プロジェクト/app.go", "docs/api-テスト.md", "docs/サーバー.md"}},
-		{"ko", []string{"./문서/app.go", "docs/api-설명.md"}},
+		{"ja", []string{"./資料/app.go", "./プロジェクト/app.go", "docs/api-テスト.md", "docs/サーバー.md", "サーバーA/config.json を確認"}},
+		{"ko", []string{"./문서/app.go", "docs/api-설명.md", "서버A/config.json 확인", "https://example.org/search?q=Python설치"}},
 		{"zh", chinese},
 	} {
 		f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Settings: &apppb.TranslationSettings{Mine: group.language, Provider: pid, Model: "small"}})
@@ -227,6 +228,7 @@ func TestTranslationPathProse(t *testing.T) {
 		{"ko", "src/app.go를 확인해줘", "Check ⟦0⟧.", "Check src/app.go."},
 		{"ko", "./src/app.go에서 오류가 발생합니다", "An error occurs in ⟦0⟧.", "An error occurs in ./src/app.go."},
 		{"ko", "https://example.org/docs를 참고해줘", "Refer to ⟦0⟧.", "Refer to https://example.org/docs."},
+		{"ko", "https://example.org:8080/docs를 참고해줘", "Refer to ⟦0⟧.", "Refer to https://example.org:8080/docs."},
 		{"ko", "A/B테스트", "⟦0⟧ testing", "A/B testing"},
 	} {
 		if settings.Mine != tc.language {
