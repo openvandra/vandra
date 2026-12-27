@@ -45,28 +45,50 @@ function endpoint(url: unknown) {
   return url;
 }
 
-// Share one time budget across the roster, including a single large record.
+// Check both elapsed time and row count, including records with no bytes.
 const batch = 8192;
 function rosterBudget() {
   let start = performance.now();
-  return () => {
-    if (performance.now() - start < 8) return;
+  let rows = 0;
+  return (count = 0) => {
+    rows += count;
+    if (rows < 1024 && performance.now() - start < 8) return;
     return new Promise<void>((resolve) =>
       setTimeout(() => {
         start = performance.now();
+        rows = 0;
         resolve();
       }, 0),
     );
   };
 }
 
-async function encode(device: StoredDevice, records: Uint8Array[]): Promise<string> {
+// Freeze the array and its mutable bytes before any await, including the
+// initial read in saveRecords. Empty records need no per-record allocation.
+async function snapshot(records: Uint8Array[]) {
+  const budget = rosterBudget();
+  let size = Math.max(0, 3 * records.length - 1); // Quotes and commas.
+  if (size > IDENTITY_BYTES) throw new Error("Identity record exceeds limit");
+  const empty = new Uint8Array(0);
+  const copy = records.map((record) => {
+    if (!record.length) return empty;
+    size += record.length * 2;
+    if (size > IDENTITY_BYTES) throw new Error("Identity record exceeds limit");
+    return record.slice();
+  });
+  // Charge the entire capture at the first point where yielding is safe.
+  const pause = budget(copy.length);
+  if (pause) await pause;
+  return { records: copy, size, budget };
+}
+
+function header(device: StoredDevice) {
   if (device.sealed.kind !== "raw-v1" || device.signer)
     throw new Error("Unsupported native identity format");
   const { privateKey, publicKey } = device.sealed;
   if ([privateKey, publicKey, device.network, device.node].some((part) => part.length !== 32))
     throw new Error("Invalid native identity record");
-  const data = {
+  return {
     version: 1,
     privateKey: hex(privateKey),
     publicKey: hex(publicKey),
@@ -75,29 +97,34 @@ async function encode(device: StoredDevice, records: Uint8Array[]): Promise<stri
     url: endpoint(device.url),
     records: [] as string[],
   };
-  // Count the UTF-8 header, hex digits, quotes and commas before expansion.
-  let size =
-    new TextEncoder().encode(JSON.stringify(data)).length + Math.max(0, records.length - 1);
+}
+
+async function encode(
+  data: ReturnType<typeof header>,
+  roster: Awaited<ReturnType<typeof snapshot>>,
+) {
+  const { records, size, budget } = roster;
+  if (new TextEncoder().encode(JSON.stringify(data)).length + size > IDENTITY_BYTES)
+    throw new Error("Identity record exceeds limit");
   for (const record of records) {
-    size += record.length * 2 + 2;
-    if (size > IDENTITY_BYTES) throw new Error("Identity record exceeds limit");
-  }
-  // Keep the bytes we checked across yields to the event loop.
-  const snapshot = records.map((record) => record.slice());
-  const budget = rosterBudget();
-  for (const record of snapshot) {
-    const chunks: string[] = [];
-    for (let at = 0; at < record.length; at += batch) {
-      chunks.push(hex(record.subarray(at, at + batch)));
-      const pause = budget();
-      if (pause) await pause;
+    if (record.length <= batch) data.records.push(hex(record));
+    else {
+      const chunks: string[] = [];
+      for (let at = 0; at < record.length; at += batch) {
+        chunks.push(hex(record.subarray(at, at + batch)));
+        const pause = budget();
+        if (pause) await pause;
+      }
+      data.records.push(chunks.join(""));
     }
-    data.records.push(chunks.join(""));
+    const pause = budget(1);
+    if (pause) await pause;
   }
   return JSON.stringify(data);
 }
 
-function parse(value: string) {
+async function decode(value: string, keepRecords = true) {
+  const budget = rosterBudget();
   if (value.length > IDENTITY_BYTES || new TextEncoder().encode(value).length > IDENTITY_BYTES)
     throw new Error("Identity record exceeds limit");
   let data: Record<string, unknown> | null = null;
@@ -120,21 +147,20 @@ function parse(value: string) {
     node: key(data.node),
     url: endpoint(data.url),
   };
-  return { device, records: data.records.map((record: unknown) => checkedHex(record)) };
-}
-
-async function decode(value: string) {
-  const { device, records } = parse(value);
-  const budget = rosterBudget();
   const decoded: Uint8Array[] = [];
-  for (const record of records) {
-    const output = new Uint8Array(record.length / 2);
-    for (let at = 0; at < output.length; at += batch) {
-      readHex(record, output.subarray(at, at + batch), at);
-      const pause = budget();
-      if (pause) await pause;
+  for (const raw of data.records) {
+    const record = checkedHex(raw);
+    if (keepRecords) {
+      const output = new Uint8Array(record.length / 2);
+      for (let at = 0; at < output.length; at += batch) {
+        readHex(record, output.subarray(at, at + batch), at);
+        const pause = budget();
+        if (pause) await pause;
+      }
+      decoded.push(output);
     }
-    decoded.push(output);
+    const pause = budget(1);
+    if (pause) await pause;
   }
   return { device, records: decoded };
 }
@@ -165,20 +191,23 @@ export function identityDeviceStore(identity: IdentityStore): DeviceStore {
     observed = value ?? "";
     return value === null ? undefined : decode(value);
   };
-  const save = async (value: string) => {
+  const save = async (device: StoredDevice | undefined, records: Uint8Array[]) => {
+    let data = device && header(device);
+    const roster = await snapshot(records);
+    if (!data) {
+      // Never put a late roster onto a replacement device.
+      if (observed === undefined) observed = (await identity.load()) ?? "";
+      if (!observed) throw new Error("Native identity is missing");
+      data = header((await decode(observed, false)).device);
+    }
+    const value = await encode(data, roster);
     await identity.save(value, observed ?? "");
     observed = value;
   };
   return {
     load: () => run(load),
-    save: (device, records) => run(async () => save(await encode(device, records))),
-    saveRecords: (records) =>
-      run(async () => {
-        // Never put a late roster onto a replacement device.
-        if (observed === undefined) observed = (await identity.load()) ?? "";
-        if (!observed) throw new Error("Native identity is missing");
-        await save(await encode(parse(observed).device, records));
-      }),
+    save: (device, records) => run(() => save(device, records)),
+    saveRecords: (records) => run(() => save(undefined, records)),
     clear: () =>
       run(async () => {
         await identity.delete(observed ?? "");

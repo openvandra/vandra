@@ -77,3 +77,40 @@ test("the native identity limit includes UTF-8 metadata and roster separators", 
   await expect(store.saveRecords([empty, tooLarge])).rejects.toThrow("exceeds limit");
   expect(await identity.load()).toBe(saved);
 });
+
+test("empty roster records give the event loop a turn on both save and load", async () => {
+  const { device, identity } = fixture();
+  const records = new Array<Uint8Array>(1024).fill(new Uint8Array(0));
+  const store = identityDeviceStore(identity);
+  const responsive = async <T>(work: () => Promise<T>) => {
+    let ran = false;
+    const timer = setTimeout(() => {
+      ran = true;
+    }, 0);
+    try {
+      const result = await work();
+      expect(ran).toBe(true);
+      return result;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  await responsive(() => store.save(device, records));
+  const saved = await responsive(() => store.load());
+  expect(saved?.records.length).toBe(records.length);
+  expect(saved?.records.every((record) => record.length === 0)).toBe(true);
+  await responsive(() => store.saveRecords([]));
+  expect((await store.load())?.records).toEqual([]);
+});
+
+test("a roster update freezes its inputs before the first storage read", async () => {
+  const { device, identity } = fixture();
+  await identityDeviceStore(identity).save(device, []);
+  const bytes = Uint8Array.of(1, 2);
+  const records = [bytes];
+  const saving = identityDeviceStore(identity).saveRecords(records);
+  bytes.fill(3);
+  records.length = 0;
+  await saving;
+  expect((await identityDeviceStore(identity).load())?.records).toEqual([Uint8Array.of(1, 2)]);
+});

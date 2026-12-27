@@ -3,10 +3,43 @@ import { Uncertain } from "@openvandra/keywire/state";
 import { AgentSchema, API, PastSessionSchema } from "@vandra/app";
 import { expect, test } from "nsh/test";
 import { createBlackholeRemote, installFakeClock } from "./blackhole-remote.ts";
+import { ForkCommands } from "./creation.ts";
 import { ProjectClient } from "./projects.ts";
 import { machine, paired, resumed } from "./resume-machines.ts";
 import { COMMAND_TIMEOUT_MS } from "./timeout.ts";
 import { toldOn } from "./told-mirror.ts";
+
+for (const accepted of [false, true]) {
+  test(`an outcome check consumes a late fork ${accepted ? "acceptance" : "rejection"} once`, async () => {
+    const clock = installFakeClock();
+    const wire = createBlackholeRemote();
+    const commands = new ForkCommands(() => ({ remote: wire.remote, current: () => true }));
+    const fork = () => commands.fork("node", "source", "reply", {});
+    try {
+      const lost = fork().catch((cause) => cause);
+      await clock.advance(COMMAND_TIMEOUT_MS);
+      expect((await lost) instanceof Uncertain).toBe(true);
+      wire.hold("outcome");
+      const checking = fork();
+      expect(wire.calls[1]!.kind).toBe("outcome");
+      wire.calls[0]!.resolve(accepted ? { accepted } : { accepted, message: "Fork refused" });
+      await clock.advance(0);
+      if (accepted) {
+        wire.calls[1]!.reject(new Error("Lookup interrupted"));
+        expect(await checking).toBe(fromBinary(API.sessionCreate.input, wire.calls[0]!.data!).id);
+      } else {
+        wire.calls[1]!.resolve({ state: "pending", epoch: Uint8Array.of(1) });
+        await expect(checking).rejects.toThrow("Fork refused");
+      }
+      const fresh = fork();
+      expect(wire.calls).toHaveLength(3);
+      wire.calls[2]!.resolve({ accepted: true });
+      expect(await fresh).toBe(fromBinary(API.sessionCreate.input, wire.calls[2]!.data!).id);
+    } finally {
+      clock.restore();
+    }
+  });
+}
 
 test("retrying a history fork collects a late acceptance only once", async () => {
   const clock = installFakeClock();

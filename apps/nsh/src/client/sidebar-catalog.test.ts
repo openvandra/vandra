@@ -12,7 +12,7 @@ import { expect, test } from "nsh/test";
 import { Decoding } from "./decoding.ts";
 import type { NetworkStore } from "./network-store.ts";
 import { SidebarCatalog, type SidebarNode } from "./sidebar-catalog.ts";
-import { sidebarNavigation, watchSidebarNodes } from "./sidebar-navigation.ts";
+import { sidebarNavigation, startSidebarDraft, watchSidebarNodes } from "./sidebar-navigation.ts";
 import { toldMirror, toldOn } from "./told-mirror.ts";
 
 test("a returning Node can change a session back to its pre-disconnect title", () => {
@@ -52,6 +52,44 @@ test("a returning Node can change a session back to its pre-disconnect title", (
   changed(["row"]);
   stop();
   expect(seen).toEqual(["First", "Second", "First"]);
+});
+
+test("a sidebar draft opens on the project's Node with its original path", async () => {
+  const path = "/synthetic/a:b";
+  const tree = sidebarNavigation(
+    ["one", "two"].map((key) => ({
+      key,
+      resource: key,
+      name: key,
+      projects: [create(ProjectSchema, { path })],
+      sessions: [],
+      requests: [],
+    })),
+    "one",
+  );
+  let current = "one";
+  const opened: [string, string | undefined][] = [];
+  const start = (id?: string, wanted = true) =>
+    startSidebarDraft(
+      tree,
+      id,
+      async (node, then) => {
+        await Promise.resolve();
+        current = node;
+        await then(() => wanted);
+      },
+      (project) => opened.push([current, project]),
+    );
+  await start(`two:${path}`);
+  await start();
+  await start(path, false);
+  await start("missing");
+  await start(path);
+  expect(opened).toEqual([
+    ["two", path],
+    ["two", undefined],
+    ["one", path],
+  ]);
 });
 
 test("sidebar retains complete catalogs, missing directories and separate Node ownership", async () => {

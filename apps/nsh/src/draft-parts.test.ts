@@ -24,3 +24,13 @@ test("a voice-only edit keeps typed words and restores speech only before enqueu
   expect(draftAfterEdit(typed, { typed, queued: true })).toEqual([]);
   expect(draftAfterEdit(newer, { typed, queued: true })).toEqual(newer);
 });
+
+test("a successful voice edit leaves only actual revisions in the draft", () => {
+  const original = [{ text: "Original" }];
+  const typed = [{ text: "Original revised" }];
+  const voice = { spoken: [{ text: "Replacement" }], queued: true };
+  expect(draftAfterEdit(original, { ...voice, typed: original }, "Original")).toEqual([]);
+  expect(draftAfterEdit(typed, { ...voice, typed }, "Original")).toEqual(typed);
+  expect(draftAfterEdit(typed, { ...voice, typed: original }, "Original")).toEqual(typed);
+  expect(draftAfterEdit(original, { ...voice, typed: original })).toEqual(original);
+});

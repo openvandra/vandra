@@ -97,7 +97,11 @@ import { reuse } from "./client/reuse.ts";
 import { scanPairing } from "./client/scan-pairing.ts";
 import { archivable, fitsTitle, resumeCommand } from "./client/session-actions.ts";
 import type { SidebarNode } from "./client/sidebar-catalog.ts";
-import { sidebarNavigation, watchSidebarNodes } from "./client/sidebar-navigation.ts";
+import {
+  sidebarNavigation,
+  startSidebarDraft,
+  watchSidebarNodes,
+} from "./client/sidebar-navigation.ts";
 import { MISMATCH } from "./client/write-guard.ts";
 import { ExitManagement } from "./ExitManagement.tsx";
 import { ForgetPairing } from "./ForgetPairing.tsx";
@@ -2224,7 +2228,9 @@ export function NativeApp(props: {
                       </>
                     )}
                     newConversationProject="none"
-                    onNewConversation={({ project }) => startDraft(project ?? undefined)}
+                    onNewConversation={({ project }) =>
+                      void startSidebarDraft(sidebar(), project, onNode, startDraft)
+                    }
                     header={
                       <NetworkTitle
                         name={state().networkName}

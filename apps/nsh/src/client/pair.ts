@@ -41,6 +41,7 @@ export async function pairIdentity(
   if ((target.url === undefined) === (target.relay === undefined))
     throw new Error("Pairing needs exactly one Node or relay address.");
   const kept = await options.store.load();
+  if (options.signal?.aborted) throw new Error("Pairing cancelled");
   const same = (a: Uint8Array, b: Uint8Array) =>
     a.length === b.length && a.every((byte, i) => byte === b[i]);
   if (kept && (!same(kept.device.network, target.network) || !same(kept.device.node, target.node)))

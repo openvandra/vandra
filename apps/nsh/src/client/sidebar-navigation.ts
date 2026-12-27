@@ -41,6 +41,21 @@ type Tree = {
   targets: Map<string, { node: string; id: string }>;
   agents: Map<string, string>;
 };
+
+export async function startSidebarDraft(
+  tree: Tree,
+  project: string | null | undefined,
+  onNode: (node: string, then: (wanted: () => boolean) => Promise<void>) => Promise<void>,
+  start: (path?: string) => void,
+) {
+  if (project == null) return start();
+  const target = tree.targets.get(project);
+  if (!target) return;
+  await onNode(target.node, async (wanted) => {
+    if (wanted()) start(target.id);
+  });
+}
+
 const indexes = new WeakMap<Tree, Index>();
 const waitingFor = (node: SidebarNode) =>
   new Set(node.requests.filter((r) => !r.answer).map((r) => r.sessionId));

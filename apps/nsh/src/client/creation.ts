@@ -120,9 +120,15 @@ export class ForkCommands extends CommandTracker<string> {
           await recovery.retry();
           return id;
         }
-        const accepted = await recovery.check();
-        this.takeLate(node, key, id);
-        if (accepted) return id;
+        try {
+          if (await recovery.check()) return id;
+        } catch (cause) {
+          // The original reply can settle the fork even if the lookup failed.
+          if (this.get(node, key, id)?.phase === "accepted") return id;
+          throw cause;
+        } finally {
+          this.takeLate(node, key, id);
+        }
         if (!current()) throw new Error("The Node connection changed. Check the previous fork.");
         throw new Error(
           choice()?.status === "missing"

@@ -21,17 +21,19 @@ import (
 
 var (
 	apiRefRe = regexp.MustCompile(`\bAPI\.([A-Za-z]+)`)
-	sendRe   = regexp.MustCompile(`(\.|\.#)?\b(query|command|commandResult|openChannel|send|mirror|log|follow|feed|writeBlob|openBlob|CollectionStore)(?:<[^<>()]*>)?\(`)
+	sendRe   = regexp.MustCompile(`(\.|\.#)?\b(query|command|commandResult|openChannel|send|mirror|log|follow|feed|writeBlob|openBlob|CollectionStore)\s*(?:\?\.\s*)?[(<]`)
 	defineRe = regexp.MustCompile(`(?:function|async|get|set)\s+#?$`)
 	// A definition's first parameter says its type.
 	parameterRe = regexp.MustCompile(`^[A-Za-z]+\??: `)
-	stringRe    = regexp.MustCompile(`^"([^"]*)"$`)
+	stringRe    = regexp.MustCompile(`^(?:"([^"\\]*)"|'([^'\\]*)')$`)
 	prefixRe    = regexp.MustCompile("^`([a-z-]+/)\\$\\{")
-	constRe     = regexp.MustCompile("(?s)\\bconst ([A-Za-z_]+) = (?:\\([^)]*\\) =>\\s*)?(\"[^\"]*\"|`[^`]*`);")
+	constRe     = regexp.MustCompile("(?s)\\bconst ([A-Za-z_]+) = (?:\\([^)]*\\) =>\\s*)?(\"[^\"]*\"|'[^']*'|`[^`]*`);")
 	callRe      = regexp.MustCompile(`^([A-Za-z]+)\([^()]*\)$`)
 	quotedRe    = regexp.MustCompile(`"([A-Za-z]+\.[A-Za-z]+)"`)
 	// Strings are matched first, so that a // within one is kept.
-	commentRe = regexp.MustCompile("(?s)\"(?:[^\"\\\\\\n]|\\\\.)*\"|`(?:[^`\\\\]|\\\\.)*`|//[^\\n]*|/\\*.*?\\*/")
+	commentRe = regexp.MustCompile("(?s)\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|`(?:[^`\\\\]|\\\\.)*`|//[^\\n]*|/\\*.*?\\*/")
+	// These send payloads on a channel or socket, not method names to a Node.
+	payloadRe = regexp.MustCompile(`\b(ch|channel|view|super)!?\s*$`)
 )
 
 // passed are the senders handed a name by their callers, which are read
@@ -60,6 +62,14 @@ var passed = map[string]bool{
 	// These ask no Node by name: a list's own search, and a machine's key.
 	`apps/nsh/src/composer-suggestions.ts query text !== null && (list === mentionFileList || (!list && text !== "")) ? text : null`: true,
 	"apps/nsh/src/client/machine-search.ts mirror key": true,
+	// Local submissions and callbacks, each identified by its argument.
+	`apps/nsh/src/Conversation.tsx send options.followUp === "steer"`:                         true,
+	"apps/nsh/src/ProjectComposer.tsx send options.talk":                                      true,
+	"apps/nsh/src/Guest.tsx send composerMessage(message.filter((part) => !part.attachment))": true,
+	"apps/nsh/src/local-sends.ts send entry":                                                  true,
+	"apps/nsh/src/client/client.ts send session":                                              true,
+	"apps/nsh/src/client/guest.ts send session.id":                                            true,
+	"apps/nsh/src/client/password-socket.ts send id":                                          true,
 }
 
 // webOnly are methods newer than some released Node that packages/app sends
@@ -139,6 +149,16 @@ func TestNshNameScanCatches(t *testing.T) {
 		"served collection":   {"const q = (id: string) => `queue/${id}`; remote.mirror(q(id), take)", true},
 		"old literal":         {`commandResult(client, "session.unqueue", args)`, false},
 		"old declaration":     {`this.#send(API.queueGone, {})`, false},
+		"quoted send":         {`this.#send('session.unqueue', {})`, false},
+		"known send":          {`this.#send('queue.remove', {})`, true},
+		"computed send":       {`this.#send(methods[index], {})`, false},
+		"computed helper":     {`send(client, choose(), args)`, false},
+		"channel payload":     {`ch.send(bytes)`, true},
+		"nested query":        {`client.query<Page<Result>>("new.method", args)`, false},
+		"nested command":      {`client.command<Map<string, Page<Item>>>("queue.remove", args)`, true},
+		"unclosed type":       {`client.query<Page<Result>("new.method", args)`, false},
+		"indirect generic":    {`const ask = client.query<Page<Result>>; ask(name, args)`, false},
+		"collection type":     {`let store: CollectionStore<Page<Result>>;`, true},
 		"command as query":    {`client.query("queue.remove", args)`, false},
 		"declared as query":   {`client.query(declared(API.queueRemove).name, args)`, false},
 		"query as command":    {`command(client, "git.changes")`, false},
@@ -238,7 +258,24 @@ func names(sources map[string]string, methods map[string]sent) (all []sent, unre
 				continue
 			}
 			method, callee := at[2] >= 0, src[at[4]:at[5]]
-			args := arguments(src[at[1]:])
+			start := at[1]
+			if src[start-1] == '<' {
+				end := typeEnd(src, start)
+				if end < 0 {
+					unread = append(unread, file+" "+callee+" type arguments")
+					continue
+				}
+				tail := strings.TrimLeft(src[end:], " \t\r\n")
+				if !strings.HasPrefix(tail, "(") {
+					// CollectionStore<Session> also appears as a type.
+					if callee != "CollectionStore" {
+						unread = append(unread, file+" "+callee+" indirect call")
+					}
+					continue
+				}
+				start = len(src) - len(tail) + 1
+			}
+			args := arguments(src[start:])
 			kind, arg := "", 0
 			switch callee {
 			case "query":
@@ -265,14 +302,16 @@ func names(sources map[string]string, methods map[string]sent) (all []sent, unre
 				continue
 			}
 			expr := args[arg]
-			if callee == "send" && !strings.HasPrefix(expr, "API.") && !stringRe.MatchString(expr) {
-				continue
+			if callee == "send" && method && len(args) == 1 {
+				if payloadRe.MatchString(src[:at[0]]) || file == "apps/nsh/src/client/terminal-stream.ts" && strings.HasPrefix(expr, "{ case:") {
+					continue
+				}
 			}
 			if name, ok := strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(expr, "declared("), ").name"), "API."); ok {
 				if d, known := methods[name]; known {
 					all = append(all, sent{file, kind, d.name})
+					continue
 				}
-				continue
 			}
 			value := expr
 			if call := callRe.FindStringSubmatch(expr); call != nil {
@@ -282,7 +321,7 @@ func names(sources map[string]string, methods map[string]sent) (all []sent, unre
 				value = known
 			}
 			if m := stringRe.FindStringSubmatch(value); m != nil {
-				all = append(all, sent{file, kind, m[1]})
+				all = append(all, sent{file, kind, m[1] + m[2]})
 			} else if m := prefixRe.FindStringSubmatch(value); m != nil {
 				all = append(all, sent{file, kind, m[1]})
 			} else if sender := file + " " + callee + " " + expr; !passed[sender] {
@@ -293,6 +332,33 @@ func names(sources map[string]string, methods map[string]sent) (all []sent, unre
 	slices.SortFunc(all, func(a, b sent) int { return strings.Compare(a.String(), b.String()) })
 	slices.Sort(unread)
 	return slices.Compact(all), slices.Compact(unread)
+}
+
+// typeEnd starts after the opening <. A function type's arrow and quoted
+// literals do not close the enclosing type argument list.
+func typeEnd(src string, start int) int {
+	depth, quote := 1, byte(0)
+	for i := start; i < len(src); i++ {
+		c := src[i]
+		switch {
+		case quote != 0:
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'' || c == '`':
+			quote = c
+		case c == '<':
+			depth++
+		case c == '>' && src[i-1] != '=':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return -1
 }
 
 // arguments are those of the call whose opening parenthesis precedes src.
@@ -317,7 +383,7 @@ func arguments(src string) []string {
 			} else if c == quote {
 				quote = 0
 			}
-		case c == '"' || c == '`':
+		case c == '"' || c == '\'' || c == '`':
 			quote = c
 		case strings.IndexByte("([{", c) >= 0:
 			depth++

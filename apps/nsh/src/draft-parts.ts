@@ -16,9 +16,15 @@ export function appendDraftParts(first: ComposerPart[], second: ComposerPart[]):
 
 export type EditSend = { typed: ComposerPart[]; spoken?: ComposerPart[]; queued?: boolean };
 
-// A voice send queues only the spoken parts. The editor still owns all
-// typed text, even if it has not changed since the rewind started.
-export function draftAfterEdit(edited: ComposerPart[], send?: EditSend): ComposerPart[] {
+// A successful voice replacement consumes the original prefill, never
+// a revision typed before or during the rewind.
+export function draftAfterEdit(
+  edited: ComposerPart[],
+  send?: EditSend,
+  replaced?: string,
+): ComposerPart[] {
   if (!send?.queued) return appendDraftParts(send?.spoken ?? [], edited);
+  if (send.spoken && replaced !== undefined && edited.length === 1 && edited[0]?.text === replaced)
+    return [];
   return send.spoken || edited !== send.typed ? edited : [];
 }

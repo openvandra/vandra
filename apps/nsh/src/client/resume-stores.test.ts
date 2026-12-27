@@ -3,8 +3,9 @@ import { expect, test } from "nsh/test";
 import { storedDrafts } from "../draft-box.ts";
 import { localSendsFor } from "../local-sends.ts";
 import { NativeClient } from "./client.ts";
-import { outboxStorageKey } from "./node-store.ts";
+import { clearOutboxStorage, outboxStorageKey } from "./node-store.ts";
 import { hex } from "./outbox.ts";
+import { beingStored } from "./outbox-storing.ts";
 import { install, machine, paired, resumed } from "./resume-machines.ts";
 import { toldOn } from "./told-mirror.ts";
 
@@ -18,12 +19,14 @@ function slowStorage() {
   let early = 0;
   let passing = 0;
   let failDrafts = false;
+  let blocked: string | undefined;
   Object.assign(Storage, {
     getItem: async (key: string) => {
       if (writing.has(key)) early++;
       return kept.get(key) ?? null;
     },
     setItem: async (key: string, value: string) => {
+      if (key === blocked) throw new Error("Outbox write failed.");
       if (failDrafts && key.startsWith("native-drafts:")) throw new Error("Draft write failed.");
       writing.add(key);
       if (passing > 0) passing--;
@@ -32,11 +35,15 @@ function slowStorage() {
       writing.delete(key);
     },
     removeItem: async (key: string) => {
+      if (key === blocked) throw new Error("Outbox removal failed.");
       kept.delete(key);
     },
   });
   return {
     kept,
+    blockOutbox(key?: string) {
+      blocked = key;
+    },
     failDrafts(value: boolean) {
       failDrafts = value;
     },
@@ -270,6 +277,61 @@ test("a failed draft write keeps removed text through restart without replay or 
     await client.close();
     storage.restore();
     cluster.restore();
+  }
+});
+
+test("a removed outbox that resisted deletion and replacement cannot replay after restart", async () => {
+  const a = machine(1, { s1: "One" });
+  const b = machine(2, { other: "Elsewhere" });
+  const machines = [a, b];
+  const storage = slowStorage();
+  let opened = await paired(machines);
+  try {
+    const { client } = opened;
+    const { ownKey, networkId } = client.snapshot;
+    const node = hex(a.key);
+    const key = outboxStorageKey(ownKey, node);
+    await client.sendTo("s1", "old", [], false, node);
+    await client.network!.node(node)!.outbox!.drain();
+    await client.selectNode(hex(b.key));
+    const rows = JSON.parse(storage.kept.get(key)!);
+    rows[0].status = "pending";
+    const pending = JSON.stringify(rows);
+    storage.kept.set(key, pending);
+    storage.blockOutbox(key);
+    machines.shift();
+    await resumed(opened);
+    await beingStored(key);
+    expect(storage.kept.get(key)).toBe(pending);
+    expect(client.drafts.take(`${networkId}/new`)?.value[0]?.text).toBe("old");
+    await client.close();
+    opened.cluster.restore();
+
+    // Simulate a fresh process: clear any in-memory block, then restore only the disk image.
+    const disk = new Map(storage.kept);
+    storage.blockOutbox();
+    await clearOutboxStorage(ownKey, node);
+    for (const [key, value] of disk) storage.kept.set(key, value);
+    storage.blockOutbox(key);
+    machines.unshift(a);
+    opened = await paired(machines);
+    const next = opened.client;
+    const target = next.network!.node(node)!;
+    await expect(target.ensureOutbox()).rejects.toThrow("could not be cleared");
+    expect(opened.cluster.connections[0]!.sent).toEqual([]);
+    expect(storage.kept.get(key)).toBe(pending);
+    storage.blockOutbox();
+    await target.ensureOutbox();
+    expect(storage.kept.has(key)).toBe(false);
+    expect(next.drafts.take(`${networkId}/new`)?.value).toEqual([{ text: "old" }]);
+    expect(unsent(next)).toEqual([]);
+    expect(opened.cluster.connections[0]!.sent).toEqual([]);
+    await next.sendTo("s1", "new", [], false, node);
+    expect(opened.cluster.connections[0]!.sent).toEqual([`${node}:resume`]);
+  } finally {
+    await opened.client.close();
+    opened.cluster.restore();
+    storage.restore();
   }
 });
 

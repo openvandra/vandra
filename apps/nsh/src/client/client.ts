@@ -4,6 +4,7 @@ import {
   KeptDevice,
   memoryDeviceStore,
   type PairTarget,
+  type StoredDevice,
 } from "@openvandra/keywire/nodekit";
 import { type LogSubscription, type Mirror, type Remote, State } from "@openvandra/keywire/state";
 import type { Shared, StartChoice } from "@vandra/app";
@@ -172,13 +173,14 @@ export interface LockedNode {
   readonly generation: number;
 }
 
-// The confirmation applies only to this device with an empty roster. Keep
-// the public identifiers out of the view and never retain a private key here.
-function pendingIdentity(saved: Awaited<ReturnType<DeviceStore["load"]>>): string {
-  if (!saved || saved.records.length) return "";
-  const { network, node, sealed } = saved.device;
+// Keep the public identifiers out of the view and never retain a private key here.
+function deviceIdentity({ network, node, sealed }: StoredDevice): string {
   if (!network || !node || !sealed?.publicKey) return "";
   return [network, node, sealed.publicKey].map((key) => hex(key)).join("/");
+}
+
+function pendingIdentity(saved: Awaited<ReturnType<DeviceStore["load"]>>): string {
+  return saved && !saved.records.length ? deviceIdentity(saved.device) : "";
 }
 
 export interface Snapshot {
@@ -528,6 +530,7 @@ export class NativeClient {
   #pairing?: AbortController;
   #pairingDone?: Promise<void>;
   #settlingPairing = false;
+  #unconfirmedPairing = false;
   #lookup = 0;
   #pendingIdentity = "";
   #pairingVersion = 0;
@@ -643,6 +646,7 @@ export class NativeClient {
   #rememberPending(identity: string) {
     if (identity !== this.#pendingIdentity) this.#pairingVersion++;
     this.#pendingIdentity = identity;
+    if (identity && !this.#forgetting) this.#unconfirmedPairing = false;
   }
 
   #update(change: Partial<Snapshot>) {
@@ -651,7 +655,10 @@ export class NativeClient {
       return;
     }
     const active = this.#activeNode;
-    if (change.phase === "paired") this.#rememberPending("");
+    if (change.phase === "paired") {
+      this.#rememberPending("");
+      if (!this.#forgetting) this.#unconfirmedPairing = false;
+    }
     this.snapshot = measured("snapshotBuild", () => ({
       ...this.snapshot,
       ...change,
@@ -732,17 +739,64 @@ export class NativeClient {
     return !this.#closed && !this.#forgetting && this.snapshot.phase === "unpaired";
   }
 
-  async #pairTarget(target: PairTarget, passwordLoopback = false): Promise<void> {
-    if (!this.#canPair) throw new Error("Pairing is unavailable");
-    if (this.#settlingPairing) throw new Error("Pairing is still finishing. Try again shortly.");
+  #beginPairing() {
     this.#lookup++;
     const pairing = new AbortController();
     this.#pairing = pairing;
-    // A watcher can request deletion as soon as the pairing phase is published.
-    let finish!: (settled: Promise<void>) => void;
+    // A load moves the store's conditional delete to whatever it read. Only
+    // a confirmed pending identity or our own completed write may follow it.
+    const confirmed = this.#pendingIdentity;
+    let written: { identity: string; pending: boolean } | undefined;
+    const load = async () => {
+      this.#unconfirmedPairing = true;
+      const saved = await this.store.load();
+      if (!saved) this.#unconfirmedPairing = false;
+      else {
+        const identity = deviceIdentity(saved.device);
+        const pending = saved.records.length === 0;
+        const known = pending && confirmed === identity;
+        const ours = written && written.identity === identity && written.pending === pending;
+        this.#unconfirmedPairing = !identity || !(known || ours);
+      }
+      return saved;
+    };
+    const store: DeviceStore = {
+      load,
+      save: async (device, records) => {
+        await this.store.save(device, records);
+        written = { identity: deviceIdentity(device), pending: !records.length };
+        this.#unconfirmedPairing = false;
+      },
+      saveRecords: (records) => this.store.saveRecords(records),
+      clear: () => this.store.clear(),
+    };
+    // A watcher can request deletion as soon as either entry point publishes its phase.
+    let done!: (settled: Promise<void>) => void;
     this.#pairingDone = new Promise<void>((resolve) => {
-      finish = resolve;
+      done = resolve;
     });
+    const finish = (settled: Promise<void>) => {
+      if (this.#pairing === pairing) this.#pairing = undefined;
+      done(settled);
+    };
+    return { pairing, store, finish };
+  }
+
+  // Cancellation releases the UI before a native write necessarily
+  // finishes. Do not retry or forget until the final roster is known.
+  #settlePairing(work: Promise<void>) {
+    this.#pairingVersion++;
+    this.#settlingPairing = true;
+    return work.finally(() => {
+      this.#settlingPairing = false;
+      if (!this.#closed) this.#update({});
+    });
+  }
+
+  async #pairTarget(target: PairTarget, passwordLoopback = false): Promise<void> {
+    if (!this.#canPair) throw new Error("Pairing is unavailable");
+    if (this.#settlingPairing) throw new Error("Pairing is still finishing. Try again shortly.");
+    const { pairing, store, finish } = this.#beginPairing();
     this.#update({ phase: "pairing", error: "", code: "" });
     const admission = withinControl(
       (_, signal) =>
@@ -751,7 +805,7 @@ export class NativeClient {
           app: "vandra",
           domain: DOMAIN,
           name: "Vandra NSH",
-          store: this.store,
+          store,
           signal,
           onCode: (code) => {
             if (!signal.aborted && this.#pairing === pairing) this.#update({ code });
@@ -772,23 +826,20 @@ export class NativeClient {
     } catch (error) {
       await this.#release();
       if (this.#closed) return;
-      // Cancellation releases the UI before a native write necessarily
-      // finishes. Do not retry or forget until the final roster is known.
-      this.#pairingVersion++;
-      this.#settlingPairing = true;
-      settled = admission.settled.then(async () => {
-        try {
-          // A fresh load during deletion could authorize clearing a replacement identity.
-          if (!this.#closed && !this.#forgetting)
-            this.#rememberPending(pendingIdentity(await this.store.load()));
-        } catch {
-          // A read failure never authorizes deletion.
-          this.#rememberPending("");
-        } finally {
-          this.#settlingPairing = false;
-          if (!this.#closed) this.#update({});
-        }
-      });
+      settled = this.#settlePairing(
+        admission.settled.then(async () => {
+          try {
+            // A fresh load during deletion could authorize clearing a replacement identity.
+            if (!this.#closed && !this.#forgetting) {
+              const saved = await store.load();
+              if (!this.#closed && !this.#forgetting) this.#rememberPending(pendingIdentity(saved));
+            }
+          } catch {
+            // A read failure never authorizes deletion.
+            this.#rememberPending("");
+          }
+        }),
+      );
       if (!this.#closed)
         this.#update({
           phase: "unpaired",
@@ -799,7 +850,6 @@ export class NativeClient {
             : String(error),
         });
     } finally {
-      this.#pairing = undefined;
       finish(settled);
     }
   }
@@ -851,35 +901,51 @@ export class NativeClient {
 
   async connectOwned(key: string): Promise<void> {
     if (!this.#canPair || this.#settlingPairing) throw new Error("Connecting is unavailable");
-    this.#lookup++;
+    const { pairing, store, finish } = this.#beginPairing();
+    const check = () => {
+      if (pairing.signal.aborted) throw new Error("Connecting was cancelled.");
+    };
     this.#update({ phase: "restoring", error: "" });
+    const admission = withinControl(
+      async () => {
+        const { device, records } = parseAppKey(key);
+        const saved = await store.load();
+        check();
+        const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+          a.length === b.length && a.every((byte, i) => byte === b[i]);
+        if (
+          saved &&
+          (!sameBytes(saved.device.network, device.network) ||
+            !sameBytes(saved.device.node, device.node))
+        ) {
+          throw new Error(
+            "A pairing identity is already saved for another Node. Retry pairing to recover it, or revoke and forget it before starting a new Network.",
+          );
+        }
+        if (saved && !sameBytes(saved.device.sealed.publicKey, device.sealed.publicKey)) {
+          throw new Error(
+            "A different device identity is saved for this Node. Reconnect with the saved identity before starting this Network.",
+          );
+        }
+        const kept = await KeptDevice.of(device, records, this.store, Date.now(), DOMAIN);
+        check();
+        await store.save(device, records);
+        check();
+        await this.#attach(kept);
+      },
+      { ms: 0, signal: pairing.signal, cancelMessage: "Connecting was cancelled." },
+    );
+    let settled = admission.settled;
     try {
-      const { device, records } = parseAppKey(key);
-      const saved = await this.store.load();
-      const sameBytes = (a: Uint8Array, b: Uint8Array) =>
-        a.length === b.length && a.every((byte, i) => byte === b[i]);
-      if (
-        saved &&
-        (!sameBytes(saved.device.network, device.network) ||
-          !sameBytes(saved.device.node, device.node))
-      ) {
-        throw new Error(
-          "A pairing identity is already saved for another Node. Retry pairing to recover it, or revoke and forget it before starting a new Network.",
-        );
-      }
-      if (saved && !sameBytes(saved.device.sealed.publicKey, device.sealed.publicKey)) {
-        throw new Error(
-          "A different device identity is saved for this Node. Reconnect with the saved identity before starting this Network.",
-        );
-      }
-      const kept = await KeptDevice.of(device, records, this.store, Date.now(), DOMAIN);
-      if (this.#closed) throw new Error("Connecting is unavailable");
-      await this.store.save(device, records);
-      if (!this.#closed) await this.#attach(kept);
+      await admission.result;
+      check();
     } catch (error) {
       await this.#release();
-      this.#update({ phase: "unpaired", error: String(error) });
+      if (pairing.signal.aborted) settled = this.#settlePairing(settled);
+      this.#update({ phase: "unpaired", connected: false, error: String(error) });
       throw error;
+    } finally {
+      finish(settled);
     }
   }
 
@@ -1340,6 +1406,7 @@ export class NativeClient {
       this.#clearPairing();
     }
     const preferredKey = hex(this.#selectedNode ?? device.node);
+    const pairing = this.#pairing;
     const state = await State.open(nativeStateOptions);
     const rawNode = state.node.bind(state);
     state.node = (key) => {
@@ -1347,8 +1414,9 @@ export class NativeClient {
       guardWrites(remote);
       return remote;
     };
-    if (this.#closed) {
+    if (this.#closed || pairing?.signal.aborted) {
       await state.close();
+      if (!this.#closed) throw new Error("Pairing cancelled");
       return;
     }
     const transport = device.client({
@@ -1689,7 +1757,7 @@ export class NativeClient {
       }
     }
 
-    if (device.url && this.#network === network) {
+    if (device.url && this.#network === network && !pairing?.signal.aborted) {
       this.#stopReconnect = reconnectEndpoint(
         transport,
         state.node(device.node),
@@ -1830,6 +1898,8 @@ export class NativeClient {
           this.#pairingDone,
           "Pairing is still finishing. The Network was not forgotten. Try again shortly.",
         );
+      if (this.#unconfirmedPairing)
+        throw new Error("The saved pairing changed. The Network was not forgotten.");
       await this.#changing;
       collectKnown();
       if (this.#network) {
@@ -1860,7 +1930,8 @@ export class NativeClient {
       }
     } catch (cause) {
       this.#forgetting = false;
-      if (this.snapshot.phase === "unpaired") this.#update({ error: String(cause) });
+      if (this.snapshot.phase === "unpaired" || this.snapshot.phase === "restoring")
+        this.#update({ error: String(cause) });
       void this.resume();
       throw cause;
     }

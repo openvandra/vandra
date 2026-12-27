@@ -80,6 +80,14 @@ const baseCollections = ["sessions", "projects", "requests", "connections"] as c
 export const outboxStorageKey = (ownKey: string, nodeKey: string) => `outbox:${ownKey}:${nodeKey}`;
 
 const uncleared = new Set<string>();
+const removalKey = (key: string) => `removed:${key}`;
+
+async function eraseOutbox(key: string) {
+  await Storage.removeItem(key).catch(() => Storage.setItem(key, "[]"));
+  // Only lift the fence once there are no commands left to replay.
+  await Storage.removeItem(removalKey(key));
+  uncleared.delete(key);
+}
 
 type RecoverRemoved = (id: string, text: string) => Promise<boolean>;
 
@@ -101,17 +109,24 @@ export async function clearOutboxStorage(
   if (!ownKey || !nodeKey) return;
   const key = outboxStorageKey(ownKey, nodeKey);
   const last = await beingStored(key);
+  // The payload may resist both deletion and replacement. Record the
+  // removal separately and retain any earlier text awaiting recovery.
+  const marker = recover ? await Storage.getItem(removalKey(key)).catch(() => null) : null;
+  try {
+    if (marker === null) await Storage.setItem(removalKey(key), "1");
+  } catch {
+    uncleared.add(key);
+  }
   if (recover) {
     let messages = last;
     let held: ReturnType<typeof removedDraft>;
     if (!messages?.length) {
       try {
         const raw = await Storage.getItem(key);
-        held = removedDraft(raw);
+        held = removedDraft(raw) ?? removedDraft(marker);
         if (!held && !messages) messages = Outbox.saved(raw);
       } catch {
         console.warn("The removed Node's saved messages could not be read.");
-        uncleared.add(key);
         return;
       }
     }
@@ -119,23 +134,16 @@ export async function clearOutboxStorage(
       const text = recover.text(messages ?? []);
       if (text) {
         held = { removed: newId(), text };
-        try {
-          await Storage.setItem(key, JSON.stringify(held));
-          uncleared.delete(key);
-        } catch {
-          uncleared.add(key);
-        }
+        const draft = JSON.stringify(held);
+        // Keep the same recovery ID if only the separate key is writable.
+        await Storage.setItem(key, draft)
+          .catch(() => Storage.setItem(removalKey(key), draft))
+          .catch(() => {});
       }
     }
     if (held && !(await recover.save(held.removed, held.text))) return;
   }
-  try {
-    await Storage.removeItem(key).catch(() => Storage.setItem(key, "[]"));
-    uncleared.delete(key);
-  } catch {
-    // Never reopen a previous admission's outbox after both storage writes fail.
-    uncleared.add(key);
-  }
+  await eraseOutbox(key).catch(() => {});
 }
 
 export type TerminalChannel = Awaited<ReturnType<typeof openWorkspaceTerminal>>;
@@ -602,15 +610,20 @@ export class NodeStore {
       {
         read: async () => {
           const raw = await Storage.getItem(namespace);
-          const held = removedDraft(raw);
-          if (!held) return raw;
-          if (!(await this.#recoverRemoved?.(held.removed, held.text)))
+          const marker = await Storage.getItem(removalKey(namespace));
+          const held = removedDraft(raw) ?? removedDraft(marker);
+          if (!held && marker === null && !uncleared.has(namespace)) return raw;
+          if (held && !(await this.#recoverRemoved?.(held.removed, held.text)))
             throw new Error("Earlier messages could not be saved to drafts.");
           if (this.#closed || this.#outboxForbidden) throw new Error("The Node is closed.");
-          await storeLast(
+          const clearing = eraseOutbox(namespace);
+          void storeLast(
             namespace,
-            Storage.removeItem(namespace).catch(() => {}),
+            clearing.catch(() => {}),
           );
+          await clearing.catch(() => {
+            throw new Error("Earlier messages could not be cleared.");
+          });
           return null;
         },
         write: (value) => Storage.setItem(namespace, value),
@@ -630,7 +643,6 @@ export class NodeStore {
         this.#holdUnsent(unsent);
         if (this.#closed || this.#outboxForbidden) throw new Error("The Node is closed.");
       }
-      if (uncleared.has(namespace)) throw new Error("Earlier messages could not be cleared.");
       await outbox.start();
     };
     const starting = read()

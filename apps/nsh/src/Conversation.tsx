@@ -146,14 +146,15 @@ export function Conversation(props: {
   let routerScope = currentScope();
   let attachmentEpoch = 0;
   let editAttempt: (EditSend & { controller: AbortController; newer?: boolean }) | undefined;
-  const leaveEdit = (discard = false) => {
+  const leaveEdit = (reason: "keep" | "discard" | "sent" = "keep") => {
     const held = editing();
     const attempt = editAttempt;
     editAttempt = undefined;
     attempt?.controller.abort();
-    if (held?.owns() && !discard) {
+    if (held?.owns() && reason !== "discard") {
       if (attempt) attempt.newer = edited() !== attempt.typed;
-      recoverDraft(props.client.drafts, held.key, draftAfterEdit(edited(), attempt));
+      const replaced = reason === "sent" ? held.point.text : undefined;
+      recoverDraft(props.client.drafts, held.key, draftAfterEdit(edited(), attempt, replaced));
     }
     editingBusy.set(false);
     editing.set(undefined);
@@ -433,7 +434,7 @@ export function Conversation(props: {
       ...enqueue,
       onSent: () => {
         askForNotices();
-        if (current()) leaveEdit();
+        if (current()) leaveEdit("sent");
       },
       onUncertain: () => {
         if (current()) leaveEdit();
@@ -858,7 +859,7 @@ export function Conversation(props: {
                       props.client.abandonSessionCommand(props.snapshot.selected, "rewind");
                     }
                     const waiting = editingBusy();
-                    leaveEdit(!waiting && editing()?.phase === "ready");
+                    leaveEdit(!waiting && editing()?.phase === "ready" ? "discard" : "keep");
                     error.set(
                       waiting
                         ? "Stopped waiting. Check the conversation for changes before sending again."
