@@ -89,6 +89,7 @@ type Agent struct {
 	onAfterTargetScan       func(native string) error
 	onAfterPrecheck         func(native string) error
 	onAfterDBGroupCheckFile func(rel string) error
+	onWALHashRead           func(readBytes int64) error
 	onAfterInstallFile      func(rel string) error
 	onBeforeCommitRecord    func(native string) error
 

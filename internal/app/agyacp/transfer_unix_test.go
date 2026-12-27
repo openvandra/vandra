@@ -1905,6 +1905,206 @@ func TestAccountTransferRechecksSkippedItemBeforeCommit(t *testing.T) {
 	}
 }
 
+// Regression test: if a target rollback journal (.db-journal) appears after
+// statePrepared is persisted (or after pre-check), recovery and install must
+// stop with conflict and preserve target DB, -journal, and staged copy intact.
+func TestAccountTransferRejectsJournalAppearingAfterPrepared(t *testing.T) {
+	t.Run("recovery_after_prepared_with_journal", func(t *testing.T) {
+		a, pluginDir, defaultCLI := newTransferTestAgent(t)
+		idA := uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		native := "journal-after-prepared"
+		seedTranscript(t, pluginDir, native, "")
+		defDB := filepath.Join(defaultCLI, "conversations", native+".db")
+		seedSessionSQLite(t, defDB, []string{"v1"}, false)
+		mustCompleteTransfer(t, a, native, "", idA)
+
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+		a.onTransferPhase = func(phase, _ string) error {
+			if phase == string(statePrepared) {
+				return errors.New("stop at prepared")
+			}
+			return nil
+		}
+		if err := a.AccountTransfer(t.Context(), native, idA, ""); err == nil {
+			t.Fatal("expected stop at prepared")
+		}
+		a.onTransferPhase = nil
+
+		dbBefore, err := os.ReadFile(defDB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		journalPath := defDB + "-journal"
+		if err := os.WriteFile(journalPath, []byte("late-rollback-journal"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		// Recovery must stop with conflict, leave target DB and -journal intact, and keep stage.
+		a2, _ := newTransferTestAgentAt(t, pluginDir, a.realHome, "")
+		if err := a2.AccountTransfer(t.Context(), native, idA, ""); err == nil || !strings.Contains(err.Error(), "conflict") {
+			t.Fatalf("recovery with late -journal = %v, want conflict", err)
+		}
+		if dbAfter, err := os.ReadFile(defDB); err != nil || !slices.Equal(dbAfter, dbBefore) {
+			t.Fatalf("target DB modified despite late -journal: err=%v", err)
+		}
+		if b, err := os.ReadFile(journalPath); err != nil || string(b) != "late-rollback-journal" {
+			t.Fatalf("target -journal deleted or modified: %q, %v", b, err)
+		}
+		rec, ok, rerr := readTransferRecord(filepath.Join(pluginDir, transfersDirName, native+".json"))
+		if rerr != nil || !ok || rec.Active == nil {
+			t.Fatalf("expected active record preserved: %+v, %v", rec, rerr)
+		}
+		stagedDB := filepath.Join(defaultCLI, rec.Active.StageDir, "conversations", native+".db")
+		if got := readSessionSQLiteRows(t, stagedDB); !slices.Equal(got, []string{"v1", "v2-from-A"}) {
+			t.Fatalf("staged DB not preserved: %v", got)
+		}
+	})
+
+	t.Run("install_journal_appears_after_precheck", func(t *testing.T) {
+		a, pluginDir, defaultCLI := newTransferTestAgent(t)
+		idA := uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		native := "journal-after-precheck"
+		seedTranscript(t, pluginDir, native, "")
+		defDB := filepath.Join(defaultCLI, "conversations", native+".db")
+		seedSessionSQLite(t, defDB, []string{"v1"}, false)
+		mustCompleteTransfer(t, a, native, "", idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+
+		dbBefore, err := os.ReadFile(defDB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		journalPath := defDB + "-journal"
+		a.onAfterPrecheck = func(string) error {
+			return os.WriteFile(journalPath, []byte("post-precheck-journal"), 0o600)
+		}
+		err = a.AccountTransfer(t.Context(), native, idA, "")
+		a.onAfterPrecheck = nil
+		if err == nil || !strings.Contains(err.Error(), "conflict") {
+			t.Fatalf("AccountTransfer with post-precheck -journal = %v, want conflict", err)
+		}
+		if dbAfter, err := os.ReadFile(defDB); err != nil || !slices.Equal(dbAfter, dbBefore) {
+			t.Fatalf("target DB modified despite post-precheck -journal: err=%v", err)
+		}
+		if b, err := os.ReadFile(journalPath); err != nil || string(b) != "post-precheck-journal" {
+			t.Fatalf("target -journal deleted or modified: %q, %v", b, err)
+		}
+	})
+}
+
+// Regression test: while streaming a large checkpointed -wal file during
+// DB-group re-check, a live SQLite writer with journal_size_limit=-1 and
+// wal_autocheckpoint=0 commits a small message by reusing -wal from offset 0.
+// The lightweight sidecar stamp re-check must catch it and preserve both copies.
+func TestAccountTransferRejectsWALReuseDuringLargeWALRead(t *testing.T) {
+	a, pluginDir, defaultCLI := newTransferTestAgent(t)
+	idA := uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+	native := "wal-reuse-during-read"
+	seedTranscript(t, pluginDir, native, "")
+	defDB := filepath.Join(defaultCLI, "conversations", native+".db")
+	if err := os.MkdirAll(filepath.Dir(defDB), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	u := url.URL{Scheme: "file", Path: defDB, RawQuery: "_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)&_pragma=journal_size_limit(-1)"}
+	liveDef, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = liveDef.Close() }()
+	if _, err := liveDef.Exec(`CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	// Populate > 3 MiB into -wal, then run wal_checkpoint(FULL) while keeping
+	// the connection open so the next commit reuses -wal from offset 0.
+	tx, err := liveDef.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pad := strings.Repeat("w", 4096)
+	for range 800 {
+		if _, err := tx.Exec(`INSERT INTO messages(body) VALUES (?)`, pad); err != nil {
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := liveDef.Exec(`PRAGMA wal_checkpoint(FULL)`); err != nil {
+		t.Fatal(err)
+	}
+	walFI, err := os.Stat(defDB + "-wal")
+	if err != nil || walFI.Size() < 2<<20 {
+		t.Fatalf("expected large retained -wal (>=2 MiB), got fi=%v err=%v", walFI, err)
+	}
+
+	mustCompleteTransfer(t, a, native, "", idA)
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+
+	injected := false
+	a.onWALHashRead = func(readBytes int64) error {
+		if injected || readBytes < 2<<20 {
+			return nil
+		}
+		injected = true
+		_, err := liveDef.Exec(`INSERT INTO messages(body) VALUES ('v2-reused-wal-head')`)
+		return err
+	}
+	err = a.AccountTransfer(t.Context(), native, idA, "")
+	a.onWALHashRead = nil
+	if !injected {
+		t.Fatal("onWALHashRead hook did not fire after 2 MiB")
+	}
+	if err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("AccountTransfer during WAL head reuse = %v, want conflict", err)
+	}
+	rows := readSessionSQLiteRows(t, defDB)
+	if len(rows) == 0 || rows[len(rows)-1] != "v2-reused-wal-head" {
+		t.Fatalf("reused WAL message lost; last row = %q (count=%d)", rows[max(0, len(rows)-1)], len(rows))
+	}
+	rec, ok, rerr := readTransferRecord(filepath.Join(pluginDir, transfersDirName, native+".json"))
+	if rerr != nil || !ok || rec.Active == nil {
+		t.Fatalf("expected active record preserved: %+v, %v", rec, rerr)
+	}
+	stagedDB := filepath.Join(defaultCLI, rec.Active.StageDir, "conversations", native+".db")
+	stagedRows := readSessionSQLiteRows(t, stagedDB)
+	if len(stagedRows) == 0 || stagedRows[len(stagedRows)-1] != "v2-from-A" {
+		t.Fatalf("staged DB not preserved; last row = %q", stagedRows[max(0, len(stagedRows)-1)])
+	}
+}
+
+// Verify full DB-group re-check order (.db, -shm, -wal) with no concurrent write.
+func TestAccountTransferDBGroupRecheckOrderWithoutConcurrentWrite(t *testing.T) {
+	a, pluginDir, defaultCLI := newTransferTestAgent(t)
+	idA := uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+	native := "db-group-order-clean"
+	seedTranscript(t, pluginDir, native, "")
+	defDB := filepath.Join(defaultCLI, "conversations", native+".db")
+	seedSessionSQLite(t, defDB, []string{"v1"}, false)
+	mustCompleteTransfer(t, a, native, "", idA)
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+
+	var checkedOrder []string
+	a.onAfterDBGroupCheckFile = func(rel string) error {
+		checkedOrder = append(checkedOrder, filepath.Base(rel))
+		return nil
+	}
+	mustCompleteTransfer(t, a, native, idA, "")
+	a.onAfterDBGroupCheckFile = nil
+
+	want := []string{native + ".db", native + ".db-shm", native + ".db-wal"}
+	if !slices.Equal(checkedOrder, want) {
+		t.Fatalf("DB group re-check order = %v, want %v", checkedOrder, want)
+	}
+	if got := readSessionSQLiteRows(t, defDB); !slices.Equal(got, []string{"v1", "v2-from-A"}) {
+		t.Fatalf("target DB rows = %v, want [v1 v2-from-A]", got)
+	}
+}
+
 func TestACPUsageMeterAttributesThroughAccount(t *testing.T) {
 	a, _, _ := newTransferTestAgent(t)
 	m := a.Meter()

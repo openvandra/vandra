@@ -842,7 +842,82 @@ const (
 	actionInstall
 )
 
-func checkFileAction(dstRoot *os.Root, native string, f transferFile) (transferAction, error) {
+func checkNoTargetJournal(dstRoot *os.Root, native string) error {
+	rel := "conversations/" + native + ".db-journal"
+	_, err := dstRoot.Lstat(filepath.FromSlash(rel))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err == nil {
+		return fmt.Errorf("agy-acp: recovery conflict on %s: target rollback journal present; both copies preserved", rel)
+	}
+	return fmt.Errorf("agy-acp: recovery conflict on %s: %w (both copies preserved)", rel, err)
+}
+
+type sidecarStamp struct {
+	walExists bool
+	walDev    int64
+	walIno    uint64
+	walSize   int64
+	walMod    time.Time
+	walHdrLen int
+	walHdr    [32]byte
+	shmExists bool
+	shmDev    int64
+	shmIno    uint64
+	shmSize   int64
+	shmMod    time.Time
+	shmHash   string
+}
+
+func (s sidecarStamp) equal(o sidecarStamp) bool {
+	return s.walExists == o.walExists && s.walDev == o.walDev && s.walIno == o.walIno &&
+		s.walSize == o.walSize && s.walMod.Equal(o.walMod) &&
+		s.walHdrLen == o.walHdrLen && s.walHdr == o.walHdr &&
+		s.shmExists == o.shmExists && s.shmDev == o.shmDev && s.shmIno == o.shmIno &&
+		s.shmSize == o.shmSize && s.shmMod.Equal(o.shmMod) && s.shmHash == o.shmHash
+}
+
+func readSidecarStamp(dstRoot *os.Root, native string) (sidecarStamp, error) {
+	var st sidecarStamp
+	walRel := "conversations/" + native + ".db-wal"
+	if fi, err := statRealRegular(dstRoot, filepath.FromSlash(walRel)); err == nil {
+		st.walExists, st.walSize, st.walMod = true, fi.Size(), fi.ModTime()
+		if sys, ok := fi.Sys().(*syscall.Stat_t); ok {
+			st.walDev, st.walIno = int64(sys.Dev), sys.Ino
+		}
+		f, err := dstRoot.Open(filepath.FromSlash(walRel))
+		if err != nil {
+			return st, fmt.Errorf("agy-acp: recovery conflict on %s: %w (both copies preserved)", walRel, err)
+		}
+		n, rerr := io.ReadFull(f, st.walHdr[:])
+		_ = f.Close()
+		if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+			return st, fmt.Errorf("agy-acp: recovery conflict on %s: %w (both copies preserved)", walRel, rerr)
+		}
+		st.walHdrLen = n
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return st, fmt.Errorf("agy-acp: recovery conflict on %s: %w (both copies preserved)", walRel, err)
+	}
+
+	shmRel := "conversations/" + native + ".db-shm"
+	if fi, err := statRealRegular(dstRoot, filepath.FromSlash(shmRel)); err == nil {
+		st.shmExists, st.shmSize, st.shmMod = true, fi.Size(), fi.ModTime()
+		if sys, ok := fi.Sys().(*syscall.Stat_t); ok {
+			st.shmDev, st.shmIno = int64(sys.Dev), sys.Ino
+		}
+		h, err := hashPath(dstRoot, filepath.FromSlash(shmRel), 0, false)
+		if err != nil {
+			return st, fmt.Errorf("agy-acp: recovery conflict on %s: %w (both copies preserved)", shmRel, err)
+		}
+		st.shmHash = h
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return st, fmt.Errorf("agy-acp: recovery conflict on %s: %w (both copies preserved)", shmRel, err)
+	}
+	return st, nil
+}
+
+func checkFileAction(dstRoot *os.Root, native string, f transferFile, readHook func(int64) error) (transferAction, error) {
 	if !validTransferRel(native, f.Rel) {
 		return actionSkip, fmt.Errorf("agy-acp: invalid transfer file %q in session %s", f.Rel, native)
 	}
@@ -851,7 +926,7 @@ func checkFileAction(dstRoot *os.Root, native string, f transferFile) (transferA
 	var curHash string
 	if _, err := statRealRegular(dstRoot, fsRel); err == nil {
 		exists = true
-		if curHash, err = hashPath(dstRoot, fsRel, maxBytesForRel(f.Rel), false); err != nil {
+		if curHash, err = hashPathWithHook(dstRoot, fsRel, maxBytesForRel(f.Rel), false, readHook); err != nil {
 			return actionSkip, fmt.Errorf("agy-acp: reading target %s: %w", f.Rel, err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -888,18 +963,22 @@ func dbRecheckRank(rel string) int {
 
 // applyPreparedLocked verifies every manifest entry against the live target
 // before mutating anything, then re-verifies the SQLite group as a unit
-// (main DB, -shm, then -wal) right before its first mutation and each regular
-// file right before its rename. Skipped entries are re-confirmed before the
-// target snapshot and stateCleaning are atomically committed.
+// (main DB, -shm, then -wal, with a lightweight WAL/SHM stamp check around the
+// final -wal read) right before its first mutation and each regular file right
+// before its rename. Skipped entries are re-confirmed before the target
+// snapshot and stateCleaning are atomically committed.
 func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath string, rec *transferRecord) error {
 	op := rec.Active
 	if op == nil || op.State != statePrepared || op.ToSnap == nil {
 		return errors.New("agy-acp: transfer record is missing prepared manifest")
 	}
+	if err := checkNoTargetJournal(dstRoot, native); err != nil {
+		return err
+	}
 	actions := make([]transferAction, len(op.Files))
 	preSkipped := make([]bool, len(op.Files))
 	for i, f := range op.Files {
-		act, err := checkFileAction(dstRoot, native, f)
+		act, err := checkFileAction(dstRoot, native, f, nil)
 		if err != nil {
 			return err
 		}
@@ -920,6 +999,9 @@ func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath st
 		}
 		if strings.HasPrefix(f.Rel, "conversations/") {
 			if !dbGroupRechecked {
+				if err := checkNoTargetJournal(dstRoot, native); err != nil {
+					return err
+				}
 				var dbIdx []int
 				for j, g := range op.Files {
 					if strings.HasPrefix(g.Rel, "conversations/") {
@@ -931,9 +1013,20 @@ func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath st
 				slices.SortFunc(dbIdx, func(x, y int) int {
 					return cmp.Compare(dbRecheckRank(op.Files[x].Rel), dbRecheckRank(op.Files[y].Rel))
 				})
+				var beforeStamp sidecarStamp
+				var haveStamp bool
 				for _, j := range dbIdx {
 					g := op.Files[j]
-					act, err := checkFileAction(dstRoot, native, g)
+					var readHook func(int64) error
+					if strings.HasSuffix(g.Rel, "-wal") {
+						var err error
+						if beforeStamp, err = readSidecarStamp(dstRoot, native); err != nil {
+							return err
+						}
+						haveStamp = true
+						readHook = a.onWALHashRead
+					}
+					act, err := checkFileAction(dstRoot, native, g, readHook)
 					if err != nil {
 						return err
 					}
@@ -946,10 +1039,22 @@ func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath st
 						}
 					}
 				}
+				if err := checkNoTargetJournal(dstRoot, native); err != nil {
+					return err
+				}
+				if haveStamp {
+					afterStamp, err := readSidecarStamp(dstRoot, native)
+					if err != nil {
+						return err
+					}
+					if !beforeStamp.equal(afterStamp) {
+						return fmt.Errorf("agy-acp: recovery conflict on conversations/%s.db-wal: target WAL or SHM changed during re-check; both copies preserved", native)
+					}
+				}
 				dbGroupRechecked = true
 			}
 		} else {
-			act, err := checkFileAction(dstRoot, native, f)
+			act, err := checkFileAction(dstRoot, native, f, nil)
 			if err != nil {
 				return err
 			}
@@ -989,7 +1094,7 @@ func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath st
 		if !preSkipped[i] {
 			continue
 		}
-		act, err := checkFileAction(dstRoot, native, f)
+		act, err := checkFileAction(dstRoot, native, f, nil)
 		if err != nil {
 			return err
 		}
@@ -1368,18 +1473,43 @@ func copyFileTo(srcRoot *os.Root, srcPath, dstAbs string, maxBytes int64) (strin
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+type readHookReader struct {
+	r    io.Reader
+	read int64
+	hook func(int64) error
+}
+
+func (hr *readHookReader) Read(p []byte) (int, error) {
+	n, err := hr.r.Read(p)
+	if n > 0 {
+		hr.read += int64(n)
+		if herr := hr.hook(hr.read); herr != nil {
+			return n, herr
+		}
+	}
+	return n, err
+}
+
 func hashPath(root *os.Root, path string, maxBytes int64, canonicalSQLite bool) (string, error) {
+	return hashPathWithHook(root, path, maxBytes, canonicalSQLite, nil)
+}
+
+func hashPathWithHook(root *os.Root, path string, maxBytes int64, canonicalSQLite bool, readHook func(int64) error) (string, error) {
 	f, err := openNoFollow(root, path)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
+	var r io.Reader = f
+	if readHook != nil {
+		r = &readHookReader{r: f, hook: readHook}
+	}
 	if canonicalSQLite {
 		// VACUUM INTO increments SQLite's 4-byte schema_cookie (header bytes
 		// 40..43) on each pass; zero it so repeated canonical snapshots match.
 		var hdr [100]byte
-		n, err := io.ReadFull(f, hdr[:])
+		n, err := io.ReadFull(r, hdr[:])
 		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
 			return "", err
 		}
@@ -1389,14 +1519,14 @@ func hashPath(root *os.Root, path string, maxBytes int64, canonicalSQLite bool) 
 		_, _ = h.Write(hdr[:n])
 	}
 	if maxBytes > 0 {
-		n, err := io.Copy(h, io.LimitReader(f, maxBytes+1))
+		n, err := io.Copy(h, io.LimitReader(r, maxBytes+1))
 		if err != nil {
 			return "", err
 		}
 		if n > maxBytes {
 			return "", errors.New("agy-acp: file exceeds size limit")
 		}
-	} else if _, err := io.Copy(h, f); err != nil {
+	} else if _, err := io.Copy(h, r); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
