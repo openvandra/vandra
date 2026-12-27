@@ -18,6 +18,7 @@ import (
 func TestExitListsItsModelsWindowsForBorrowersToCompactWithin(t *testing.T) {
 	f := exitHost(t)
 	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
+	asking.waitBridges()
 	asking.stop()
 	p := addRouterExit(t, f, asking)
 	var got exitAnswer
