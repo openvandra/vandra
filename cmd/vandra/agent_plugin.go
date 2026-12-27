@@ -327,7 +327,11 @@ func launcher(exe, dir string, signIn app.NativeSignIn) func(context.Context, ap
 		if err != nil {
 			return nil, err
 		}
-		p, err := startPlugin(ctx, l.ID, argv, dir, agentplugin.Init{Program: program, Path: l.Path, Version: l.Version, ExtraEnv: signIn.Env(l.Plugin)})
+		targetDir := dir
+		if l.Dir != "" {
+			targetDir = l.Dir
+		}
+		p, err := startPlugin(ctx, l.ID, argv, targetDir, agentplugin.Init{Program: program, Path: l.Path, Version: l.Version, ExtraEnv: signIn.Env(l.Plugin)})
 		if err != nil {
 			return nil, err
 		}

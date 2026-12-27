@@ -66,11 +66,12 @@ func bindControl(path string) (net.Listener, error) {
 	ln.SetUnlinkOnClose(false)
 	_ = os.Remove(tmp)
 	info, _ := os.Lstat(path)
-	return &controlListener{UnixListener: ln, path: path, info: info}, nil
+	return &controlListener{UnixListener: ln, dir: filepath.Dir(path), path: path, info: info}, nil
 }
 
 type controlListener struct {
 	*net.UnixListener
+	dir       string
 	path      string
 	info      os.FileInfo
 	lock      *dirLock

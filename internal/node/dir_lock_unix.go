@@ -14,9 +14,11 @@ import (
 )
 
 type dirLock struct {
-	fd   int
-	dir  string
-	once sync.Once
+	fd           int
+	dir          string // canonical absolute directory pinned at lock time
+	requestedDir string // caller-supplied path, used only for short AF_UNIX bind
+	dev, ino     uint64
+	once         sync.Once
 }
 
 func (l *dirLock) Dir() string {
@@ -24,6 +26,29 @@ func (l *dirLock) Dir() string {
 		return ""
 	}
 	return l.dir
+}
+
+// controlSocketPath chooses a control socket path within AF_UNIX sun_path bounds.
+// It prefers the pinned canonical directory; if that exceeds maxSocketPath, it
+// falls back to the caller-supplied short alias only while it still resolves to
+// the exact directory inode held by this lock.
+func (l *dirLock) controlSocketPath() (string, error) {
+	realPath := filepath.Join(l.dir, controlName)
+	if len(realPath) <= maxSocketPath {
+		return realPath, nil
+	}
+	if l.requestedDir != "" {
+		aliasPath := filepath.Join(l.requestedDir, controlName)
+		if len(aliasPath) <= maxSocketPath {
+			info, err := os.Lstat(l.requestedDir)
+			if err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+				if st, ok := info.Sys().(*syscall.Stat_t); ok && uint64(st.Dev) == l.dev && uint64(st.Ino) == l.ino {
+					return aliasPath, nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("node: %s is too long a path for the control socket: use a directory under %d bytes", realPath, maxSocketPath-len(controlName)-1)
 }
 
 func openSecureDirFD(dir string) (int, unix.Stat_t, error) {
@@ -49,17 +74,21 @@ func openSecureDirFD(dir string) (int, unix.Stat_t, error) {
 }
 
 // lockDir acquires an exclusive, non-blocking flock on owner.lock inside dir
-// and pins the directory's canonical path so parent symlink changes during
-// execution cannot redirect later control, database, or file writes.
+// and pins the directory's canonical absolute path so parent symlink changes
+// during execution cannot redirect later control, database, or plugin writes.
 func lockDir(dir string) (*dirLock, error) {
-	dir = filepath.Clean(dir)
-	dirfd, dirSt, err := openSecureDirFD(dir)
+	requested := filepath.Clean(dir)
+	absDir, err := filepath.Abs(requested)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
+	}
+	dirfd, dirSt, err := openSecureDirFD(absDir)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = unix.Close(dirfd) }()
 
-	realDir, err := filepath.EvalSymlinks(dir)
+	realDir, err := filepath.EvalSymlinks(absDir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
 	}
@@ -113,7 +142,13 @@ func lockDir(dir string) (*dirLock, error) {
 		}
 		return nil, fmt.Errorf("%w: %s changed during lock", ErrInvalidDir, ownerLockName)
 	}
-	return &dirLock{fd: lockfd, dir: realDir}, nil
+	return &dirLock{
+		fd:           lockfd,
+		dir:          realDir,
+		requestedDir: requested,
+		dev:          uint64(dirSt.Dev),
+		ino:          uint64(dirSt.Ino),
+	}, nil
 }
 
 func (l *dirLock) Close() error {

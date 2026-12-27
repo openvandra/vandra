@@ -133,8 +133,11 @@ func (s *service) installMessage(opts nodeOptions) string {
 }
 
 func (s *service) configureNode(opts nodeOptions) error {
-	if err := validateAgentsFlag(*opts.agents); err != nil {
-		return err
+	_, isLaunchd := s.backend.(*launchdService)
+	if isLaunchd {
+		if err := validateAgentsFlag(*opts.agents); err != nil {
+			return err
+		}
 	}
 	https, err := opts.httpsConfig()
 	if err != nil {
@@ -177,8 +180,10 @@ func (s *service) configureNode(opts nodeOptions) error {
 	if opts.lanAPI != nil && *opts.lanAPI {
 		args = append(args, "--lan-api")
 	}
-	if _, err := parseNode(args[1:], flag.ContinueOnError); err != nil {
-		return err
+	if isLaunchd {
+		if _, err := parseNode(args[1:], flag.ContinueOnError); err != nil {
+			return err
+		}
 	}
 	s.args = args
 	return nil

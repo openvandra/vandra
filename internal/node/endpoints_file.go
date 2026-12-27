@@ -128,7 +128,7 @@ func changeEndpoint(dir, endpoint string, remove bool) error {
 	}
 	defer func() { _ = lock.Close() }()
 	dir = lock.Dir()
-	if err := checkLegacyControlOwner(dir); err != nil {
+	if err := checkLegacyControlOwner(lock); err != nil {
 		return err
 	}
 	return applyEndpointChange(dir, endpoint, remove)

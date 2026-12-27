@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/openvandra/vandra/internal/app"
@@ -335,10 +336,15 @@ func sessionLimitFlags(fl *flag.FlagSet) func() app.SessionLimits {
 	}
 }
 
-func runNode(args []string) (retErr error) {
+func runNode(args []string) error {
+	plistPath := ""
+	if runtime.GOOS == "darwin" {
+		plistPath = defaultLaunchdPlistPath()
+	}
+	isLaunchd := detectLaunchdService(args, os.Getenv, plistPath)
 	var guard *launchdGuard
 	flagHandling := flag.ExitOnError
-	if os.Getenv(serviceMarker) == "launchd" {
+	if isLaunchd {
 		flagHandling = flag.ContinueOnError
 		guard = newLaunchdGuard(
 			launchdStatePath(args),
@@ -346,109 +352,102 @@ func runNode(args []string) (retErr error) {
 			extractFlagValue(args, "dir"),
 			extractFlagValue(args, "listen"),
 		)
-		if stopRestart, st, err := guard.begin(); stopRestart {
-			if err != nil {
-				_, _ = fmt.Fprintf(os.Stderr, "vandra: stopping automatic launchd restarts: %v\n", err)
-			} else {
-				_, _ = fmt.Fprintf(os.Stderr, "vandra: stopping automatic launchd restarts after %d consecutive failures\n", st.ConsecutiveFailures)
-			}
-			return nil
-		}
 	}
 	var log *slog.Logger
-	if guard != nil {
-		defer func() {
-			stopRestart, st, persistErr := guard.finish(retErr)
-			if !stopRestart {
-				return
-			}
-			if log != nil {
-				if persistErr != nil {
-					log.Error("stopping automatic launchd restarts because failure count could not be persisted", "err", persistErr, "cause", retErr)
-				} else {
-					log.Error("stopping automatic launchd restarts after repeated startup failures", "failures", st.ConsecutiveFailures, "kind", st.LastFailureKind, "err", retErr)
-				}
-			} else if persistErr != nil {
-				_, _ = fmt.Fprintf(os.Stderr, "vandra: stopping automatic launchd restarts: %v\n", persistErr)
+	reportStop := func(msg string, err error) {
+		if log != nil {
+			if err != nil {
+				log.Error(msg, "err", err)
 			} else {
-				_, _ = fmt.Fprintf(os.Stderr, "vandra: stopping automatic launchd restarts after %d consecutive failures (%s): %v\n", st.ConsecutiveFailures, st.LastFailureKind, retErr)
+				log.Error(msg)
 			}
-			retErr = nil
-		}()
+			return
+		}
+		if err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "vandra: %s: %v\n", msg, err)
+		} else {
+			_, _ = fmt.Fprintf(os.Stderr, "vandra: %s\n", msg)
+		}
 	}
-	if err := privateServiceLogs(); err != nil {
-		return err
-	}
-	signIn := app.ClearAgentEnv()
-	o, err := parseNode(args, flagHandling)
-	if err != nil {
-		return err
-	}
-	dir, witness := *o.dir, *o.witness
-	if guard != nil {
-		guard.updateMeta(dir, *o.listen)
-	}
-	var logOut io.Writer = os.Stderr
-	if *o.log != "" {
-		f, err := openLog(*o.log, maxLog)
+	return runWithLaunchdGuard(guard, reportStop, func() error {
+		if err := privateServiceLogs(); err != nil {
+			return err
+		}
+		signIn := app.ClearAgentEnv()
+		o, err := parseNode(args, flagHandling)
 		if err != nil {
 			return err
 		}
-		logOut = f
-	}
-	log = slog.New(slog.NewTextHandler(logOut, nil))
-	// The layers log through the default logger: it goes to the same place.
-	slog.SetDefault(log)
-	// Pin git before any agent can put another on PATH.
-	if git, err := app.GitPath(); err != nil {
-		log.Warn("git unavailable to the Node", "err", err)
-	} else {
-		log.Info("git", "path", git)
-	}
-	ctx, stop := stopContext()
-	defer stop(nil)
-	exitEnv, err := nodeExitEnv(signIn)
-	if err != nil {
-		return err
-	}
-	var manage *app.AgentManagement
-	if !witness {
-		if manage, err = o.management(signIn); err != nil {
+		dir, witness := *o.dir, *o.witness
+		if guard != nil {
+			guard.updateMeta(dir, *o.listen)
+		}
+		var logOut io.Writer = os.Stderr
+		if *o.log != "" {
+			f, err := openLog(*o.log, maxLog)
+			if err != nil {
+				return err
+			}
+			logOut = f
+		}
+		log = slog.New(slog.NewTextHandler(logOut, nil))
+		// The layers log through the default logger: it goes to the same place.
+		slog.SetDefault(log)
+		// Pin git before any agent can put another on PATH.
+		if git, err := app.GitPath(); err != nil {
+			log.Warn("git unavailable to the Node", "err", err)
+		} else {
+			log.Info("git", "path", git)
+		}
+		ctx, stop := stopContext()
+		defer stop(nil)
+		exitEnv, err := nodeExitEnv(signIn)
+		if err != nil {
 			return err
 		}
-	}
-	webFS := webui.FS()
-	if *o.web != "" {
-		webFS = os.DirFS(*o.web)
-	}
-	writeStacksOnSignal(ctx)
-	updates := updateConfig(args, *o.tethered, stop)
-	if *o.tethered {
-		relaunching := make(chan struct{}, 1)
-		updates.Relaunching = relaunching
-		go func() { stop(tether(os.Stdin, relaunching)) }()
-	}
-	runner, serviceName := nodeRunner(*o.tethered, os.Getenv(serviceMarker))
-	cfg := node.Config{Exit: o.exit.value, NetworkName: *o.networkName, Relays: o.relayURLs, Dir: dir, Scratch: *o.scratch, Listen: *o.listen, HTTPS: o.https, LAN: *o.lan, LANAPI: *o.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Version: buildVersion(), Runner: runner, Service: serviceName, Updates: updates}
-	if guard != nil {
-		cfg.OnReady = guard.onReady
-	}
-	cfg.ExitEnv = exitEnv
-	if witness {
-		off := false
-		cfg.Witness, cfg.Exit, cfg.Prices, cfg.ListModels = true, &off, false, false
-	}
-	cfg.SessionLimits = o.sessionLimits()
-	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
-	if *o.invite {
-		cfg.Out = os.Stdout
-	}
-	if cfg.Holder, err = holder(); err != nil {
-		return err
-	}
-	if cfg.BrowserPipe, err = browserPipe(); err != nil {
-		return err
-	}
-	cfg.RouterPlugins, cfg.AdmissionPlugins = o.routerPlugins, o.admissionPlugins
-	return updatedExit(ctx, node.Run(ctx, cfg))
+		var manage *app.AgentManagement
+		if !witness {
+			if manage, err = o.management(signIn); err != nil {
+				return err
+			}
+		}
+		webFS := webui.FS()
+		if *o.web != "" {
+			webFS = os.DirFS(*o.web)
+		}
+		writeStacksOnSignal(ctx)
+		updates := updateConfig(args, *o.tethered, stop)
+		if *o.tethered {
+			relaunching := make(chan struct{}, 1)
+			updates.Relaunching = relaunching
+			go func() { stop(tether(os.Stdin, relaunching)) }()
+		}
+		marker := os.Getenv(serviceMarker)
+		if marker == "" && isLaunchd {
+			marker = "launchd"
+		}
+		runner, serviceName := nodeRunner(*o.tethered, marker)
+		cfg := node.Config{Exit: o.exit.value, NetworkName: *o.networkName, Relays: o.relayURLs, Dir: dir, Scratch: *o.scratch, Listen: *o.listen, HTTPS: o.https, LAN: *o.lan, LANAPI: *o.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Version: buildVersion(), Runner: runner, Service: serviceName, Updates: updates}
+		if guard != nil {
+			cfg.OnReady = guard.onReady
+		}
+		cfg.ExitEnv = exitEnv
+		if witness {
+			off := false
+			cfg.Witness, cfg.Exit, cfg.Prices, cfg.ListModels = true, &off, false, false
+		}
+		cfg.SessionLimits = o.sessionLimits()
+		cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
+		if *o.invite {
+			cfg.Out = os.Stdout
+		}
+		if cfg.Holder, err = holder(); err != nil {
+			return err
+		}
+		if cfg.BrowserPipe, err = browserPipe(); err != nil {
+			return err
+		}
+		cfg.RouterPlugins, cfg.AdmissionPlugins = o.routerPlugins, o.admissionPlugins
+		return updatedExit(ctx, node.Run(ctx, cfg))
+	})
 }

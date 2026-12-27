@@ -38,7 +38,7 @@ type ExitConfig struct {
 	NodeHosted bool
 	HTTPS      *HTTPSConfig
 	Relays     *[]string
-	Start      func(context.Context) (ExitServices, error)
+	Start      func(ctx context.Context, dir string) (ExitServices, error)
 	Log        *slog.Logger
 }
 
@@ -117,7 +117,7 @@ func runExit(ctx context.Context, cancel context.CancelFunc, cfg ExitConfig) err
 	if err != nil {
 		return err
 	}
-	services, err := cfg.Start(ctx)
+	services, err := cfg.Start(ctx, cfg.Dir)
 	if err != nil {
 		return err
 	}

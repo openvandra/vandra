@@ -156,7 +156,7 @@ func TestLaunchdStatusDistinguishesAllStates(t *testing.T) {
 		}
 	})
 
-	t.Run("port conflict from state and from live probe", func(t *testing.T) {
+	t.Run("port conflict from live probe and historical freed port", func(t *testing.T) {
 		l := makeLaunchdTestService(t, dataDir)
 		installFakePlist(t, l)
 		l.command = func(name string, args ...string) ([]byte, error) {
@@ -172,14 +172,15 @@ func TestLaunchdStatusDistinguishesAllStates(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+		// While the port is still occupied, state is "port conflict".
+		l.probePort = func(addr string) bool { return addr == "127.0.0.1:7878" }
 		got, err := l.status()
 		if err != nil || !strings.HasPrefix(got, "port conflict:") {
-			t.Fatalf("state port conflict: status = %q, %v", got, err)
+			t.Fatalf("live port conflict: status = %q, %v", got, err)
 		}
 
-		// Without state file, port probe still detects conflict.
+		// Without state file, live port probe still detects conflict.
 		_ = os.Remove(filepath.Join(l.logs, launchdStateFile))
-		l.probePort = func(addr string) bool { return addr == "127.0.0.1:7878" }
 		got, err = l.status()
 		if err != nil || !strings.HasPrefix(got, "port conflict:") {
 			t.Fatalf("probe port conflict: status = %q, %v", got, err)
@@ -586,5 +587,224 @@ func TestLaunchdGuardSlowPreReadyFailureAndUnwritableState(t *testing.T) {
 	stop, _, err = gBad.begin()
 	if !stop || err == nil {
 		t.Fatalf("unwritable state path did not stop restarts with reason: stop=%v err=%v", stop, err)
+	}
+}
+
+func TestLaunchdInstallRollbackReloadsOnOperationNotPermitted(t *testing.T) {
+	l := makeLaunchdTestService(t, "/fake/state")
+	installFakePlist(t, l)
+	origPlist, err := os.ReadFile(l.plist)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var calls []string
+	failFirstBootstrap := true
+	l.command = func(name string, args ...string) ([]byte, error) {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		switch args[0] {
+		case "bootstrap":
+			if failFirstBootstrap {
+				failFirstBootstrap = false
+				return []byte("Bootstrap failed: 1: Operation not permitted"), errors.New("exit 1")
+			}
+			return nil, nil
+		case "print-disabled":
+			return []byte("disabled services = {\n\t\"vandra.node\" => enabled\n}\n"), nil
+		default:
+			return nil, nil
+		}
+	}
+	l.args = []string{"node", "--dir", "/fake/state", "--listen", "127.0.0.1:7999", "--invite=false"}
+	err = l.install()
+	if err == nil {
+		t.Fatal("expected bootstrap failure")
+	}
+	gotPlist, rErr := os.ReadFile(l.plist)
+	if rErr != nil || string(gotPlist) != string(origPlist) {
+		t.Fatal("previous plist not restored")
+	}
+	bootstraps := 0
+	for _, c := range calls {
+		if strings.HasPrefix(c, "launchctl bootstrap ") {
+			bootstraps++
+		}
+	}
+	if bootstraps != 2 {
+		t.Fatalf("generic Operation not permitted skipped rollback reload; calls = %v", calls)
+	}
+}
+
+func TestLaunchdStatusLegacyPlistPreMainCrashAndFreedPort(t *testing.T) {
+	shortBase, err := os.MkdirTemp("/tmp", "vs3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(shortBase) })
+	dataDir := filepath.Join(shortBase, "data")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("legacy plist without VANDRA_SERVICE reports running when PID and dir match", func(t *testing.T) {
+		l := makeLaunchdTestService(t, dataDir)
+		legacyPlist := strings.Replace(string(l.definition()),
+			"\t\t<key>VANDRA_SERVICE</key>\n\t\t<string>launchd</string>\n", "", 1)
+		if err := os.MkdirAll(filepath.Dir(l.plist), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(l.plist, []byte(legacyPlist), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "print" {
+				return []byte("state = running\npid = 500\n"), nil
+			}
+			return []byte("disabled services = {\n}\n"), nil
+		}
+		l.probeHealth = func(dir string) (node.HealthInfo, error) {
+			return node.HealthInfo{Status: "ok", Runner: node.RunnerManual, PID: 500, Version: "0.9.5", Dir: dir}, nil
+		}
+		l.asJSON = true
+		raw, err := l.status()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st launchdStatus
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.State != "running" || st.PID != 500 {
+			t.Fatalf("legacy plist status = %+v, want state=running pid=500", st)
+		}
+		if !strings.Contains(st.Detail, "service install") {
+			t.Fatalf("legacy plist status should hint reinstall: %+v", st)
+		}
+	})
+
+	t.Run("pre-main crash loop without state file uses launchd exit code and runs", func(t *testing.T) {
+		l := makeLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "print" {
+				return []byte("state = waiting\nruns = 4\nlast exit code = 6: Abort trap: 6\n"), nil
+			}
+			return []byte("disabled services = {\n}\n"), nil
+		}
+		l.asJSON = true
+		raw, err := l.status()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st launchdStatus
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.State != "crash loop" {
+			t.Fatalf("pre-main crash loop status = %+v, want state=crash loop", st)
+		}
+	})
+
+	t.Run("freed port reports state stopped with historical port conflict in detail", func(t *testing.T) {
+		l := makeLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "print" {
+				return []byte("state = not running\n"), nil
+			}
+			return []byte("disabled services = {\n}\n"), nil
+		}
+		if err := writeLaunchdRunState(filepath.Join(l.logs, launchdStateFile), launchdRunState{
+			Dir: dataDir, Listen: "127.0.0.1:7878",
+			ConsecutiveFailures: 3, LastFailureKind: failurePortConflict,
+			LastFailureError: "address already in use",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		l.probePort = func(string) bool { return false }
+		l.asJSON = true
+		raw, err := l.status()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st launchdStatus
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.State != "stopped" || !strings.Contains(st.Detail, "port conflict") {
+			t.Fatalf("freed port status = %+v, want state=stopped with historical detail", st)
+		}
+	})
+}
+
+func TestLaunchdGuardPanicThroughDeferPreservesCountAndStops(t *testing.T) {
+	statePath := filepath.Join(t.TempDir(), launchdStateFile)
+
+	for i := 1; i <= launchdMaxFailures; i++ {
+		g := newLaunchdGuard(statePath, "0.9.0", "/fake/dir", "127.0.0.1:7878")
+		panicked := false
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					panicked = true
+				}
+			}()
+			_ = runWithLaunchdGuard(g, func(string, error) {}, func() error {
+				panic("sync init boom")
+			})
+		}()
+		if !panicked {
+			t.Fatalf("attempt %d did not propagate panic", i)
+		}
+		st, ok := readLaunchdRunState(statePath)
+		if !ok || st.ConsecutiveFailures != i {
+			t.Fatalf("attempt %d after panic: ok=%v st=%+v, want ConsecutiveFailures=%d", i, ok, st, i)
+		}
+	}
+
+	// Next attempt after reaching limit halts before running fn.
+	called := false
+	stoppedMsg := ""
+	gOver := newLaunchdGuard(statePath, "0.9.0", "/fake/dir", "127.0.0.1:7878")
+	err := runWithLaunchdGuard(gOver, func(msg string, _ error) { stoppedMsg = msg }, func() error {
+		called = true
+		return nil
+	})
+	if err != nil || called || !strings.Contains(stoppedMsg, "5 consecutive failures") {
+		t.Fatalf("post-panic-limit: err=%v called=%v msg=%q", err, called, stoppedMsg)
+	}
+	st, ok := readLaunchdRunState(statePath)
+	if !ok || !st.StoppedForFailures {
+		t.Fatalf("state not marked StoppedForFailures: ok=%v st=%+v", ok, st)
+	}
+}
+
+func TestDetectLaunchdServiceLegacyPlist(t *testing.T) {
+	dataDir := t.TempDir()
+	l := makeLaunchdTestService(t, dataDir)
+	legacyPlist := strings.Replace(string(l.definition()),
+		"\t\t<key>VANDRA_SERVICE</key>\n\t\t<string>launchd</string>\n", "", 1)
+	if err := os.MkdirAll(filepath.Dir(l.plist), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.plist, []byte(legacyPlist), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	args := []string{"--dir", dataDir, "--listen", "127.0.0.1:7878"}
+	if !detectLaunchdService(args, env{"VANDRA_SERVICE": "launchd"}.get, "") {
+		t.Fatal("explicit VANDRA_SERVICE=launchd not detected")
+	}
+	if !detectLaunchdService(args, env{"XPC_SERVICE_NAME": serviceLabel}.get, l.plist) {
+		t.Fatal("legacy launchd plist with matching XPC_SERVICE_NAME and dir not detected")
+	}
+	if detectLaunchdService(append(args, "--stdin-tether"), env{"XPC_SERVICE_NAME": serviceLabel}.get, l.plist) {
+		t.Fatal("tethered app falsely detected as launchd service")
+	}
+	if detectLaunchdService(args, env{"XPC_SERVICE_NAME": "0"}.get, l.plist) {
+		t.Fatal("manual terminal run falsely detected as launchd service")
+	}
+	if detectLaunchdService([]string{"--dir", t.TempDir()}, env{"XPC_SERVICE_NAME": serviceLabel}.get, l.plist) {
+		t.Fatal("mismatched dir falsely detected as launchd service")
 	}
 }

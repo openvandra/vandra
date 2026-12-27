@@ -200,6 +200,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer func() { _ = durable.Close() }()
 	application := app.New(cfg.Agents...)
+	application.DataDir = cfg.Dir
 	if cfg.Updates != nil {
 		application.Version = cfg.Updates.Version
 	}

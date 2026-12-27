@@ -47,7 +47,7 @@ func init() {
 
 func runSyntheticExit(ctx context.Context, dir, name string) error {
 	e := syntheticLender{}
-	return node.RunExit(ctx, node.ExitConfig{Dir: dir, Name: name, Listen: "127.0.0.1:0", Relays: &[]string{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context) (node.ExitServices, error) {
+	return node.RunExit(ctx, node.ExitConfig{Dir: dir, Name: name, Listen: "127.0.0.1:0", Relays: &[]string{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context, string) (node.ExitServices, error) {
 		return node.ExitServices{Server: exit.Server{Engines: e, Providers: e, Catalog: e, Limits: e}, Status: func(context.Context) (string, error) { return `[]`, nil },
 			Policy: func([]exit.LendingPolicy) error { return nil }, Close: func() {}}, nil
 	}})

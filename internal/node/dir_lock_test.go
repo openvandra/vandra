@@ -496,3 +496,169 @@ func TestExitShutdownWaitsForInFlightControlWriteBeforeUnlock(t *testing.T) {
 		t.Fatal("serveExitControl did not finish after handler completed")
 	}
 }
+
+func TestDirLockShortAliasAllowsLongCanonicalDir(t *testing.T) {
+	base := shortDir(t)
+	deepParent := filepath.Join(base, strings.Repeat("d", 45), strings.Repeat("e", 45))
+	deepState := filepath.Join(deepParent, "state")
+	if err := os.MkdirAll(deepState, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	otherParent := filepath.Join(base, "other")
+	otherState := filepath.Join(otherParent, "state")
+	if err := os.MkdirAll(otherState, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	shortLink := filepath.Join(base, "s")
+	if err := os.Symlink(deepParent, shortLink); err != nil {
+		t.Fatal(err)
+	}
+	aliasState := filepath.Join(shortLink, "state")
+	if len(filepath.Join(aliasState, controlName)) > maxSocketPath {
+		t.Fatalf("test setup error: alias socket path too long: %d", len(filepath.Join(aliasState, controlName)))
+	}
+	realDeepState, err := filepath.EvalSymlinks(deepState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filepath.Join(realDeepState, controlName)) <= maxSocketPath {
+		t.Fatalf("test setup error: canonical socket path not > %d: %d", maxSocketPath, len(filepath.Join(realDeepState, controlName)))
+	}
+
+	ln, err := listenControl(aliasState)
+	if err != nil {
+		t.Fatalf("listenControl via short alias failed: %v", err)
+	}
+	if got := controlListenerDir(ln); got != realDeepState {
+		_ = ln.Close()
+		t.Fatalf("controlListenerDir = %q, want canonical %q", got, realDeepState)
+	}
+	// Flip short symlink from deepParent -> otherParent while running.
+	if err := os.Remove(shortLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(otherParent, shortLink); err != nil {
+		t.Fatal(err)
+	}
+	// Endpoint writes and Close cleanup must still target deepState, never otherState.
+	if err := applyEndpointChange(controlListenerDir(ln), "https://deep.test/", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(deepState, controlName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("control.sock not removed from locked canonical dir: %v", err)
+	}
+	if ep, err := Endpoints(deepState); err != nil || len(ep) != 1 {
+		t.Fatalf("deepState endpoints = %v, %v", ep, err)
+	}
+	if ep, err := Endpoints(otherState); err != nil || len(ep) != 0 {
+		t.Fatalf("otherState endpoints = %v, %v", ep, err)
+	}
+}
+
+func TestDirLockRelativeDirBecomesAbsolute(t *testing.T) {
+	base := shortDir(t)
+	sub := filepath.Join(base, "relstate")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(base); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+
+	lock, err := lockDir("relstate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	if !filepath.IsAbs(lock.Dir()) {
+		t.Fatalf("lock.Dir() = %q, want absolute path", lock.Dir())
+	}
+}
+
+func TestDirLockTooLongWhenBothCanonicalAndRequestedExceedBound(t *testing.T) {
+	base := shortDir(t)
+	deep := filepath.Join(base, strings.Repeat("x", 50), strings.Repeat("y", 50), "state")
+	if err := os.MkdirAll(deep, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if ln, err := listenControl(deep); err == nil || !strings.Contains(err.Error(), "too long") {
+		if ln != nil {
+			_ = ln.Close()
+		}
+		t.Fatalf("expected too-long error for unaliased deep dir, got %v", err)
+	}
+}
+
+func TestExitStartReceivesLockedDirAfterParentSymlinkFlip(t *testing.T) {
+	root := shortDir(t)
+	dirA := filepath.Join(root, "a", "exit")
+	dirB := filepath.Join(root, "b", "exit")
+	if err := os.MkdirAll(dirA, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dirB, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "current")
+	if err := os.Symlink(filepath.Join(root, "a"), link); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := errors.New("stop after start check")
+	err := RunExit(t.Context(), ExitConfig{
+		Dir:    filepath.Join(link, "exit"),
+		Listen: "127.0.0.1:0",
+		Start: func(_ context.Context, lockedDir string) (ExitServices, error) {
+			// Flip parent symlink from a -> b before Start writes into lockedDir.
+			_ = os.Remove(link)
+			_ = os.Symlink(filepath.Join(root, "b"), link)
+			if wErr := os.WriteFile(filepath.Join(lockedDir, "from-start"), []byte("ok"), 0o600); wErr != nil {
+				return ExitServices{}, wErr
+			}
+			return ExitServices{}, sentinel
+		},
+	})
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("RunExit err = %v, want sentinel", err)
+	}
+	if _, err := os.Stat(filepath.Join(dirA, "from-start")); err != nil {
+		t.Fatalf("Start did not write to locked dir A: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dirB, "from-start")); !os.IsNotExist(err) {
+		t.Fatalf("Start leaked file into dir B: %v", err)
+	}
+}
+
+func TestJoinThroughShortAliasDoesNotFailSocketPathLength(t *testing.T) {
+	base := shortDir(t)
+	deepParent := filepath.Join(base, strings.Repeat("j", 45), strings.Repeat("k", 45))
+	deepState := filepath.Join(deepParent, "state")
+	if err := os.MkdirAll(deepState, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	shortLink := filepath.Join(base, "js")
+	if err := os.Symlink(deepParent, shortLink); err != nil {
+		t.Fatal(err)
+	}
+	// Pre-populate identity.json so guardJoin stops cleanly after lock + control bind
+	// without making any network calls.
+	if err := os.WriteFile(filepath.Join(deepState, "identity.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := Join(ctx, JoinConfig{Dir: filepath.Join(shortLink, "state")}, "https://example.invalid")
+	if err == nil {
+		t.Fatal("expected Join to stop at guardJoin")
+	}
+	if strings.Contains(err.Error(), "too long") {
+		t.Fatalf("Join via short alias failed with socket path length error: %v", err)
+	}
+}

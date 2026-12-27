@@ -19,18 +19,21 @@ import (
 const maxControlSocketPath = 103
 
 type launchdPlist struct {
-	Label  string
-	Args   []string
-	Dir    string
-	Listen string
+	Label            string
+	Args             []string
+	Dir              string
+	Listen           string
+	HasServiceMarker bool
 }
 
 func parseLaunchdPlist(data []byte) (launchdPlist, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	var out launchdPlist
 	inRootDict := false
+	inEnvDict := false
 	depth := 0
 	var currentKey string
+	var envKey string
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
@@ -44,8 +47,31 @@ func parseLaunchdPlist(data []byte) (launchdPlist, error) {
 			if t.Name.Local == "dict" {
 				if depth == 0 {
 					inRootDict = true
+				} else if depth == 1 && currentKey == "EnvironmentVariables" {
+					inEnvDict = true
+					currentKey = ""
 				}
 				depth++
+				continue
+			}
+			if inEnvDict && depth == 2 {
+				switch t.Name.Local {
+				case "key":
+					var k string
+					if err := dec.DecodeElement(&k, &t); err != nil {
+						return launchdPlist{}, err
+					}
+					envKey = k
+				case "string":
+					var v string
+					if err := dec.DecodeElement(&v, &t); err != nil {
+						return launchdPlist{}, err
+					}
+					if envKey == serviceMarker && v == "launchd" {
+						out.HasServiceMarker = true
+					}
+					envKey = ""
+				}
 				continue
 			}
 			if !inRootDict || depth != 1 {
@@ -81,6 +107,10 @@ func parseLaunchdPlist(data []byte) (launchdPlist, error) {
 			}
 		case xml.EndElement:
 			if t.Name.Local == "dict" && depth > 0 {
+				if depth == 2 && inEnvDict {
+					inEnvDict = false
+					envKey = ""
+				}
 				depth--
 				if depth == 0 {
 					inRootDict = false
@@ -166,13 +196,6 @@ func isLaunchdDisabled(out []byte, label string) bool {
 func isLaunchdNotLoaded(out []byte) bool {
 	s := string(out)
 	return strings.Contains(s, "No such process") || strings.Contains(s, "Could not find")
-}
-
-func isLaunchdDisabledError(out []byte) bool {
-	lower := strings.ToLower(string(out))
-	return strings.Contains(lower, "service is disabled") ||
-		strings.Contains(lower, "background items") ||
-		strings.Contains(lower, "operation not permitted")
 }
 
 func checkServiceDir(dir string) error {

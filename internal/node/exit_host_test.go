@@ -44,7 +44,7 @@ func init() {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { _, _ = io.Copy(io.Discard, os.Stdin); cancel() }()
 	e := standaloneEngine{Providers: fixtureExitProviders{dir: dir}, entered: make(chan struct{}), ended: make(chan struct{})}
-	err := RunExit(ctx, ExitConfig{Dir: dir, NodeHosted: true, Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context) (ExitServices, error) {
+	err := RunExit(ctx, ExitConfig{Dir: dir, NodeHosted: true, Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context, string) (ExitServices, error) {
 		if mode, err := os.ReadFile(filepath.Join(dir, "shutdown-mode")); err == nil {
 			return shutdownTestServices(dir, string(mode), e)
 		}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,6 +53,11 @@ func newLaunchdService(s *service, home string) *launchdService {
 }
 
 func (s *launchdService) installHint() string { return "" }
+
+func (s *launchdService) isDisabled() bool {
+	out, err := s.command("launchctl", "print-disabled", s.domain)
+	return err == nil && isLaunchdDisabled(out, serviceLabel)
+}
 
 func (s *launchdService) install() error {
 	if err := s.validateArgs(); err != nil {
@@ -101,19 +107,22 @@ func (s *launchdService) install() error {
 		return fmt.Errorf("launchctl bootout: %w: %s", err, bytes.TrimSpace(out))
 	}
 	if out, err := s.command("launchctl", "bootstrap", s.domain, s.plist); err != nil {
+		disabled := s.isDisabled()
 		var notes []string
 		if rErr := restorePlist(); rErr != nil {
 			notes = append(notes, fmt.Sprintf("rollback failed to restore plist: %v", rErr))
-		} else if hadPrev && wasLoaded && !isLaunchdDisabledError(out) {
+		} else if hadPrev && wasLoaded && !disabled {
 			if rOut, reloadErr := s.command("launchctl", "bootstrap", s.domain, s.plist); reloadErr != nil {
 				notes = append(notes, fmt.Sprintf("restored previous plist, but failed to reload previous service: %v: %s", reloadErr, bytes.TrimSpace(rOut)))
+			} else {
+				notes = append(notes, "restored and reloaded previous service")
 			}
 		}
 		suffix := ""
 		if len(notes) > 0 {
 			suffix = " (" + strings.Join(notes, "; ") + ")"
 		}
-		if isLaunchdDisabledError(out) {
+		if disabled {
 			return fmt.Errorf("launchctl bootstrap: service is disabled in System Settings > Login Items: %w: %s%s", err, bytes.TrimSpace(out), suffix)
 		}
 		return fmt.Errorf("launchctl bootstrap: %w: %s%s", err, bytes.TrimSpace(out), suffix)
@@ -155,9 +164,7 @@ func (s *launchdService) inspectStatus() launchdStatus {
 	loaded := printErr == nil
 	info := parseLaunchdPrint(printOut)
 
-	disabledOut, disabledErr := s.command("launchctl", "print-disabled", s.domain)
-	disabled := (disabledErr == nil && isLaunchdDisabled(disabledOut, serviceLabel)) ||
-		(printErr != nil && isLaunchdDisabledError(printOut))
+	disabled := s.isDisabled()
 
 	if !hasPlist && !loaded {
 		if plistErr != nil && !errors.Is(plistErr, os.ErrNotExist) {
@@ -222,7 +229,7 @@ func (s *launchdService) inspectStatus() launchdStatus {
 						Detail:  fmt.Sprintf("configured for %s, running Node uses %s", plist.Dir, health.Dir),
 					}
 				}
-				if (health.PID > 0 && health.PID != info.pid) || (health.Runner != "" && health.Runner != node.RunnerService) {
+				if (health.PID > 0 && health.PID != info.pid) || (health.PID == 0 && health.Runner != "" && health.Runner != node.RunnerService) {
 					return launchdStatus{
 						State:   "wrong directory",
 						PID:     info.pid,
@@ -233,6 +240,10 @@ func (s *launchdService) inspectStatus() launchdStatus {
 						Detail:  fmt.Sprintf("launchd pid %d does not match Node answering in %s (%s, pid %d)", info.pid, plist.Dir, cmp.Or(health.Runner, "unknown"), health.PID),
 					}
 				}
+				detail := ""
+				if !plist.HasServiceMarker {
+					detail = "legacy service definition without VANDRA_SERVICE; run \"vandra service install\" to update"
+				}
 				return launchdStatus{
 					State:   "running",
 					PID:     info.pid,
@@ -240,6 +251,7 @@ func (s *launchdService) inspectStatus() launchdStatus {
 					Dir:     cmp.Or(health.Dir, plist.Dir),
 					Listen:  cmp.Or(health.Listen, plist.Listen),
 					Runner:  health.Runner,
+					Detail:  detail,
 				}
 			case errors.Is(err, node.ErrHealthUnsupported):
 				return launchdStatus{
@@ -345,7 +357,7 @@ func (s *launchdService) inspectStatus() launchdStatus {
 			detail = fmt.Sprintf("automatic restarts stopped after %d failures due to port conflict on %s (port is now free)", runState.ConsecutiveFailures, cmp.Or(listen, "configured port"))
 		}
 		return launchdStatus{
-			State:    "port conflict",
+			State:    "stopped",
 			Dir:      cmp.Or(plist.Dir, runState.Dir),
 			Listen:   listen,
 			Failures: runState.ConsecutiveFailures,
@@ -367,6 +379,15 @@ func (s *launchdService) inspectStatus() launchdStatus {
 			Listen:   listen,
 			Failures: runState.ConsecutiveFailures,
 			Detail:   detail,
+		}
+	}
+	if !hasRunState && loaded && info.hasExit && info.lastExit != 0 && info.runs >= 2 {
+		return launchdStatus{
+			State:    "crash loop",
+			Dir:      plist.Dir,
+			Listen:   listen,
+			Failures: info.runs,
+			Detail:   fmt.Sprintf("exited with status %s across %d runs", cmp.Or(info.lastExitRaw, strconv.Itoa(info.lastExit)), info.runs),
 		}
 	}
 
@@ -474,6 +495,15 @@ func (s *launchdService) validateArgs() error {
 	for _, kv := range s.env {
 		if kv[0] == "" || strings.ContainsFunc(kv[0], unicode.IsControl) || strings.ContainsFunc(kv[1], unicode.IsControl) {
 			return fmt.Errorf("service environment %s contains a control character", kv[0])
+		}
+	}
+	if len(s.args) > 0 && s.args[0] == "node" {
+		o, err := parseNode(s.args[1:], flag.ContinueOnError)
+		if err != nil {
+			return err
+		}
+		if err := validateAgentsFlag(*o.agents); err != nil {
+			return err
 		}
 	}
 	return nil

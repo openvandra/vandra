@@ -77,7 +77,7 @@ func runStandaloneExit(t *testing.T, ctx context.Context, e standaloneEngine) *s
 	ctx, cancel := context.WithCancel(ctx)
 	result := make(chan error, 1)
 	go func() {
-		result <- RunExit(ctx, ExitConfig{Dir: dir, Listen: "127.0.0.1:0", Relays: &[]string{}, Start: func(context.Context) (ExitServices, error) {
+		result <- RunExit(ctx, ExitConfig{Dir: dir, Listen: "127.0.0.1:0", Relays: &[]string{}, Start: func(context.Context, string) (ExitServices, error) {
 			return ExitServices{Server: exit.Server{Engines: e, Providers: e, Catalog: e, Limits: e}, Status: func(context.Context) (string, error) { return `[]`, nil }, Close: func() {}}, nil
 		}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	}()

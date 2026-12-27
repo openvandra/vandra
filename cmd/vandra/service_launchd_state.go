@@ -86,6 +86,90 @@ func launchdStatePath(args []string) string {
 	return filepath.Join(home, "Library", "Logs", "Vandra", launchdStateFile)
 }
 
+func defaultLaunchdPlistPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "Library", "LaunchAgents", serviceLabel+".plist")
+}
+
+// detectLaunchdService recognizes a Node started by launchd both via the
+// explicit VANDRA_SERVICE=launchd marker and, for legacy plists upgraded in
+// place, via launchd's XPC_SERVICE_NAME matching vandra.node together with a
+// matching installed plist directory.
+func detectLaunchdService(args []string, getenv func(string) string, plistPath string) bool {
+	if getenv(serviceMarker) == "launchd" {
+		return true
+	}
+	if getenv("XPC_SERVICE_NAME") != serviceLabel || hasBoolFlag(args, "stdin-tether") || plistPath == "" {
+		return false
+	}
+	data, err := os.ReadFile(plistPath)
+	if err != nil {
+		return false
+	}
+	plist, err := parseLaunchdPlist(data)
+	if err != nil || plist.Label != serviceLabel || plist.Dir == "" {
+		return false
+	}
+	dir := extractFlagValue(args, "dir")
+	if dir == "" {
+		dir = defaultDir()
+	}
+	return sameResolvedPath(plist.Dir, dir)
+}
+
+func hasBoolFlag(args []string, name string) bool {
+	single := "-" + name
+	double := "--" + name
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if arg == single || arg == double || arg == double+"=true" || arg == single+"=true" {
+			return true
+		}
+	}
+	return false
+}
+
+// runWithLaunchdGuard accounts for a launchd startup attempt before fn runs and
+// only clears the failure counter when fn returns nil normally; panics leave the
+// pre-attempt count on disk so repeated panics hit the restart limit.
+func runWithLaunchdGuard(guard *launchdGuard, report func(string, error), fn func() error) (retErr error) {
+	if guard == nil {
+		return fn()
+	}
+	if stopRestart, st, err := guard.begin(); stopRestart {
+		if err != nil {
+			report("stopping automatic launchd restarts", err)
+		} else {
+			report(fmt.Sprintf("stopping automatic launchd restarts after %d consecutive failures", st.ConsecutiveFailures), nil)
+		}
+		return nil
+	}
+	returned := false
+	defer func() {
+		if !returned {
+			return
+		}
+		stopRestart, st, persistErr := guard.finish(retErr)
+		if !stopRestart {
+			return
+		}
+		if persistErr != nil {
+			report("stopping automatic launchd restarts because failure count could not be persisted", persistErr)
+		} else {
+			report(fmt.Sprintf("stopping automatic launchd restarts after %d consecutive failures (%s)", st.ConsecutiveFailures, st.LastFailureKind), retErr)
+		}
+		retErr = nil
+	}()
+	retErr = fn()
+	returned = true
+	return retErr
+}
+
 func extractFlagValue(args []string, name string) string {
 	single := "-" + name
 	double := "--" + name
