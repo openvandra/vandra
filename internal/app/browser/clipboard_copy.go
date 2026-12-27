@@ -8,7 +8,10 @@ import (
 	"time"
 )
 
-const clipboardGestureWindow = time.Second
+const (
+	clipboardGestureWindow = time.Second
+	clipboardFocusRetry    = 20 * time.Millisecond
+)
 
 func (p *Page) Copy(ctx context.Context) (Clip, error) {
 	clip, _, err := p.ClipboardKey(ctx, Key{Type: "rawKeyDown", Key: "c", Code: "KeyC", KeyCode: 67})
@@ -29,11 +32,27 @@ func (p *Page) ClipboardKey(ctx context.Context, k Key) (clip Clip, copied bool,
 	if err := p.lockClipboard(gesture); err != nil {
 		return Clip{}, false, ctx.Err()
 	}
-	defer p.unlockClipboard()
 	if p.Call(gesture, "Page.bringToFront", nil, nil) != nil {
+		p.unlockClipboard()
 		return Clip{}, false, ctx.Err()
 	}
-	target, cleanup := p.resolveClipboardTarget(gesture, true, true)
+	// Chrome answers before the page's processes learn that they have focus.
+	// Resolve it afresh each time, leaving the lock to other gestures between.
+	target, cleanup := p.clipboardTarget(gesture, true)
+	for target == nil {
+		cleanup()
+		p.unlockClipboard()
+		select {
+		case <-time.After(clipboardFocusRetry):
+		case <-gesture.Done():
+			return Clip{}, false, ctx.Err()
+		}
+		if err := p.lockClipboard(gesture); err != nil {
+			return Clip{}, false, ctx.Err()
+		}
+		target, cleanup = p.clipboardTarget(gesture, true)
+	}
+	defer p.unlockClipboard()
 	defer func() {
 		cleanup()
 		if gesture.Err() != nil {
@@ -41,9 +60,6 @@ func (p *Page) ClipboardKey(ctx context.Context, k Key) (clip Clip, copied bool,
 			err = ctx.Err()
 		}
 	}()
-	if target == nil {
-		return Clip{}, false, nil
-	}
 	var main struct {
 		Object struct {
 			ID string `json:"objectId"`

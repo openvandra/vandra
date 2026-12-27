@@ -17,35 +17,9 @@ type clipboardDocument struct {
 	native  bool
 }
 
-// waitDocumentFocus resolves once the document holds window focus, catching
-// the asynchronous focus delivery that follows Page.bringToFront across
-// renderer processes without polling or arbitrary delays.
-const waitDocumentFocus = `(() => {
-  if (document.hasFocus()) return true;
-  window.__vandraFocusWait?.();
-  return new Promise((resolve) => {
-    const cancel = () => {
-      removeEventListener('focus', done, true);
-      if (window.__vandraFocusWait === cancel) window.__vandraFocusWait = null;
-    };
-    const done = () => {
-      if (!document.hasFocus()) return;
-      cancel();
-      resolve(true);
-    };
-    window.__vandraFocusWait = cancel;
-    addEventListener('focus', done, true);
-    if (document.hasFocus()) done();
-  });
-})()`
-
 // Resolve closed shadow roots and iframe owners through CDP, not page hooks.
 // Every returned object belongs to its document; navigation invalidates it.
 func (p *Page) clipboardTarget(ctx context.Context, frames bool) (*clipboardDocument, func()) {
-	return p.resolveClipboardTarget(ctx, frames, false)
-}
-
-func (p *Page) resolveClipboardTarget(ctx context.Context, frames, waitFocus bool) (*clipboardDocument, func()) {
 	group := fmt.Sprintf("vandraClipboard-%d", clipboardTransaction.Add(1))
 	pages := []*Page{p}
 	var attached []string
@@ -75,13 +49,9 @@ func (p *Page) resolveClipboardTarget(ctx context.Context, frames, waitFocus boo
 	var active struct {
 		Result object `json:"result"`
 	}
-	focused := false
 	load := func() bool {
-		focused = false
-		if page.evaluate(ctx, id, "document.hasFocus()", &focused) != nil {
-			return false
-		}
-		if !focused && !waitFocus {
+		var focused bool
+		if page.evaluate(ctx, id, "document.hasFocus()", &focused) != nil || !focused {
 			return false
 		}
 		active.Result = object{}
@@ -90,7 +60,6 @@ func (p *Page) resolveClipboardTarget(ctx context.Context, frames, waitFocus boo
 	if !load() {
 		return nil, cleanup
 	}
-	waited := false
 	// Bound both shadow-root and frame traversal.
 	for range 32 {
 		if active.Result.ID == "" {
@@ -147,39 +116,24 @@ func (p *Page) resolveClipboardTarget(ctx context.Context, frames, waitFocus boo
 			continue
 		}
 		result := &clipboardDocument{page: page, node: active.Result.ID, backend: node.ID, group: group}
-		leaf := len(node.Roots) == 0
-		if !leaf {
-			if len(node.Roots) != 1 || node.Roots[0].ID == 0 {
-				return nil, cleanup
-			}
-			var root struct {
-				Object object `json:"object"`
-			}
-			if page.Call(ctx, "DOM.resolveNode", map[string]any{"backendNodeId": node.Roots[0].ID, "executionContextId": id, "objectGroup": group}, &root) != nil || root.Object.ID == "" {
-				return nil, cleanup
-			}
-			active.Result = object{}
-			if page.Call(ctx, "Runtime.callFunctionOn", map[string]any{"objectId": root.Object.ID, "functionDeclaration": "function(){return this.activeElement}", "objectGroup": group}, &active) != nil {
-				return nil, cleanup
-			}
-			leaf = active.Result.Subtype == "null"
-		}
-		if !leaf {
-			continue
-		}
-		if focused {
+		if len(node.Roots) == 0 {
 			return result, cleanup
 		}
-		if !waitFocus || waited {
+		if len(node.Roots) != 1 || node.Roots[0].ID == 0 {
 			return nil, cleanup
 		}
-		var ok bool
-		if page.evaluate(ctx, id, waitDocumentFocus, &ok) != nil || !ok {
+		var root struct {
+			Object object `json:"object"`
+		}
+		if page.Call(ctx, "DOM.resolveNode", map[string]any{"backendNodeId": node.Roots[0].ID, "executionContextId": id, "objectGroup": group}, &root) != nil || root.Object.ID == "" {
 			return nil, cleanup
 		}
-		waited = true
-		if !load() {
+		active.Result = object{}
+		if page.Call(ctx, "Runtime.callFunctionOn", map[string]any{"objectId": root.Object.ID, "functionDeclaration": "function(){return this.activeElement}", "objectGroup": group}, &active) != nil {
 			return nil, cleanup
+		}
+		if active.Result.Subtype == "null" {
+			return result, cleanup
 		}
 	}
 	return nil, cleanup
