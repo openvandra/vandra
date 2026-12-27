@@ -84,15 +84,22 @@ type Agent struct {
 	onBeforeInit         func(id string)
 	onBeforeDeleteRemove func(id string)
 	onAfterTokenSwap     func(ctx context.Context, id string) error
-	onBeforeProbeRead    func(id string)
 
 	mu       sync.Mutex
 	accounts map[string]*accountRuntime    // valid provider ID -> runtime
 	signing  map[string]context.CancelFunc // provider IDs currently in AccountSignIn
 	deleting map[string]bool               // provider IDs currently being deleted
-	initWait map[string]chan struct{}      // per-account initialization barrier
+	initWait map[string]chan struct{}      // runtime construction in progress
 	signInWG sync.WaitGroup                // active AccountSignIn calls
 	closed   bool
+}
+
+// Close the descriptor without LOCK_UN so an inherited descriptor keeps
+// the same lock until the last short-lived command exits.
+func releaseAccount(lock *os.File) {
+	if lock != nil {
+		_ = lock.Close()
+	}
 }
 
 type accountRuntime struct {
@@ -184,7 +191,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	return a, nil
 }
 
-func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir string, acpEnv, planEnv []string, keptPath, holdKey string, idleReap bool) (*accountRuntime, error) {
+func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir string, acpEnv, planEnv []string, keptPath, holdKey string, idleReap bool, stagingLock ...*os.File) (*accountRuntime, error) {
 	checkEnv := acpEnv
 	if checkEnv == nil {
 		checkEnv = os.Environ()
@@ -222,6 +229,7 @@ func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir str
 		Version:       a.cfg.Version,
 		Holds:         holds,
 		Holder:        holder,
+		ExtraFiles:    stagingLock,
 	})
 	if err != nil {
 		return nil, err

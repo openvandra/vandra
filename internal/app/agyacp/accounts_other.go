@@ -5,6 +5,7 @@ package agyacp
 import (
 	"context"
 	"errors"
+	"os"
 
 	"github.com/openvandra/vandra/internal/app"
 	"github.com/openvandra/vandra/internal/apppb"
@@ -17,18 +18,11 @@ func (a *Agent) AgentAccounts() bool { return false }
 
 func (a *Agent) recoverAllAccountTokens() {}
 
-func (a *Agent) runtimeFor(_ context.Context, p *app.Provider) (*accountRuntime, error) {
-	if p == nil {
-		return a.defaultRT, nil
+func (a *Agent) runtimeFor(_ context.Context, id string, _ bool) (*accountRuntime, *os.File, error) {
+	if id == "" {
+		return a.defaultRT, nil, nil
 	}
-	return nil, errAccountsUnsupported
-}
-
-func (a *Agent) runtimeForReattach(_ context.Context, p *app.Provider) (*accountRuntime, error) {
-	if p == nil {
-		return a.defaultRT, nil
-	}
-	return nil, errAccountsUnsupported
+	return nil, nil, errAccountsUnsupported
 }
 
 // AccountPlanLimits reads the plan of the default login; added accounts are unsupported.

@@ -477,4 +477,6 @@ message AgentSignInDone {
   // says why not.
   bool signed_in = 1;
   string problem = 2;
+  // A private link to verify a local account before retrying sign-in.
+  string verification_url = 3;
 }
