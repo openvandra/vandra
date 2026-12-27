@@ -27,14 +27,22 @@ final class Node {
 
     /// Where conversations in no project work; nil leaves it to the Node.
     private let scratch: URL?
+    /// Reports whether the background service manages dir.
+    private let serviceManaged: () -> Bool
 
-    init(binary: URL, dir: URL, scratch: URL?, logs: URL, listen: String, agents: String) {
+    var isManagedByService: Bool { serviceManaged() }
+
+    init(
+        binary: URL, dir: URL, scratch: URL?, logs: URL, listen: String, agents: String,
+        serviceManaged: (() -> Bool)? = nil
+    ) {
         self.binary = binary
         self.dir = dir
         self.scratch = scratch
         self.logs = logs
         self.listen = listen
         self.agents = agents
+        self.serviceManaged = serviceManaged ?? { LaunchAgentConfig.manages(dir: dir) }
     }
 
     func start(networkName: String? = nil) {
@@ -46,13 +54,21 @@ final class Node {
         // the new Node's link.
         linked = false
         DispatchQueue.global().async {
-            // A Node already serving this directory, such as one run from a
-            // terminal, is used rather than replaced.
+            let managed = self.serviceManaged()
+            // A Node already serving this directory, such as the background
+            // service or one run from a terminal, is used rather than replaced.
             let link = self.appKey()
-            let path = link == nil ? loginPath() : nil
+            let serviceRunning = link == nil && !managed && self.healthReportsService()
+            let path = (link == nil && !managed && !serviceRunning) ? loginPath() : nil
             DispatchQueue.main.async {
                 guard self.launchID == launch else { return }
                 if let link { return self.open(link) }
+                if managed || serviceRunning {
+                    self.onFailure(
+                        "This directory is managed by the Vandra background service, which is not currently available. Check it with \"vandra service status\"."
+                    )
+                    return
+                }
                 self.path = path
                 self.spawn(for: launch)
             }
@@ -157,6 +173,10 @@ final class Node {
         backoff = min(backoff * 2, 30)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.launchID == launch, self.process == nil else { return }
+            if self.serviceManaged() {
+                self.start()
+                return
+            }
             self.spawn(for: launch)
         }
     }
@@ -193,6 +213,22 @@ final class Node {
             key.url.scheme == "http", key.url.host != nil, key.url.fragment == nil
         else { return nil }
         return key
+    }
+
+    /// healthReportsService checks the read-only health command to detect a
+    /// background service running in dir even if no default plist was found.
+    private func healthReportsService() -> Bool {
+        let p = Process()
+        p.executableURL = binary
+        p.arguments = ["health", "--dir", dir.path, "--json"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return false }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        guard let health = try? JSONDecoder().decode(NodeHealth.self, from: data) else { return false }
+        return health.running && health.runner == "service"
     }
 
     /// crashLog is where the Node's stderr goes: only what escapes its own

@@ -344,6 +344,8 @@ func nodeCalls(t *testing.T) []string {
 	_, _ = p.AccountProbe(ctx, "p", true)
 	_, _ = p.AccountSignIn(ctx, "p", "e", nil)
 	_ = p.AccountDelete(ctx, "p")
+	_ = p.AccountTransfer(ctx, "n", "a", "b")
+	_ = p.AccountTransferFinish(ctx, "n", "a", "b", true)
 	return append(w.near.calls("node-calls"), w.far.calls("plugin-calls")...)
 }
 

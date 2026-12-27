@@ -33,10 +33,12 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, p app.Prompt, out ap
 		return err
 	}
 	if s.Native != "" {
-		path := acpagent.SavedTranscript(a.dir, s.Native).Path
-		owner, exists := acpagent.RecordingAccount(path)
-		if !exists || owner != id {
+		authorized, settle := a.checkSessionOwner(s.Native, id)
+		if !authorized {
 			return errors.New("agy-acp: session does not belong to this account")
+		}
+		if settle {
+			a.settlePendingOwnership(ctx, s.Native, id)
 		}
 	}
 	rt, lock, err := a.runtimeFor(ctx, id, true)

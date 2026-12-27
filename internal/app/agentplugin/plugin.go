@@ -445,6 +445,8 @@ func declares(info *apppb.PluginInfo, c reflect.Type) bool {
 		return len(info.GetProviderDialects()) > 0 || info.GetClaudeAccount()
 	case reflect.TypeFor[app.AgentAccounts]():
 		return info.GetAgentAccounts() || has(capAgentAccounts)
+	case reflect.TypeFor[app.AccountSwitcher]():
+		return (info.GetAgentAccounts() || has(capAgentAccounts)) && (info.GetAgentAccountSwitch() || has(capAgentAccountSwitch))
 	}
 	return false
 }
@@ -1169,4 +1171,26 @@ func (p *Plugin) AccountSignIn(ctx context.Context, providerID, expectedEmail st
 
 func (p *Plugin) AccountDelete(ctx context.Context, providerID string) error {
 	return p.call(ctx, "account-delete", &apppb.PluginAccountRef{Provider: providerID}, &apppb.PluginEmpty{})
+}
+
+func (p *Plugin) AccountSwitchSupported() bool {
+	info := p.about()
+	return p.AgentAccounts() && (info.GetAgentAccountSwitch() || slices.Contains(info.GetCapabilities(), capAgentAccountSwitch))
+}
+
+func (p *Plugin) AccountTransfer(ctx context.Context, native, fromProvider, toProvider string) error {
+	return p.call(ctx, "account-transfer", &apppb.PluginAccountTransfer{
+		Native:       native,
+		FromProvider: fromProvider,
+		ToProvider:   toProvider,
+	}, &apppb.PluginEmpty{})
+}
+
+func (p *Plugin) AccountTransferFinish(ctx context.Context, native, fromProvider, toProvider string, commit bool) error {
+	return p.call(ctx, "account-transfer-finish", &apppb.PluginAccountTransferFinish{
+		Native:       native,
+		FromProvider: fromProvider,
+		ToProvider:   toProvider,
+		Commit:       commit,
+	}, &apppb.PluginEmpty{})
 }

@@ -52,8 +52,9 @@ type generation struct {
 	sessionModels SessionModelSource
 	// Under App.mu, an accountReads entry means a read is running.
 	// Its value says whether another read was requested meanwhile.
-	accountReads  map[accountProbeKey]bool
-	accountProbes map[accountProbeKey]accountProbe
+	accountReads     map[accountProbeKey]bool
+	accountProbes    map[accountProbeKey]accountProbe
+	accountProbeGate serialGate
 	// reported says its account has said, once, the uses it permits.
 	reported bool
 

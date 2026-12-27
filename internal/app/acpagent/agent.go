@@ -7,6 +7,7 @@
 package acpagent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -67,6 +68,9 @@ type Config struct {
 	// Holder runs a detached holder process; empty runs the holder within
 	// this process. Unused on Windows.
 	Holder []string
+	// Inspectable enables a read-only holder inspect socket so callers can
+	// check leftover holders without attaching. Unused on Windows.
+	Inspectable bool
 	// ExtraFiles are inherited by a short-lived agent run by the in-process Unix holder.
 	ExtraFiles []*os.File
 }
@@ -122,6 +126,9 @@ type Agent struct {
 	mu       sync.Mutex
 	proc     *proc
 	inFlight int
+	// closing, if set, is closed once the program StopIfIdle is ending has
+	// ended.
+	closing chan struct{}
 	// cur is proc, read without waiting for a program starting.
 	cur  atomic.Pointer[proc]
 	held holdsState
@@ -198,7 +205,9 @@ func (a *Agent) Process(ctx context.Context) (*acp.Process, error) {
 }
 
 func (a *Agent) process(ctx context.Context) (*proc, error) {
-	a.mu.Lock()
+	if err := a.lockStopped(ctx); err != nil {
+		return nil, err
+	}
 	defer a.mu.Unlock()
 	if a.proc != nil {
 		select {
@@ -253,6 +262,21 @@ func (a *Agent) Close() {
 	a.cleanupHolds()
 }
 
+// Running reports whether the agent currently has a live program attached.
+func (a *Agent) Running() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.proc == nil {
+		return false
+	}
+	select {
+	case <-a.proc.p.Done():
+		return false
+	default:
+		return true
+	}
+}
+
 // Busy reports whether the agent has any in-flight turn or activity,
 // unclaimed detached turn, or active session sink.
 func (a *Agent) Busy() bool {
@@ -277,14 +301,105 @@ func (a *Agent) StopIfIdle() bool {
 		return false
 	}
 	p := a.proc
+	if p == nil {
+		a.mu.Unlock()
+		return true
+	}
+	stopped := make(chan struct{})
+	a.closing = stopped
 	a.proc = nil
 	a.cur.Store(nil)
 	a.mu.Unlock()
-	if p != nil {
-		p.open.closeMCP()
-		p.p.Close()
-	}
+	defer func() {
+		a.mu.Lock()
+		a.closing = nil
+		a.mu.Unlock()
+		close(stopped)
+	}()
+	p.open.closeMCP()
+	p.p.Close()
 	return true
+}
+
+// CloseSession closes native on the resident process so it cannot continue
+// holding or writing the session's files. If the process is idle, it is also
+// stopped to release any open SQLite handles. Returns an error if native is
+// currently busy or cannot be closed while another turn runs on the process.
+func (a *Agent) CloseSession(ctx context.Context, native string) error {
+	if native == "" {
+		return nil
+	}
+	if a.sinks.get(native) != nil {
+		return errors.New("acpagent: the session is busy")
+	}
+	if _, left := a.left.Load(native); left {
+		return errors.New("acpagent: the session is busy")
+	}
+	// A program still ending may be writing this session yet.
+	if err := a.lockStopped(ctx); err != nil {
+		return err
+	}
+	if a.heldBusyNativeLocked(native) {
+		a.mu.Unlock()
+		return errors.New("acpagent: the session is busy")
+	}
+	p := a.proc
+	a.mu.Unlock()
+	if p != nil {
+		select {
+		case <-p.p.Done():
+			p = nil
+		default:
+		}
+	}
+	if p == nil {
+		return CheckHeldSessionIdle(ctx, a.cfg.Holds, cmp.Or(a.cfg.HoldKey, a.cfg.Dir), a.cfg.AccountID, native)
+	}
+	if p.open.get(native) != nil {
+		if p.init.AgentCapabilities.CanClose() {
+			cctx, cancel := context.WithTimeout(ctx, callTimeout)
+			err := p.p.CloseSession(cctx, native)
+			cancel()
+			if err != nil {
+				select {
+				case <-p.p.Done():
+				default:
+					if !a.StopIfIdle() {
+						return fmt.Errorf("%s: closing session: %w", a.cfg.Name, err)
+					}
+					return nil
+				}
+			}
+			p.open.forget(native)
+			a.syncTag(p)
+		} else if !a.StopIfIdle() {
+			return errors.New("acpagent: cannot close session while another turn is running on this account")
+		} else {
+			return nil
+		}
+	}
+	// Release any lingering SQLite/presence handles when no other turn uses the process.
+	a.StopIfIdle()
+	return nil
+}
+
+// lockStopped locks a.mu once no program is being ended by StopIfIdle, so a
+// new turn neither attaches to a program on its way out nor starts a second
+// one beside it. The caller unlocks a.mu unless an error is returned.
+func (a *Agent) lockStopped(ctx context.Context) error {
+	for {
+		a.mu.Lock()
+		stopped := a.closing
+		if stopped == nil {
+			return nil
+		}
+		a.mu.Unlock()
+		select {
+		case <-stopped:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (a *Agent) enterTurn() func() {

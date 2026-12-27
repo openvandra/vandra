@@ -249,7 +249,12 @@ func (a *Agent) probeLocked(ctx context.Context, id string, lock *os.File, disco
 	rt.mu.Unlock()
 
 	if discover {
-		if err := rt.discoverModels(ctx); err != nil {
+		hadProc := rt.acp.Running()
+		err := rt.discoverModels(ctx)
+		if !hadProc {
+			rt.acp.StopIfIdle()
+		}
+		if err != nil {
 			if errors.Is(err, app.ErrOAuthExpired) {
 				return a.signedOut(id), nil
 			}
@@ -440,6 +445,9 @@ func (a *Agent) AccountSignIn(
 	if a.accountInUse(signCtx, providerID) {
 		return nil, errAccountBusy
 	}
+	if err := a.dropRuntime(signCtx, providerID); err != nil {
+		return nil, errAccountBusy
+	}
 
 	postRes, problem := a.installLogin(signCtx, providerID, lock, stagingName, newEmail)
 	if problem != "" {
@@ -518,6 +526,7 @@ func (a *Agent) probeStaging(
 }
 
 func (a *Agent) recoverAllAccountTokens() {
+	a.recoverAllTransfers()
 	if a.dir == "" {
 		return
 	}
@@ -650,13 +659,15 @@ func (a *Agent) AccountDelete(ctx context.Context, providerID string) error {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		defer releaseAccount(lock)
+		defer func() { releaseAccount(lock) }()
 	}
 
 	if a.accountInUse(ctx, providerID) {
 		return errAccountBusy
 	}
-	a.dropRuntime(providerID)
+	if err := a.dropRuntime(ctx, providerID); err != nil {
+		return errAccountBusy
+	}
 	if lock == nil {
 		return nil
 	}
@@ -670,7 +681,15 @@ func (a *Agent) AccountDelete(ctx context.Context, providerID string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	return root.RemoveAll(providerID)
+	if err := root.RemoveAll(providerID); err != nil {
+		return err
+	}
+	// Release the deleted account lock before acquiring transfer.lock so lock
+	// ordering never inverts with AccountTransfer.
+	releaseAccount(lock)
+	lock = nil
+	a.discardDeletedAccountTransfers(ctx, providerID)
+	return nil
 }
 
 // Check after trying the exclusive lock so a writer never waits for an
@@ -682,7 +701,7 @@ func (a *Agent) accountInUse(ctx context.Context, id string) bool {
 	return rt != nil && rt.acp.Busy() || acpagent.HasHeldTurn(ctx, a.cfg.Holds, a.holdKey(id), id)
 }
 
-func (a *Agent) dropRuntime(providerID string) {
+func (a *Agent) dropRuntime(ctx context.Context, providerID string) error {
 	a.mu.Lock()
 	rt := a.accounts[providerID]
 	delete(a.accounts, providerID)
@@ -690,6 +709,7 @@ func (a *Agent) dropRuntime(providerID string) {
 	if rt != nil {
 		rt.close()
 	}
+	return acpagent.RetireIdleHeld(ctx, a.cfg.Holds, a.holdKey(providerID), providerID)
 }
 
 func (a *Agent) defaultStatusEnv() []string {

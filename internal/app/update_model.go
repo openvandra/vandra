@@ -10,6 +10,14 @@ import (
 )
 
 func (a *App) updateModel(tx state.Tx, s *apppb.Session, provider, model, effort *string) error {
+	return a.updateModelWith(tx, s, provider, model, effort, false)
+}
+
+func (a *App) updateModelAllowAccountSwitch(tx state.Tx, s *apppb.Session, provider, model, effort *string) error {
+	return a.updateModelWith(tx, s, provider, model, effort, true)
+}
+
+func (a *App) updateModelWith(tx state.Tx, s *apppb.Session, provider, model, effort *string, allowAccountSwitch bool) error {
 	if provider != nil || model != nil {
 		db, err := readPools(tx)
 		if err != nil {
@@ -21,7 +29,7 @@ func (a *App) updateModel(tx state.Tx, s *apppb.Session, provider, model, effort
 	}
 	id, name, level := s.GetProvider(), s.GetModel(), s.GetEffort()
 	providerChanged := provider != nil && *provider != id
-	if providerChanged && a.supportsAgentAccounts(s.GetAgent()) && (s.GetNative() != "" || s.GetTurns() > 0) {
+	if providerChanged && !allowAccountSwitch && a.supportsAgentAccounts(s.GetAgent()) && (s.GetNative() != "" || s.GetTurns() > 0) {
 		return invalid("cannot change account after a conversation has started")
 	}
 	if provider != nil {

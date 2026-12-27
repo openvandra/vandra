@@ -1013,15 +1013,40 @@ func (a accountsPluginAgent) AccountDelete(_ context.Context, providerID string)
 	return nil
 }
 
+func (a accountsPluginAgent) AccountSwitchSupported() bool { return a.supported }
+
+func (a accountsPluginAgent) AccountTransfer(_ context.Context, native, fromID, toID string) error {
+	if native == "fail-transfer" {
+		return errors.New("transfer failed")
+	}
+	if native == "" || fromID == toID {
+		return errors.New("invalid transfer args")
+	}
+	return nil
+}
+
+func (a accountsPluginAgent) AccountTransferFinish(_ context.Context, native, _, _ string, _ bool) error {
+	if native == "fail-finish" {
+		return errors.New("finish failed")
+	}
+	return nil
+}
+
 func TestAgentAccountsPluginRoundTrip(t *testing.T) {
 	off := startAs(t, "agent-accounts-off")
 	if off.Declares(reflect.TypeFor[app.AgentAccounts]()) || off.AgentAccounts() {
 		t.Fatal("unsupported plugin declared AgentAccounts")
 	}
+	if off.Declares(reflect.TypeFor[app.AccountSwitcher]()) || off.AccountSwitchSupported() {
+		t.Fatal("unsupported plugin declared AccountSwitcher")
+	}
 
 	p := startAs(t, "agent-accounts")
 	if !p.Declares(reflect.TypeFor[app.AgentAccounts]()) || !p.AgentAccounts() {
 		t.Fatal("plugin did not declare AgentAccounts")
+	}
+	if !p.Declares(reflect.TypeFor[app.AccountSwitcher]()) || !p.AccountSwitchSupported() {
+		t.Fatal("plugin did not declare AccountSwitcher")
 	}
 
 	// Probe roundtrip (discover=true and signed out).
@@ -1061,5 +1086,19 @@ func TestAgentAccountsPluginRoundTrip(t *testing.T) {
 	}
 	if err := p.AccountDelete(t.Context(), "fail-delete"); err == nil {
 		t.Fatal("AccountDelete error lost across boundary")
+	}
+
+	// Account transfer & finish roundtrip.
+	if err := p.AccountTransfer(t.Context(), "sess-1", "acct1", "acct2"); err != nil {
+		t.Fatalf("AccountTransfer = %v", err)
+	}
+	if err := p.AccountTransfer(t.Context(), "fail-transfer", "acct1", "acct2"); err == nil {
+		t.Fatal("AccountTransfer error lost across boundary")
+	}
+	if err := p.AccountTransferFinish(t.Context(), "sess-1", "acct1", "acct2", true); err != nil {
+		t.Fatalf("AccountTransferFinish = %v", err)
+	}
+	if err := p.AccountTransferFinish(t.Context(), "fail-finish", "acct1", "acct2", false); err == nil {
+		t.Fatal("AccountTransferFinish error lost across boundary")
 	}
 }

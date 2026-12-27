@@ -1,4 +1,5 @@
 capability account
+capability agent_account_switch
 capability agent_accounts
 capability check-wakes
 capability claude_auto_memory
@@ -399,6 +400,15 @@ message PluginAccountSignInResult.problem = 2 optional string
 message PluginAccountSignInResult.restrictions = 4 optional AgentRestrictions
 message PluginAccountSignInResult.signedIn = 1 optional bool
 message PluginAccountSignInResult.verificationUrl = 6 optional string
+message PluginAccountTransfer
+message PluginAccountTransfer.fromProvider = 2 optional string
+message PluginAccountTransfer.native = 1 optional string
+message PluginAccountTransfer.toProvider = 3 optional string
+message PluginAccountTransferFinish
+message PluginAccountTransferFinish.commit = 4 optional bool
+message PluginAccountTransferFinish.fromProvider = 2 optional string
+message PluginAccountTransferFinish.native = 1 optional string
+message PluginAccountTransferFinish.toProvider = 3 optional string
 message PluginAnswer
 message PluginAnswer.answers = 3 repeated QuestionAnswer
 message PluginAnswer.message = 2 optional string
@@ -485,6 +495,7 @@ message PluginHistoryRequest.limit = 1 optional uint32
 message PluginHolds
 message PluginHolds.holds = 1 optional bool
 message PluginInfo
+message PluginInfo.agentAccountSwitch = 16 optional bool
 message PluginInfo.agentAccounts = 15 optional bool
 message PluginInfo.bridgeGlobalInstructions = 9 optional bool
 message PluginInfo.capabilities = 2 repeated string
@@ -844,6 +855,8 @@ node-calls account-delete provider
 node-calls account-models provider
 node-calls account-probe discover provider
 node-calls account-sign-in expectedEmail out provider
+node-calls account-transfer fromProvider native toProvider
+node-calls account-transfer-finish commit fromProvider native toProvider
 node-calls awake id
 node-calls check-fork id
 node-calls check-wakes id

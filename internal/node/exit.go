@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"sync"
 	"time"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -101,13 +102,25 @@ func runExit(ctx context.Context, cancel context.CancelFunc, cfg ExitConfig) err
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return err
 	}
-	control, err := listenControl(cfg.Dir)
+	lock, err := lockDir(cfg.Dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	cfg.Dir = lock.Dir()
+	control, err := listenControlLocked(lock)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = control.Close() }()
+	if err := lock.verify(); err != nil {
+		return err
+	}
 	id, err := loadIdentityFor(cfg.Dir, nodekit.Self{Name: "Exit"})
 	if err != nil {
+		return err
+	}
+	if err := lock.verify(); err != nil {
 		return err
 	}
 	services, err := cfg.Start(ctx)
@@ -260,8 +273,18 @@ func runExit(ctx context.Context, cancel context.CancelFunc, cfg ExitConfig) err
 		}
 		followRelays = relays.follow
 	}
-	go serveExitControl(ctx, control, host, exitReachStatus(cfg.Dir, host, relays.URLs, services.Status), services.Reload, services.Policy, endpoints.notify, followRelays)
-	go endpoints.run(ctx)
+	var bg sync.WaitGroup
+	bg.Go(func() {
+		serveExitControl(ctx, control, host, exitReachStatus(cfg.Dir, host, relays.URLs, services.Status), services.Reload, services.Policy, endpoints.notify, followRelays)
+	})
+	bg.Go(func() { endpoints.run(ctx) })
+	defer func() {
+		// Stop accepting new control requests and wait for in-flight writes
+		// and background endpoint updates before releasing the directory lock.
+		cancel()
+		_ = control.Close()
+		bg.Wait()
+	}()
 	cfg.Log.Info("Exit is serving", "address", ln.Addr().String())
 	select {
 	case <-ctx.Done():

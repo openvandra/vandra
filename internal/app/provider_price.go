@@ -36,6 +36,8 @@ func providerPrice(p *apppb.Provider, find func(string) *apppb.Provider) (turnPr
 	switch p.GetKind() {
 	case apppb.ProviderKind_PROVIDER_KIND_ENDPOINT:
 		return endpointPrice(p.GetTarget()), true
+	case apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT:
+		return turnPrice{publisher: true}, true
 	case apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		id := p.GetEngineProvider()
 		switch {

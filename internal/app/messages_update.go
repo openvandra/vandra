@@ -96,6 +96,9 @@ func (a *App) updateFor(tx state.Tx, c starter, id string, in updateArgs) (*appp
 	if err != nil {
 		return nil, err
 	}
+	if a.isSwitching(s.GetId()) {
+		return nil, &state.Rejection{Code: "busy", Message: "session is already switching accounts; retry in a moment"}
+	}
 	if c.uri != a.sessionURI(id) && !a.mayActOn(tx, c, s) && (!in.onlyTitle() || !a.startedRemotely(tx, c, s)) {
 		return nil, notStartedRefusal("changes only itself and those it started")
 	}

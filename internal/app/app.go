@@ -461,8 +461,9 @@ type App struct {
 	// generation; runCtx is Run's, set while it runs, under mu.
 	gens *generations
 	// plans are the agents whose plan is being read now.
-	plans  planReads
-	runCtx context.Context
+	plans        planReads
+	accountPlans serialGate
+	runCtx       context.Context
 	// accountsPoke wakes the serialized account-probe loop to drain the
 	// coalesced per-agent pending set. accountProbesAhead names the agents
 	// whose queued probe is asked before the others, in order.
@@ -751,9 +752,11 @@ type App struct {
 	elsewherePoke chan struct{}
 	// stopAsks are what sessions' processes are asked to do, and stopping
 	// what is being done of it; guarded by mu.
-	stopAsks  map[string]stopAsk
-	stopping  map[string]stopAsk
-	archiving map[string]bool
+	stopAsks        map[string]stopAsk
+	stopping        map[string]stopAsk
+	archiving       map[string]bool
+	switching       map[string]bool
+	switchedAccount map[string]bool
 	// processesPoke asks the processes loop to measure them again now.
 	processesPoke chan struct{}
 	// backgroundPoke asks the background loop to look again now.
@@ -849,6 +852,8 @@ func New(offered ...Offered) *App {
 		stopAsks:             map[string]stopAsk{},
 		stopping:             map[string]stopAsk{},
 		archiving:            map[string]bool{},
+		switching:            map[string]bool{},
+		switchedAccount:      map[string]bool{},
 		processesPoke:        make(chan struct{}, 1),
 		backgroundPoke:       make(chan struct{}, 1),
 		backgroundCheck:      make(chan chan error),
@@ -1055,6 +1060,7 @@ func (a *App) Register(srv *state.State) error {
 	for _, name := range []string{"session.archive", "session.archiveLeaf", "session.archiveReviewed"} {
 		r.HandleUnlocked(name, a.archiveCommand, state.WithDeadline(commandDeadline))
 	}
+	r.HandleUnlocked("session.update", a.updateCommandUnlocked, state.WithDeadline(commandDeadline))
 	for name, h := range a.commands() {
 		if guestAllowedCommand(name) {
 			memberHandler := h
@@ -1342,7 +1348,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 				shownModels = visibleOwnModels(shownModels, ownProviders[o.ID], hidden)
 			}
 			b, err = proto.Marshal(&apppb.Agent{Id: o.ID, Name: o.Name, Permissions: levelsOf(o.Agent), Models: shownModels,
-				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), AgentAccounts: a.supportsAgentAccounts(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
+				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), AgentAccounts: a.supportsAgentAccounts(o.ID), AgentAccountSwitch: a.supportsAgentAccountSwitch(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, OwnHiddenProviders: ownHiddenProviders,
 				OwnProvidersSupported: ownProvidersSupported, OwnProviders: ownProviders[o.ID], InlineFiles: inline != nil && inline.Interleaves(),
 				NewWorkDisabled: antigravityOff(o.ID, usesACP(mode)), Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: terminal != nil, SessionCapabilities: capabilitiesFor(o.ID, o.Agent)})

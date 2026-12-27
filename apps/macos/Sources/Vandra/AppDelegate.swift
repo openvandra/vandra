@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.main.setupFailed(message)
             self?.failed(message)
         }
-        if Setup.needed(dir: node.dir) {
+        if !node.isManagedByService && Setup.needed(dir: node.dir) {
             let setup = Setup(binary: node.binary, dir: node.dir)
             setup.onReady = { [weak self] name in self?.node.start(networkName: name) }
             main.openSetup(setup)
@@ -94,6 +94,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// their turns, and the first launch's page joins, dropping the
     /// Network it was in.
     private func rejoin(_ link: String) {
+        if node.isManagedByService {
+            let alert = NSAlert()
+            alert.messageText = "Managed by the Vandra background service"
+            alert.informativeText = "This directory is managed by the background service. Uninstall the service with \"vandra service uninstall\" before joining a different Network."
+            alert.runModal()
+            return
+        }
         node.detach { [weak self] in
             guard let self else { return }
             let setup = Setup(binary: node.binary, dir: node.dir, force: true)
@@ -163,7 +170,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func failed(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "Vandra could not start its Node"
+        alert.messageText = node.isManagedByService
+            ? "Vandra could not connect to its background service"
+            : "Vandra could not start its Node"
         alert.informativeText = message + "\n\nThe log is in ~/Library/Logs/Vandra."
         alert.addButton(withTitle: "Try Again")
         alert.addButton(withTitle: "Quit")
@@ -188,7 +197,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// it alone.
     private func openAtLoginOnce() {
         let key = "openAtLoginSet"
-        guard ProcessInfo.processInfo.environment["VANDRA_DIR"] == nil,
+        guard !node.isManagedByService,
+              ProcessInfo.processInfo.environment["VANDRA_DIR"] == nil,
               !UserDefaults.standard.bool(forKey: key) else { return }
         let service = SMAppService.mainApp
         if service.status != .enabled {
