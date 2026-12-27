@@ -150,6 +150,11 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 	if err := saveSession(tx, s); err != nil {
 		return err
 	}
+	if m.CompactThreshold != nil || m.CompactPriority != nil {
+		if err := touchCompactConfig(tx, s.Id); err != nil {
+			return err
+		}
+	}
 	if m.Title != nil {
 		if err := syncPastTitle(tx, s); err != nil {
 			return err

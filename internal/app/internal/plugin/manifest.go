@@ -50,13 +50,29 @@ type Manifest struct {
 	Contributes   Contributes       `json:"contributes"`
 	Permissions   []Request         `json:"permissions,omitempty"`
 	Declares      []string          `json:"declares,omitempty"`
-	Config        json.RawMessage   `json:"config,omitempty"`
+	Config        configDeclaration `json:"config,omitempty"`
 	Cleanup       bool              `json:"cleanup,omitempty"`
 	// State is a shipped plugin's fixed legacy location under the Node's
 	// directory, where it kept its state before it was a plugin.
 	State string `json:"state,omitempty"`
 
-	vandra Range
+	Settings *Config `json:"-"`
+	vandra   Range
+}
+
+// A second declaration must not replace rules before the compiler sees them.
+type configDeclaration []byte
+
+func (c *configDeclaration) UnmarshalJSON(b []byte) error {
+	if *c != nil {
+		return fmt.Errorf("duplicate config")
+	}
+	*c = bytes.Clone(b)
+	return nil
+}
+
+func (c configDeclaration) MarshalJSON() ([]byte, error) {
+	return json.RawMessage(c).MarshalJSON()
 }
 
 // Run is how a platform starts the plugin.
@@ -184,7 +200,12 @@ func (m *Manifest) check(shipped bool) error {
 			return fmt.Errorf("declares: unknown %q", d)
 		}
 	}
-	if m.Config != nil {
+	if shipped && m.Config != nil {
+		m.Settings, err = compileConfig(m.Config)
+		if err != nil {
+			return err
+		}
+	} else if m.Config != nil {
 		var obj map[string]json.RawMessage
 		if err := json.Unmarshal(m.Config, &obj); err != nil || obj == nil {
 			return fmt.Errorf("config: a JSON schema object")

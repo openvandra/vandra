@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	pluginConfigure     = "plugin.configure"
 	pluginOpQuery       = "plugin.op"
 	pluginListQuery     = "plugin.list"
 	pluginInfoQuery     = "plugin.info"
@@ -30,6 +31,7 @@ const (
 )
 
 func (r *catalogued) registerPlugins(a *App) {
+	r.Handle(pluginConfigure, acted(a.configurePlugin), state.WithMaxPayload(16<<10))
 	r.HandleQuery(pluginOpQuery, pluginQuery(a.pluginOp))
 	r.HandleQuery("plugin.forwardOp", pluginQuery(a.forwardPluginOp))
 	r.HandleQuery(pluginListQuery, pluginQuery(a.listPlugins))
@@ -153,8 +155,18 @@ func (a *App) instanceView(p *plugins, in plugin.Instance) *apppb.PluginInstance
 	return v
 }
 
-func (a *App) listPlugins(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
-	if _, err := decodePlugin[apppb.ListPlugins](args); err != nil {
+func (a *App) listPlugins(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	m, err := decodePlugin[apppb.ListPlugins](args)
+	if err != nil {
+		return nil, err
+	}
+	var target configTarget
+	err = a.update(ctx, func(tx state.Tx) error {
+		var err error
+		target, err = a.configTarget(ctx, tx, peer, m.Scope, m.SessionId)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	p, err := a.pluginsLoaded()
@@ -168,7 +180,9 @@ func (a *App) listPlugins(ctx context.Context, _ keywire.Peer, args []byte) ([]b
 	out := &apppb.ListedPlugins{}
 	for _, in := range all {
 		if !in.Removed {
-			out.Plugins = append(out.Plugins, a.instanceView(p, in))
+			if row := a.configInstance(p, in, target); row != nil {
+				out.Plugins = append(out.Plugins, row)
+			}
 		}
 	}
 	return proto.Marshal(out)
@@ -190,20 +204,83 @@ func (a *App) loadPlugin(ctx context.Context, id string) (*plugins, plugin.Insta
 	return p, in, pluginError(err)
 }
 
-func (a *App) pluginInfo(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (a *App) configInstance(p *plugins, in plugin.Instance, target configTarget) *apppb.PluginInstance {
+	summary := p.config[in.ID].summary(target)
+	if target.narrow {
+		if summary == nil {
+			return nil
+		}
+		return &apppb.PluginInstance{Id: in.ID, Generation: in.Generation.String(), Config: summary}
+	}
+	row := a.instanceView(p, in)
+	row.Config = summary
+	return row
+}
+
+func (a *App) pluginInfo(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	m, err := decodePlugin[apppb.ReadPlugin](args)
 	if err != nil {
 		return nil, err
 	}
-	p, in, err := a.loadPlugin(ctx, m.GetInstance())
+	if !plugin.ValidID(m.Instance) {
+		return nil, invalid("invalid plugin id")
+	}
+	p, in, loadErr := a.loadPlugin(ctx, m.Instance)
+	var target configTarget
+	out := &apppb.PluginDetail{}
+	err = a.update(ctx, func(tx state.Tx) error {
+		var err error
+		target, err = a.configTarget(ctx, tx, peer, m.Scope, m.SessionId)
+		if err != nil {
+			return err
+		}
+		if loadErr != nil {
+			var rej *state.Rejection
+			if target.narrow && errors.As(loadErr, &rej) && rej.Code == "not_found" {
+				return forbidden()
+			}
+			return loadErr
+		}
+		c := p.config[in.ID]
+		if c.view(target) == nil {
+			if target.narrow {
+				return forbidden()
+			}
+			return nil
+		}
+		generation, err := p.configGeneration(tx, in.ID)
+		if err != nil {
+			var rej *state.Rejection
+			if target.narrow && errors.As(err, &rej) && rej.Code == "not_found" {
+				return forbidden()
+			}
+			return err
+		}
+		if generation != in.Generation.String() {
+			if target.narrow {
+				return forbidden()
+			}
+			return pluginError(plugin.ErrStaleGeneration)
+		}
+		x, err := c.snapshot(tx, in.ID, target)
+		if err != nil {
+			return err
+		}
+		out.Config = c.detail(target, x)
+		return nil
+	})
 	if err != nil {
 		return nil, err
+	}
+	out.Plugin = a.configInstance(p, in, target)
+	if target.narrow {
+		return proto.Marshal(out)
 	}
 	grants, err := p.grants.GrantsOf(ctx, in.ID)
 	if err != nil {
 		return nil, err
 	}
-	out := &apppb.PluginDetail{Plugin: a.instanceView(p, in), Fresh: p.reg.Fresh()}
+	out.Fresh = p.reg.Fresh()
 	for _, g := range grants {
 		out.Grants = append(out.Grants, &apppb.PluginGrant{Permission: g.Permission, Tier: g.Tier.String(), ScopeKind: g.Scope.Kind,
 			ScopeId: g.Scope.ID, ExpiresMs: g.ExpiresMs, Permanent: g.Permanent, MaxAgeMs: g.MaxAgeMs, Revoked: g.Revoked})
