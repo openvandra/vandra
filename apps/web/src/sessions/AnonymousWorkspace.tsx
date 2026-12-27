@@ -21,6 +21,7 @@ import { shareId } from "./guestModel.ts";
 import type { Knock } from "./PasswordEntry.tsx";
 import { navigate, routeHref } from "./route.ts";
 import { ShareEnded } from "./ShareEnded.tsx";
+import { forgetSharedEdits } from "./translationEdits.ts";
 import { Unpaired } from "./Unpaired.tsx";
 
 const AgentApp = lazy(() =>
@@ -96,6 +97,7 @@ export function AnonymousWorkspace({
   const remove = async () => {
     if (!id) return;
     await removeAnonymousShare(id);
+    if (opened) forgetSharedEdits(opened.saved.shared);
     opened?.guests.close();
     navigate({ kind: "home" });
   };

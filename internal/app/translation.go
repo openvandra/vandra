@@ -171,13 +171,12 @@ func (a *App) translate(ctx context.Context, id string, s *apppb.TranslationSett
 				return "", errUnclosedFence
 			}
 		}
-		if ambiguousLeadingPath(text, files) {
-			return "", errTranslation
-		}
 		masked, req.MarkerTypes, restore = maskText(text, files)
 	}
 	if !needsTranslation(masked, source, target) {
-		if direction == "out" && residual(visibleProse(text, files), source, target) {
+		// A path or identifier may have swallowed the entire instruction.
+		// Check the original before allowing a draft through untranslated.
+		if direction == "out" && maskedSource(text, source, target) {
 			return "", errTranslation
 		}
 		return text, nil

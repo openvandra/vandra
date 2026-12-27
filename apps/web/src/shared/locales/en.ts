@@ -1566,6 +1566,8 @@ export const en = {
   "queue.less": "Show less",
   "queue.manage": "Manage queue",
   "queue.move": "Move message {position}",
+  "queue.editLimit": "Save or cancel an edit before opening another.",
+  "queue.moveToComposer": "Move to composer",
   "queue.edit": "Edit",
   "queue.sendNow": "Send now",
   "queue.sendNext": "Send next",

@@ -1525,6 +1525,8 @@ export const zhHans = {
   "queue.less": "显示更少",
   "queue.manage": "管理队列",
   "queue.move": "移动消息 {position}",
+  "queue.editLimit": "请先保存或取消一条编辑，再编辑其他消息。",
+  "queue.moveToComposer": "移到输入框",
   "queue.edit": "编辑",
   "queue.sendNow": "立即发送",
   "queue.sendNext": "下一个发送",

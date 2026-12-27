@@ -332,3 +332,6 @@ in	## Next steps	## 后续步骤
 in	- Pull the latest changes.\n- Run `make test`.	- 拉取最新更改。\n- 运行 `make test`。
 in	1. Check /login\n   - Run `check()`\n2. Restart	1. 检查 /login\n   - 运行 `check()`\n2. 重启
 in	| Step | Command |\n| :--- | ---: |\n| Pull | `git pull` |\n| Open | /login |	| 步骤 | 命令 |\n| :--- | ---: |\n| 拉取 | `git pull` |\n| 打开 | /login |
+bad	检查工单0012	Check ticket 12
+bad	检查编号 0012B	Check the ID
+out	检查 #A1/config.json	Check #A1/config.json

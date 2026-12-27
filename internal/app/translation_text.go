@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/openvandra/vandra/internal/apppb"
 )
@@ -19,38 +18,13 @@ var errUnclosedFence = errors.New("unclosed code fence")
 var literal = regexp.MustCompile(`[A-Za-z][\w+.-]*://[!-~]+|[\w.+-]*@[\w./-]+|(?:[\w.~:-]*[/\\])[!-~]*|[\w-]+(?:\.[\w-]+)+|[a-zA-Z]\w*\(\)|[a-zA-Z]+[A-Z][a-zA-Z]*\w*|[a-zA-Z]\w*(?:-\w+)+|\w*_\w*|[⟦⟧]`)
 
 var shortAcronym = regexp.MustCompile(`^[A-Z]{2,5}$`)
-var numberedID = regexp.MustCompile(`#?(?:[a-zA-Z]+[0-9]|[0-9]+[a-zA-Z])[a-zA-Z0-9]*`)
+var numberedID = regexp.MustCompile(`#?(?:[a-zA-Z]+[0-9]|` + digits.String() + `[a-zA-Z])[a-zA-Z0-9]*`)
+var ordinal = regexp.MustCompile(`(?i)^(?:[0-9]*1[123]th|(?:[0-9]*[02-9])?(?:1st|2nd|3rd)|[0-9]*[04-9]th)$`)
 
 var pathToken = regexp.MustCompile(`(?:[\pL\pM\pN_.~:+@%-]*[/\\])+[\pL\pM\pN_.~+@%-]*`)
 var pathExtension = regexp.MustCompile(`\.[a-zA-Z0-9]+`)
 
 func nonASCII(r rune) bool { return r > unicode.MaxASCII }
-
-// At the beginning of a request the first component can itself be the
-// instruction touching an absolute path. Require a separator in that case.
-func ambiguousLeadingPath(text string, files []*apppb.Attachment) bool {
-	text = strings.TrimLeftFunc(text, unicode.IsSpace)
-	first, _ := utf8.DecodeRuneInString(text)
-	if !unicode.Is(unicode.Han, first) {
-		return false
-	}
-	path := pathToken.FindString(text)
-	if path == "" || !strings.HasPrefix(text, path) {
-		return false
-	}
-	slash := strings.IndexAny(path, `/\`)
-	left, _ := utf8.DecodeLastRuneInString(path[:slash])
-	if !unicode.Is(unicode.Han, left) || strings.Contains(path[:slash], ":") {
-		return false
-	}
-	for _, f := range files {
-		if f.Name == path {
-			return false
-		}
-	}
-	name := path[slash+1:]
-	return strings.ContainsAny(name, `/\`) || pathExtension.MatchString(name) || len(name) > 0 && name[0] < 0x80
-}
 
 func unicodePaths(text string) []textSpan {
 	var paths []textSpan
@@ -98,7 +72,7 @@ func unicodePaths(text string) []textSpan {
 // A numeric pair is prose, not a path. Keep units next to their
 // digits instead of turning e.g. MB into an identifier placeholder.
 var numericPair = regexp.MustCompile(`^[0-9]+/[0-9]+$`)
-var numericUnit = regexp.MustCompile(`(?i)^(?:[0-9]+(?:\.[0-9]+)?)?(?:[kmgtpe]i?b|(?:kilo|mega|giga|tera|peta|exa)bytes?|[kmgt]?hz|ns|us|ms|[swkmgtb]|million|thousand|billion|hundred)$`)
+var numericUnit = regexp.MustCompile(`(?i)^(?:[1-9][0-9]*(?:,[0-9]{3})*(?:\.[0-9]+)?)?(?:[kmgtpe]i?b|(?:kilo|mega|giga|tera|peta|exa)bytes?|[kmgt]?hz|ns|us|ms|[swkmgtb]|million|thousand|billion|hundred)$`)
 
 type textSpan struct{ start, end int }
 
@@ -190,7 +164,7 @@ func verbatimSpans(s string, files []*apppb.Attachment) ([]textSpan, string) {
 	return parts, ""
 }
 
-// Prefer the longest literal at an offset. Do not join neighbours:
+// Merge overlapping literals but keep neighbours separate:
 // adjacent placeholders need independent identities when the order changes.
 func sortedSpans(spans []textSpan) []textSpan {
 	slices.SortFunc(spans, func(a, b textSpan) int {
@@ -203,6 +177,9 @@ func sortedSpans(spans []textSpan) []textSpan {
 	for _, p := range spans {
 		if len(out) == 0 || p.start >= out[len(out)-1].end {
 			out = append(out, p)
+		} else {
+			last := &out[len(out)-1]
+			last.end = max(last.end, p.end)
 		}
 	}
 	return out
@@ -212,20 +189,18 @@ func literalSpans(s string, files []*apppb.Attachment) []textSpan {
 	parts, open := verbatimSpans(s, files)
 	parts = append(parts, unicodePaths(s)...)
 	for _, match := range numberedID.FindAllStringIndex(s, -1) {
-		if !numericUnit.MatchString(s[match[0]:match[1]]) {
-			parts = append(parts, textSpan{match[0], match[1]})
+		body := s[match[0]:match[1]]
+		if numericUnit.MatchString(body) || !strings.HasPrefix(body, "0") && ordinal.MatchString(body) {
+			continue
 		}
+		parts = append(parts, textSpan{match[0], match[1]})
 	}
 	for _, match := range digits.FindAllStringIndex(s, -1) {
 		start, end := match[0], match[1]
 		if start > 0 && s[start-1] == '#' {
 			parts = append(parts, textSpan{start - 1, end})
 		} else if s[start] == '0' && end-start > 1 && !strings.ContainsAny(s[start:end], ".,") {
-			left, _ := utf8.DecodeLastRuneInString(s[:start])
-			right, _ := utf8.DecodeRuneInString(s[end:])
-			if !unicode.IsLetter(left) && !unicode.IsDigit(left) && !unicode.IsLetter(right) && !unicode.IsDigit(right) {
-				parts = append(parts, textSpan{start, end})
-			}
+			parts = append(parts, textSpan{start, end})
 		}
 	}
 	if open != "" {
@@ -283,6 +258,21 @@ func sourceScriptRemains(prose, source, target string) bool {
 
 var acronymWord = regexp.MustCompile(`\b[A-Z]{2,5}\b`)
 var checkedItem = regexp.MustCompile(`(?m)^[ \t>]*(?:[-*+]|[0-9]{1,9}[.)])[ \t]+\[[xX]\](?:[ \t]+|$)`)
+
+// Latin letters in file names can look like prose even in a message
+// already in the target language. Check the remaining scripts separately.
+func maskedSource(text, source, target string) bool {
+	if residual(text, source, target) {
+		return true
+	}
+	script := strings.Map(func(r rune) rune {
+		if nonLatinLetter(r) {
+			return r
+		}
+		return -1
+	}, text)
+	return needsTranslation(script, source, target)
+}
 
 func needsTranslation(text, source, target string) bool {
 	src, dst := baseLanguage(source), baseLanguage(target)

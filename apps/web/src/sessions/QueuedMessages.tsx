@@ -24,10 +24,10 @@ import { MessagePartyTitle } from "./MessageParties.tsx";
 import { messageEnvelope } from "./messageEnvelope.ts";
 import { queuedImages, queueThumbs } from "./queuedAttachments.ts";
 import { queuedRefs } from "./queuedRefs.ts";
-import { TranslationEditor, useTranslationEdits } from "./Translation.tsx";
+import { QueueEditor, useTranslationEdits } from "./Translation.tsx";
 import { canSendOriginal, needsOriginalChoice } from "./translationEdits.ts";
 
-// The queue dialog keeps an item's id while its editor is open.
+// Queue actions refer to the revision displayed in the dialog.
 function rowId(entry: QueuedMessage) {
   return entry.translation ? `${entry.id}:${entry.translation.attempt}` : String(entry.id);
 }
@@ -64,9 +64,6 @@ export function QueuedMessages({
   const srcs = useImageSources(queuedImages(queue.flatMap((q) => q.attachments)));
   if (queue.length === 0) return null;
   const byId = new Map(queue.map((entry) => [rowId(entry), entry]));
-  // The manager's built-in editor owns its text until save. Route queues
-  // with drafts through the same edit action as the compact rows.
-  const hasDrafts = queue.some((entry) => entry.translation);
   const idle = session.state === SessionState.IDLE;
   const sendOriginal = async (entry: QueuedMessage) => {
     if (!entry.translation || !canSendOriginal(entry, own)) return;
@@ -99,31 +96,6 @@ export function QueuedMessages({
     }
     setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
   };
-  const save = async (id: string, text: string) => {
-    // The row showed its mentions by name: the edit gets their tags back.
-    const entry = byId.get(id);
-    if (!entry) {
-      setError(t("translation.rejected"));
-      return;
-    }
-    const out = await commands.editQueued(
-      session.id,
-      entry.id,
-      queuedRefs(entry.text).restore(text),
-      entry.translation?.attempt,
-    );
-    setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
-  };
-  const edit = async (id: string) => {
-    const message = byId.get(id);
-    if (!message) return;
-    if (message.translation) {
-      edits.open(message);
-      return;
-    }
-    const out = await unqueueForEdit(commands, session.id, message, onLoad);
-    setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
-  };
   const reorder = async (ids: string[]) => {
     const order = ids.flatMap((id) => byId.get(id)?.id ?? []);
     if (order.length !== ids.length) return;
@@ -140,17 +112,26 @@ export function QueuedMessages({
   return (
     <div className="grid grid-cols-1 gap-2">
       {error && <PrivateError>{error}</PrivateError>}
+      {edits.full && <PrivateError role="alert">{t("queue.editLimit")}</PrivateError>}
       {queue.map((entry) => {
         const edit = edits.get(entry.id);
         return (
-          edit &&
-          entry.translation && (
-            <TranslationEditor
+          edit && (
+            <QueueEditor
               key={edit.key}
               client={client}
               session={session.id}
               entry={entry}
               edit={edit}
+              plain={
+                entry.translation
+                  ? undefined
+                  : {
+                      save: (text) => commands.editQueued(session.id, entry.id, text),
+                      move: (text) =>
+                        unqueueForEdit(commands, session.id, { ...entry, text }, onLoad),
+                    }
+              }
             />
           )
         );
@@ -173,6 +154,8 @@ export function QueuedMessages({
             </div>
           ),
       )}
+      {/* The built-in manager clears its editor before saving. Both entry points
+          delegate to the row editor so a rejection keeps the input. */}
       <ComposerQueue
         items={queue.map((q) => ({
           id: rowId(q),
@@ -199,8 +182,10 @@ export function QueuedMessages({
         onRemove={(ids) => {
           for (const id of ids) void act(id, false);
         }}
-        onEdit={(id) => void edit(id)}
-        {...(!hasDrafts ? { onSaveEdit: save } : {})}
+        onEdit={(id) => {
+          const entry = byId.get(id);
+          if (entry) edits.open(entry);
+        }}
         {...(canReorder ? { onReorder: (ids: string[]) => void reorder(ids) } : {})}
         labels={queueLabels()}
       />

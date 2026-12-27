@@ -1585,6 +1585,9 @@ export const ja = {
   "queue.less": "表示を縮小",
   "queue.manage": "キューの管理",
   "queue.move": "メッセージ {position} を移動",
+  "queue.editLimit":
+    "別のメッセージを編集するには、編集中のものを1件保存またはキャンセルしてください。",
+  "queue.moveToComposer": "入力欄に移す",
   "queue.edit": "編集",
   "queue.sendNow": "今すぐ送信",
   "queue.sendNext": "次に送信",

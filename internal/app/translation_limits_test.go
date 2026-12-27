@@ -87,13 +87,15 @@ func TestTranslationProtectedBoundaries(t *testing.T) {
 }
 
 func TestTranslationRejectsMarkerOnlyInstruction(t *testing.T) {
-	f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { return "⟦0⟧!", nil })
-	f.must("session.send", send("不要删除 `config.json`"))
-	view := awaitTranslation(t, f, func(view *translationView) bool {
-		return view.Starting.GetTranslation().GetFailed() || len(view.Translations) != 0
-	})
-	if view.Starting.GetText() != "不要删除 `config.json`" || f.session(sid).Turns != 0 {
-		t.Fatal("the literal was sent without its instruction")
+	for _, instruction := range []string{"不要删除 `config.json`", "- 请不要删除/src/app.go"} {
+		f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { return "⟦0⟧!", nil })
+		f.must("session.send", send(instruction))
+		view := awaitTranslation(t, f, func(view *translationView) bool {
+			return view.Starting.GetTranslation().GetFailed() || len(view.Translations) != 0
+		})
+		if view.Starting.GetText() != instruction || f.session(sid).Turns != 0 {
+			t.Errorf("instruction did not stay available for an explicit choice: %q", instruction)
+		}
 	}
 }
 
@@ -105,15 +107,30 @@ func TestTranslationWholePathAndNumberedID(t *testing.T) {
 		return "Check ⟦0⟧", nil
 	})
 	settings := f.queueIndex(sid).Translation
-	for _, value := range []string{"/项目/配置.json", "./src/配置.ts", `C:\项目\报告.txt`, "资料/报告.md", "资料/src/app.go", "/café", "#0012", "#12", "0012", "A0012", "0012A", "A12B34", "#A0012"} {
+	for _, value := range []string{
+		"/项目/配置.json", "./src/配置.ts", `C:\项目\报告.txt`, "资料/报告.md", "资料/src/app.go", "/café",
+		"#0012", "#12", "0012", "A0012", "0012A", "A12B34", "#A0012", "0012B", "0012ms", "0B",
+		"12Q", "12MB3", "12ST", "0012th", "#A1/config.json", "#A1/dir/B2.txt",
+	} {
 		got, err := f.app.translate(f.ctx, sid, settings, "out", "检查 "+value, nil)
 		if err != nil || got != "Check "+value {
 			t.Errorf("lost literal %q: %q, %v", value, got, err)
 		}
 	}
-	masked, restore := protectText("检查 000.500 和 1,000 个文件", nil)
-	if _, err := restore("Check 0.5 and 1000 files"); err != nil || masked != "检查 000.500 和 1,000 个文件" {
-		t.Fatalf("ordinary quantities masked as IDs: %q, %v", masked, err)
+	for _, tc := range [][2]string{
+		{"检查 000.500 和 1,000 个文件", "Check 0.5 and 1000 files"},
+		{"检查 12B 和 12ms", "Check 12 B and 12 ms"},
+		{"检查 1.05GB 和 1,000MB", "Check 1.05 GB and 1000 MB"},
+		{"Check the 1st, 2nd, 3rd, 11th, 14th and 21st", "检查第 1、2、3、11、14 和 21 项"},
+	} {
+		masked, restore := protectText(tc[0], nil)
+		if got, err := restore(tc[1]); err != nil || masked != tc[0] || got != tc[1] {
+			t.Errorf("quantity or ordinal changed: %q -> %q, %v", masked, got, err)
+		}
+	}
+	masked, restore := protectText("检查 #A1#B2", nil)
+	if got, err := restore("Check ⟦1⟧ and ⟦0⟧"); err != nil || masked != "检查 ⟦0⟧⟦1⟧" || got != "Check #B2 and #A1" {
+		t.Errorf("adjacent identifiers lost their identities: %q -> %q, %v", masked, got, err)
 	}
 }
 
@@ -125,9 +142,26 @@ func TestTranslationPathBoundary(t *testing.T) {
 		return strings.NewReplacer("启用", "Enable", "禁用", "Disable").Replace(req.Text), nil
 	})
 	settings := f.queueIndex(sid).Translation
-	for _, source := range []string{"请不要删除/config.json", "  请不要删除/config.json", "检查/src/app.go", "检查/项目/配置.json"} {
+	for _, source := range []string{
+		"请不要删除/config.json", "  请不要删除/config.json", "检查/src/app.go", "检查/项目/配置.json",
+		"- 请不要删除/src/app.go", "请检查src/lib/app.go", "`run()`\n- 检查/src/app.go", "./src/app.go\n请检查src/lib/app.go",
+	} {
 		if got, err := f.app.translate(f.ctx, sid, settings, "out", source, nil); err != errTranslation || got != "" {
 			t.Errorf("accepted an ambiguous path in %q", source)
+		}
+	}
+	for _, tc := range [][3]string{
+		{"zh", "ja", "检查/src/app.go"},
+		{"ru", "de", "проверьте/src/app.go"},
+	} {
+		languages := &apppb.TranslationSettings{Mine: tc[0], Ai: tc[1]}
+		if got, err := f.app.translate(f.ctx, sid, languages, "out", tc[2], nil); err != errTranslation || got != "" {
+			t.Errorf("sent masked source for %s to %s: %q", tc[0], tc[1], got)
+		}
+	}
+	for _, source := range []string{"`run()`", "https://example.org/lib", "./src/app.go", "- ./src/app.go\n- ./src/test.go"} {
+		if got, err := f.app.translate(f.ctx, sid, settings, "out", source, nil); err != nil || got != source {
+			t.Errorf("literal-only input changed: %q -> %q, %v", source, got, err)
 		}
 	}
 	for _, prefix := range []string{"检查 ", "检查\n", "检查：", "检查:"} {
@@ -146,9 +180,13 @@ func TestTranslationPathBoundary(t *testing.T) {
 }
 
 func TestTranslationPaddedIntegerBoundaries(t *testing.T) {
-	for _, source := range []string{"第0012条", "0012个", "é0012", "0012β", "0012ms"} {
-		if masked, _ := protectText(source, nil); masked != source {
-			t.Errorf("split digits from an adjoining word or unit: %q", masked)
+	for _, source := range []string{"第0012条", "0012个", "é0012", "0012β", "检查工单0012"} {
+		masked, restore := protectText(source, nil)
+		if masked != strings.Replace(source, "0012", "⟦0⟧", 1) {
+			t.Errorf("unprotected padded integer: %q", masked)
+		}
+		if got, err := restore("Check ticket ⟦0⟧"); err != nil || got != "Check ticket 0012" {
+			t.Errorf("lost padding: %q, %v", got, err)
 		}
 	}
 }

@@ -1,6 +1,6 @@
 import { GlobeIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Failure, type Remote } from "@openvandra/keywire/state";
+import { type CommandOutcome, Failure, type Remote } from "@openvandra/keywire/state";
 import {
   API,
   command,
@@ -33,6 +33,8 @@ import {
   beginEdit,
   currentEdits,
   editKey,
+  editLimitReached,
+  submitEdit,
   subscribeEdits,
   type TranslationEdit,
   updateEdit,
@@ -47,16 +49,18 @@ import {
 
 export const TranslationCopies = createContext<readonly TranslationCopy[]>([]);
 const TranslatingReplies = createContext(false);
-const TranslationNode = createContext("");
+const EditScope = createContext({ node: "", expiresMs: 0n });
 const chat = "openai.chat_completions";
 
 export function TranslationView({
   node,
+  expiresMs = 0n,
   settings,
   copies,
   children,
 }: {
   node: string;
+  expiresMs?: bigint;
   settings: TranslationSettings | undefined;
   copies: readonly TranslationCopy[];
   children: ReactNode;
@@ -64,7 +68,7 @@ export function TranslationView({
   return (
     <TranslatingReplies.Provider value={settings?.mine !== settings?.ai}>
       <TranslationCopies value={copies}>
-        <TranslationNode value={node}>{children}</TranslationNode>
+        <EditScope value={{ node, expiresMs }}>{children}</EditScope>
       </TranslationCopies>
     </TranslatingReplies.Provider>
   );
@@ -290,45 +294,46 @@ function TranslationDialog({
 }
 
 export function useTranslationEdits(session: string) {
-  const node = use(TranslationNode);
+  const { node, expiresMs } = use(EditScope);
+  const [full, setFull] = useState(false);
   const edits = useSyncExternalStore(subscribeEdits, currentEdits);
   return {
     get: (id: bigint) => edits.get(editKey(node, session, id)),
-    open: (entry: QueuedMessage) => beginEdit(editKey(node, session, entry.id), entry),
+    full: full && editLimitReached(edits),
+    open: (entry: QueuedMessage) =>
+      setFull(!beginEdit(editKey(node, session, entry.id), entry, expiresMs)),
   };
 }
 
-export function TranslationEditor({
+export function QueueEditor({
   client,
   session,
   entry,
   edit,
+  plain,
 }: {
   client: Remote;
   session: string;
   entry: QueuedMessage;
   edit: TranslationEdit;
+  plain?:
+    | {
+        save: (text: string) => Promise<CommandOutcome>;
+        move: (text: string) => Promise<CommandOutcome>;
+      }
+    | undefined;
 }) {
   const t = useMessages();
-  const { refs, text, waiting, error } = edit;
-  async function save() {
-    if (waiting || !entry.translation) return;
-    const pending = updateEdit(edit, { waiting: true, error: "" });
-    if (!pending) return;
-    try {
-      await command(client, API.queueEdit, {
-        sessionId: session,
-        id: entry.id,
-        attempt: entry.translation.attempt,
-        text: refs.restore(text),
-      });
-      updateEdit(pending, "saved");
-    } catch (error) {
-      updateEdit(pending, {
-        waiting: false,
-        error: t(error instanceof Failure ? "translation.rejected" : "translation.unknown"),
-      });
-    }
+  const { text, waiting, error } = edit;
+  const disabled = waiting || (!text.trim() && !entry.attachments.length);
+  function save() {
+    if (disabled) return;
+    if (plain) return void submitEdit(edit, plain.save);
+    const attempt = entry.translation?.attempt;
+    if (!attempt) return;
+    void submitEdit(edit, async (text) => {
+      await command(client, API.queueEdit, { sessionId: session, id: entry.id, attempt, text });
+    });
   }
   return (
     <div className="grid gap-2">
@@ -345,17 +350,33 @@ export function TranslationEditor({
         value={text}
         disabled={waiting}
         onChange={(event) => updateEdit(edit, { text: event.target.value })}
+        onKeyDown={(event) => {
+          if (!plain || event.nativeEvent.isComposing) return;
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            save();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            updateEdit(edit, "cancel");
+          }
+        }}
       />
       {error && <PrivateError role="alert">{error}</PrivateError>}
       <div className="flex gap-2">
-        <Button
-          type="button"
-          size="sm"
-          disabled={waiting || (!text && !entry.attachments.length)}
-          onClick={() => void save()}
-        >
+        <Button type="button" size="sm" disabled={disabled} onClick={save}>
           {t("dialog.save")}
         </Button>
+        {plain && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => void submitEdit(edit, plain.move)}
+          >
+            {t("queue.moveToComposer")}
+          </Button>
+        )}
         <Button
           type="button"
           size="sm"
@@ -409,7 +430,7 @@ export function TranslationState({
     }
   }
   if (editing && entry && failed) {
-    return <TranslationEditor client={client} session={session} entry={entry} edit={editing} />;
+    return <QueueEditor client={client} session={session} entry={entry} edit={editing} />;
   }
   return (
     <div className="grid gap-1 text-sm" role="status">
@@ -418,6 +439,7 @@ export function TranslationState({
           <Masked value={text} />
         </span>
       )}
+      {edits.full && <PrivateError role="alert">{t("queue.editLimit")}</PrivateError>}
       {unknown ? (
         <span>{t("translation.unknown")}</span>
       ) : failed ? (

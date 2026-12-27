@@ -106,6 +106,7 @@ import { SessionTools } from "./SessionTools.tsx";
 import { ShareEnded } from "./ShareEnded.tsx";
 import { DeliveryNotice, TranslationState, TranslationView } from "./Translation.tsx";
 import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
+import { sharedEditNode } from "./translationEdits.ts";
 import { turnRecords } from "./turns.ts";
 import { keyedFiles, UserMessage } from "./UserMessage.tsx";
 import { useGuestTranscript } from "./useGuestTranscript.ts";
@@ -519,7 +520,8 @@ function GuestContent({
     );
   return (
     <TranslationView
-      node={`${shareId(shared.reach!.nodeKey)}/${namespace}`}
+      node={sharedEditNode(shared)}
+      expiresMs={view.expiresMs}
       settings={view.translation}
       copies={view.translations}
     >

@@ -1564,6 +1564,8 @@ export const ko = {
   "queue.less": "간략히 보기",
   "queue.manage": "대기열 관리",
   "queue.move": "{position}번째 메시지 이동",
+  "queue.editLimit": "다른 메시지를 편집하려면 먼저 편집 중인 메시지 하나를 저장하거나 취소하세요.",
+  "queue.moveToComposer": "입력창으로 이동",
   "queue.edit": "편집",
   "queue.sendNow": "지금 보내기",
   "queue.sendNext": "다음에 보내기",
