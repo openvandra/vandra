@@ -71,7 +71,7 @@ func TestCallOpConnDistinguishesPreSendRefusalAndUncertain(t *testing.T) {
 		t.Fatalf("ok = %q, %v", out, err)
 	}
 
-	// Server timeout response MUST wrap ErrUncertain (Astra 2).
+	// Server timeout response MUST wrap ErrUncertain.
 	c4, s4 := net.Pipe()
 	go func() {
 		defer func() { _ = s4.Close() }()
