@@ -111,6 +111,11 @@ export class Drafts {
     }
   }
 
+  async recovered(): Promise<ReadonlySet<string>> {
+    await this.loaded;
+    return this.#storedRecoveries;
+  }
+
   // A removed Node's text can outlive a failed write or an interrupted outbox
   // cleanup. Merge it once and acknowledge only rows that fit and were stored.
   async recover(key: string, texts: ReadonlyMap<string, string>, merge: (text: string) => void) {

@@ -118,8 +118,18 @@ export class Outbox {
   static saved(raw: string | null) {
     return Outbox.#list(Outbox.#decode(raw, Date.now));
   }
-  async start() {
+  async start(recovered?: () => Promise<ReadonlySet<string>>) {
     this.#held = Outbox.#decode(await this.storage.read(), this.now);
+    // The draft may be the only durable record of removal. Drop just those
+    // messages before resuming, even if the user later clears the draft.
+    if (this.#held.size && recovered) {
+      const ids = await recovered();
+      const count = this.#held.size;
+      if (ids.size)
+        for (const row of this.list())
+          if (row.sentId && ids.has(row.sentId)) this.#held.delete(row.id);
+      if (this.#held.size !== count) await this.#persist();
+    }
     this.changed();
     for (const held of this.#held.values()) if (held.status === "pending") this.#submit(held);
   }

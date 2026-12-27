@@ -208,7 +208,7 @@ export interface NodeStoreOptions {
     kind: "sessions" | "projects" | "requests" | "connections",
   ) => void;
   onOutboxChange?: (node: NodeStore) => void;
-  recoverRemoved?: RecoverRemoved;
+  recoverRemoved?: { save: RecoverRemoved; stored: () => Promise<ReadonlySet<string>> };
   onOutboxError?: (node: NodeStore, error: unknown) => void;
 }
 
@@ -281,7 +281,7 @@ export class NodeStore {
   #activeGraceMs: number;
   #onActiveData?: (node: NodeStore, kind: string) => void;
   #onOutboxChange?: (node: NodeStore) => void;
-  #recoverRemoved?: RecoverRemoved;
+  #recoverRemoved?: NodeStoreOptions["recoverRemoved"];
   #onOutboxError?: (node: NodeStore, error: unknown) => void;
   #unwatchRemote: () => void;
   #baseUnsubs: (() => void)[] = [];
@@ -610,7 +610,7 @@ export class NodeStore {
     const outbox = new Outbox(
       this.remote,
       {
-        read: () => readOutbox(namespace, this.#recoverRemoved),
+        read: () => readOutbox(namespace, this.#recoverRemoved?.save),
         write: (value) => Storage.setItem(namespace, value),
       },
       this.#ownKey,
@@ -629,7 +629,7 @@ export class NodeStore {
         if (this.#closed || this.#outboxForbidden) throw new Error("The Node is closed.");
       }
       // A new removal must wait for any cleanup already in progress.
-      const opening = outbox.start();
+      const opening = outbox.start(this.#recoverRemoved?.stored);
       void storeLast(
         namespace,
         opening.catch(() => {}),

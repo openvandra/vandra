@@ -19,11 +19,13 @@ function slowStorage() {
   let early = 0;
   let passing = 0;
   let failDrafts = false;
-  const faults: { write?: (key: string, value: string) => boolean } = {};
+  const faults: { read?: (key: string) => void; write?: (key: string, value: string) => boolean } =
+    {};
   let blocked: string | undefined;
   let unreadable: string | undefined;
   Object.assign(Storage, {
     getItem: async (key: string) => {
+      faults.read?.(key);
       if (key === unreadable) throw new Error("Outbox read failed.");
       if (writing.has(key)) early++;
       return kept.get(key) ?? null;
@@ -309,6 +311,9 @@ async function inactive() {
   const raw = JSON.stringify(rows);
   storage.kept.set(key, raw);
   return {
+    get client() {
+      return client;
+    },
     storage,
     key,
     raw,
@@ -412,6 +417,61 @@ removalTest("a restart cannot replay a read-only but deletable outbox", async (f
   await f.restart();
   f.check("pending");
 });
+
+removalTest("a saved draft prevents replay after both marking and deleting failed", async (f) => {
+  const { storage, key } = f;
+  storage.faults.write = (k) => k === `removed:${key}`;
+  storage.blockOutbox(key);
+  await f.remove();
+  expect(storage.kept.get(key)).toBe(f.raw);
+  expect(storage.kept.has(`removed:${key}`)).toBe(false);
+  expect(storage.kept.get("native-drafts:removed")).toContain("pending");
+  storage.faults.write = undefined;
+
+  const next = await f.restart();
+  expect(f.sent()).toEqual([]);
+  expect(f.draft()).toEqual([{ text: "pending" }]);
+  expect(unsent(next)).toEqual(["accepted"]);
+  expect(Outbox.saved(storage.kept.get(key)!).map((m) => m.text)).toEqual(["accepted"]);
+});
+
+for (const fails of [true, false])
+  removalTest(
+    `forget during recovery ${fails ? "keeps the text if identity deletion fails" : "discards the text after identity deletion"}`,
+    async (f) => {
+      const { client, storage, key } = f;
+      storage.blockRead(key);
+      await f.remove();
+      storage.blockRead();
+      if (fails)
+        client.store.clear = async () => {
+          throw new Error("Identity deletion failed");
+        };
+      let forgetting!: Promise<void>;
+      storage.faults.read = (k) => {
+        if (k !== key) return;
+        storage.faults.read = undefined;
+        forgetting = client.forget();
+      };
+      const opened = await f.rejoin().then(
+        () => true,
+        () => false,
+      );
+      expect(opened).toBe(false);
+      if (fails) {
+        await expect(forgetting).rejects.toThrow("Identity deletion failed");
+        await client.resumed();
+        await f.rejoin();
+        f.check("pending");
+        await f.restart();
+        f.check("pending");
+      } else {
+        await forgetting;
+        expect(client.snapshot.phase).toBe("unpaired");
+        f.check();
+      }
+    },
+  );
 
 removalTest("another removal waits for an unreadable discard marker", async (f) => {
   const { storage, key } = f;

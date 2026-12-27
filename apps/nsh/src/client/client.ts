@@ -1432,7 +1432,7 @@ export class NativeClient {
     const admission = this.#admission;
     const recoverRemoved = async (texts: ReadonlyMap<string, string>) => {
       await this.drafts.loaded;
-      if (admission !== this.#admission || this.#forgetting) return true;
+      if (admission !== this.#admission || this.#forgetting) return false;
       const draft = `${networkId}/${NEW_DRAFT}`;
       return this.drafts.recover(draft, texts, (text) =>
         recoverDraft(this.drafts, draft, [{ text }]),
@@ -1445,7 +1445,7 @@ export class NativeClient {
       networkId,
       networkName: device.roster.networkName() || "Network",
       ownKey,
-      recoverRemoved,
+      recoverRemoved: { save: recoverRemoved, stored: () => this.drafts.recovered() },
       activeGraceMs: this.#activeGraceMs,
       held: this.#left?.networkId === networkId ? this.#left : undefined,
       onBaseData: (node, kind) => {

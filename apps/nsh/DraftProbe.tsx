@@ -108,17 +108,13 @@ mount(() => {
     }
     void Storage.setItem("opened-session", id);
   };
-  // A conversation already open, as opening one from the sidebar is held back here.
-  void Storage.getItem("open-second").then((open) => {
-    if (open !== "yes") return;
-    client.snapshot = { ...client.snapshot, selected: "second" };
-    publish();
-  });
   const checkout = signal("/synthetic/project/a");
   const checkoutMode = signal<boolean | undefined>(undefined);
   let account: string | null = null;
   let prepared = 0;
   void Storage.getItem("checkout-mode").then(async (mode) => {
+    // Seed an already open conversation before NativeApp takes its first snapshot.
+    if ((await Storage.getItem("open-second")) === "yes") client.snapshot.selected = "second";
     account = (await Storage.getItem("draft-account")) ?? null;
     if (account) {
       client.snapshot.agents[0]!.agentAccounts = true;
