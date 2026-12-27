@@ -343,3 +343,11 @@ in	the 1st item	第 1 项
 in	Check the 1st, 2nd, 3rd, 11th, 14th and 21st	检查第 1、2、3、11、14 和 21 项
 in	Check ticket 21ST	检查工单 21ST
 out	检查：/src/app.go	Check: /src/app.go
+out	启用/禁用	Enable/Disable	Enable or disable
+out	日本語/英語	Japanese/English
+out	修一下src/app.go里的bug	Fix the bug in src/app.go.
+out	请检查src/lib/app.go	Please check src/lib/app.go.
+out	TCP/IP协议	The TCP/IP protocol
+out	A/B测试	A/B testing
+out	检查https://example.org/src/app.go里的链接	Check the link in https://example.org/src/app.go.
+in	Check ./项目/src before editing.	编辑前检查 ./项目/src。

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/openvandra/vandra/internal/apppb"
 )
@@ -21,73 +22,30 @@ var shortAcronym = regexp.MustCompile(`^[A-Z]{2,5}$`)
 var numberedID = regexp.MustCompile(`#?(?:[a-zA-Z]+[0-9]|` + digits.String() + `[a-zA-Z])[a-zA-Z0-9]*`)
 var ordinal = regexp.MustCompile(`^(?:[0-9]*1[123]th|(?:[0-9]*[02-9])?(?:1st|2nd|3rd)|[0-9]*[04-9]th)$`)
 
-var pathToken = regexp.MustCompile(`(?:[\pL\pM\pN_.~:+@%-]*[/\\])+[\pL\pM\pN_.~+@%-]*`)
-var pathExtension = regexp.MustCompile(`\.[a-zA-Z0-9]+`)
+var pathWord = regexp.MustCompile(`(?:[\pL\pM\pN_.~+@%#-]*:?[/\\])+[\pL\pM\pN_.~+@%#-]*`)
+var pathStart = regexp.MustCompile(`^(?:[-_.][\w.~+@%#-]+:?)?[/\\]`)
 
-func nonASCII(r rune) bool { return r > unicode.MaxASCII }
+func nonASCIILetter(r rune) bool { return r > unicode.MaxASCII && unicode.IsLetter(r) }
 
-const pathSeparators = "_.~:+@%-"
-
-// A path mask must not absorb an instruction. Check the first component
-// only, so /项目/配置.json and ./资料/app.go remain unambiguous.
 func ambiguousPath(text string) bool {
-	for _, path := range pathToken.FindAllString(text, -1) {
-		first := strings.IndexAny(path, `/\`)
-		prefix, tail := path[:first], path[first+1:]
-		prefix = prefix[strings.LastIndexAny(prefix, pathSeparators)+1:]
-		if !strings.ContainsFunc(prefix, nonASCII) {
+	for _, word := range pathWord.FindAllString(text, -1) {
+		// A single slash can separate alternatives such as 启用/禁用.
+		left, right, _ := strings.Cut(word, "/")
+		if left != "" && right != "" &&
+			strings.TrimFunc(left, nonASCIILetter) == "" && strings.TrimFunc(right, nonASCIILetter) == "" {
 			continue
 		}
-		// A single slash between words can mean "or" (启用/禁用).
-		if tail != "" && strings.TrimLeftFunc(tail, nonLatinLetter) == "" {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-func unicodePaths(text string) []textSpan {
-	var paths []textSpan
-	for _, match := range pathToken.FindAllStringIndex(text, -1) {
-		start, end := match[0], match[1]
-		path := text[start:end]
-		if !strings.ContainsFunc(path, nonASCII) || strings.Contains(path, "://") {
-			continue
-		}
-		first, last := strings.IndexAny(path, `/\`), strings.LastIndexAny(path, `/\`)
-		// Only an explicit prefix separates a path from adjacent prose.
-		// A single slash between words can also mean "or".
-		if prefix := path[:first]; strings.ContainsFunc(prefix, nonASCII) {
-			switch {
-			case strings.HasSuffix(prefix, "."):
-				start += len(strings.TrimRight(prefix, "."))
-			case strings.HasSuffix(prefix, ":") && first >= 2 && prefix[first-2] < 0x80:
-				start += first - 2
-			case strings.ContainsAny(prefix, pathSeparators):
-				start += strings.LastIndexAny(prefix, pathSeparators) + 1
-			case first == last && !pathExtension.MatchString(path[last+1:]):
+		for i, r := range word {
+			if !nonASCIILetter(r) {
 				continue
 			}
-			path = text[start:end]
-			last = strings.LastIndexAny(path, `/\`)
-		}
-		name := path[last+1:]
-		if ext := pathExtension.FindAllStringIndex(name, -1); len(ext) != 0 {
-			stop := ext[len(ext)-1][1]
-			if stop < len(name) && name[stop] >= 0x80 {
-				end = start + last + 1 + stop
+			afterSlash := i > 0 && (word[i-1] == '/' || word[i-1] == '\\')
+			if afterSlash || pathStart.MatchString(word[i+utf8.RuneLen(r):]) {
+				return true
 			}
-		} else if len(name) > 0 && name[0] < 0x80 && strings.ContainsFunc(name, nonLatinLetter) && !strings.ContainsFunc(path[:last], nonASCII) {
-			continue
 		}
-		if !strings.ContainsFunc(text[start:end], nonASCII) {
-			continue
-		}
-		end = start + len(strings.TrimRight(text[start:end], "."))
-		paths = append(paths, textSpan{start, end})
 	}
-	return paths
+	return false
 }
 
 // A numeric pair is prose, not a path. Keep units next to their
@@ -208,7 +166,6 @@ func sortedSpans(spans []textSpan) []textSpan {
 
 func literalSpans(s, language string, parts []textSpan) []textSpan {
 	english := baseLanguage(language) == "en"
-	parts = append(parts, unicodePaths(s)...)
 	for _, match := range numberedID.FindAllStringIndex(s, -1) {
 		body := s[match[0]:match[1]]
 		if numericUnit.MatchString(body) || english && !strings.HasPrefix(body, "0") && ordinal.MatchString(body) {
@@ -232,6 +189,13 @@ func literalSpans(s, language string, parts []textSpan) []textSpan {
 		// A prose sentence can end in a URL, a mention or a path.
 		if !strings.HasSuffix(body, "/...") && !strings.HasSuffix(body, "()") {
 			body = strings.TrimRight(body, ".,;:!?)>]\"'`")
+		}
+		if body == "/" {
+			before, _ := utf8.DecodeLastRuneInString(s[:m[0]])
+			after, _ := utf8.DecodeRuneInString(s[m[0]+1:])
+			if nonASCIILetter(before) && nonASCIILetter(after) {
+				continue
+			}
 		}
 		if numericPair.MatchString(body) || shortAcronym.MatchString(body) {
 			continue

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/openvandra/vandra/internal/apppb"
@@ -87,7 +88,7 @@ func TestTranslationProtectedBoundaries(t *testing.T) {
 }
 
 func TestTranslationRejectsMarkerOnlyInstruction(t *testing.T) {
-	for _, instruction := range []string{"不要删除 `config.json`", "- 请不要删除/src/app.go"} {
+	for _, instruction := range []string{"不要删除 `config.json`", "- 请不要删除 ./src/app.go"} {
 		f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { return "⟦0⟧!", nil })
 		f.must("session.send", send(instruction))
 		view := awaitTranslation(t, f, func(view *translationView) bool {
@@ -108,7 +109,8 @@ func TestTranslationWholePathAndNumberedID(t *testing.T) {
 	})
 	settings := f.queueIndex(sid).Translation
 	for _, value := range []string{
-		"/项目/配置.json", "./src/配置.ts", `C:\项目\报告.txt`, "./资料/报告.md", "./资料/src/app.go", "/café", "/src/app.go",
+		"`/项目/配置.json`", "`./资料/app.go`", "`备份-2025/data.csv`", "`/café`",
+		"/src/app.go", "src/app.go", "TCP/IP", "A/B", "https://example.org/src/app.go",
 		"#0012", "#12", "0012", "A0012", "0012A", "A12B34", "#A0012", "0012B", "0012ms", "0B",
 		"12Q", "12MB3", "12ST", "0012th", "#A1/config.json", "#A1/dir/B2.txt",
 	} {
@@ -134,24 +136,30 @@ func TestTranslationWholePathAndNumberedID(t *testing.T) {
 }
 
 func TestTranslationPathBoundary(t *testing.T) {
-	f := translating(t, func(_ context.Context, req *apppb.TextRequest) (string, error) {
-		if !strings.Contains(req.Text, "启用") || !strings.Contains(req.Text, "禁用") {
-			t.Fatalf("sent an ambiguous instruction: %q", req.Text)
-		}
-		return strings.NewReplacer("启用", "Enable", "禁用", "Disable").Replace(req.Text), nil
+	var calls atomic.Int32
+	f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) {
+		calls.Add(1)
+		return "", errTranslation
 	})
-	settings := f.queueIndex(sid).Translation
 	for _, source := range []string{
 		"请不要删除/src/app.go，然后运行测试", "- 请不要删除/src/app.go，然后运行测试",
 		"先检查日志\n请不要删除/src/app.go，然后运行测试", "先看日志 请不要删除/src/app.go 后再运行测试",
-		"检查 资料/报告.md", "检查 资料/src/app.go", "vérifier/src/app.go puis tester",
-		"请不要删除/config.json", "  请不要删除/config.json", "检查/src/app.go", "检查/项目/配置.json",
-		"- 请不要删除/src/app.go", "请检查src/lib/app.go", "`run()`\n- 检查/src/app.go", "./src/app.go\n请检查src/lib/app.go",
+		"检查 资料/报告.md", "检查 资料/src/app.go", "`run()`\n- 检查/src/app.go",
+		"/项目/配置.json", "./资料/app.go", "./项目/src下面有哪些文件？", "./src/配置.ts",
+		`C:\项目\报告.txt`, `检查\src`, `启用\禁用`, "./资料/报告.md", "./资料/src/app.go",
+		"备份-2025/data.csv", "检查 备份-2025/data.csv", "备份_2025/data.csv", `备份.2025\data.csv`, "./备份-2025/data.csv",
+		`备份-C:\data.csv`, "café/src", "src/é", "A启用/禁用", "启用/禁用B", "启用/禁用/自动",
 	} {
-		if got, err := f.app.translate(f.ctx, sid, settings, "out", source, nil); err != errTranslation || got != "" {
-			t.Errorf("accepted an ambiguous path in %q", source)
+		f.must("session.send", send(source))
+		q := awaitTranslation(t, f, func(q *translationView) bool {
+			return q.Starting.GetTranslation().GetFailed() || len(f.agent.started) != 0
+		})
+		if calls.Load() != 0 || q.Starting.GetText() != source || f.session(sid).Turns != 0 || len(f.agent.started) != 0 {
+			t.Fatalf("expected an unsent draft for %q, calls=%d, draft=%v", source, calls.Load(), q.Starting)
 		}
+		f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: q.Starting.Id})
 	}
+	settings := f.queueIndex(sid).Translation
 	for _, tc := range [][3]string{
 		{"zh", "ja", "检查/src/app.go"},
 		{"ru", "de", "проверьте/src/app.go"},
@@ -162,7 +170,7 @@ func TestTranslationPathBoundary(t *testing.T) {
 		}
 	}
 	for _, source := range []string{
-		"`run()`", "`请不要删除/src/app.go`", "```txt\n检查/src/app.go\n```", "/项目/配置.json",
+		"`run()`", "`请不要删除/src/app.go`", "```txt\n检查/src/app.go\n```",
 		"https://example.org/lib", "./src/app.go", "- ./src/app.go\n- ./src/test.go",
 	} {
 		if got, err := f.app.translate(f.ctx, sid, settings, "out", source, nil); err != nil || got != source {
@@ -170,21 +178,9 @@ func TestTranslationPathBoundary(t *testing.T) {
 		}
 	}
 	files := []*apppb.Attachment{{Name: "中文说明.txt"}}
-	if got, err := f.app.translate(f.ctx, sid, settings, "out", files[0].Name, files); err != nil || got != files[0].Name {
+	path := "./" + files[0].Name
+	if got, err := f.app.translate(f.ctx, sid, settings, "out", path, files); err != nil || got != path {
 		t.Errorf("attachment name changed: %q, %v", got, err)
-	}
-	for _, prefix := range []string{"检查 ", "检查\n", "检查：", "检查:"} {
-		masked, restore := protectText(prefix+"资料/src/app.go", nil)
-		if masked != prefix+"⟦0⟧" {
-			t.Errorf("split a relative path: %q", masked)
-		}
-		answer := strings.Replace(prefix, "检查", "Check", 1)
-		if got, err := restore(answer + "⟦0⟧"); err != nil || got != answer+"资料/src/app.go" {
-			t.Errorf("lost the first component: %q, %v", got, err)
-		}
-	}
-	if got, err := f.app.translate(f.ctx, sid, settings, "out", "启用/禁用", nil); err != nil || got != "Enable/Disable" {
-		t.Errorf("ordinary alternatives failed: %q, %v", got, err)
 	}
 }
 

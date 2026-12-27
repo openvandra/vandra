@@ -247,7 +247,7 @@ func protectSpans(s string, files []*apppb.Attachment, spans []textSpan, keepLin
 // Mentions and identifiers are deliberately checked after unmasking.
 func visibleProse(s string, files []*apppb.Attachment) string {
 	parts, _ := verbatimSpans(s, files)
-	return withoutSpans(s, sortedSpans(append(parts, unicodePaths(s)...)))
+	return withoutSpans(s, sortedSpans(parts))
 }
 
 // Punctuation-separated identifiers (including Markdown reference

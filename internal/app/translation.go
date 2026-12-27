@@ -175,7 +175,7 @@ func (a *App) translate(ctx context.Context, id string, s *apppb.TranslationSett
 		masked, req.MarkerTypes, restore = protectSpans(text, files, literalSpans(text, source, parts), false, nil)
 	}
 	if !needsTranslation(masked, source, target) {
-		if direction == "out" && maskedSource(withoutSpans(prose, unicodePaths(prose)), source, target) {
+		if direction == "out" && maskedSource(prose, source, target) {
 			return "", errTranslation
 		}
 		return text, nil
