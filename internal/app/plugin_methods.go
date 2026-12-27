@@ -222,10 +222,10 @@ func (a *App) pluginInfo(ctx context.Context, peer keywire.Peer, args []byte) ([
 	if err != nil {
 		return nil, err
 	}
-	p, in, err := a.loadPlugin(ctx, m.Instance)
-	if err != nil {
-		return nil, err
+	if !plugin.ValidID(m.Instance) {
+		return nil, invalid("invalid plugin id")
 	}
+	p, in, loadErr := a.loadPlugin(ctx, m.Instance)
 	var target configTarget
 	out := &apppb.PluginDetail{}
 	err = a.update(ctx, func(tx state.Tx) error {
@@ -233,6 +233,13 @@ func (a *App) pluginInfo(ctx context.Context, peer keywire.Peer, args []byte) ([
 		target, err = a.configTarget(ctx, tx, peer, m.Scope, m.SessionId)
 		if err != nil {
 			return err
+		}
+		if loadErr != nil {
+			var rej *state.Rejection
+			if target.narrow && errors.As(loadErr, &rej) && rej.Code == "not_found" {
+				return forbidden()
+			}
+			return loadErr
 		}
 		c := p.config[in.ID]
 		if c.view(target) == nil {
@@ -243,9 +250,16 @@ func (a *App) pluginInfo(ctx context.Context, peer keywire.Peer, args []byte) ([
 		}
 		generation, err := p.configGeneration(tx, in.ID)
 		if err != nil {
+			var rej *state.Rejection
+			if target.narrow && errors.As(err, &rej) && rej.Code == "not_found" {
+				return forbidden()
+			}
 			return err
 		}
 		if generation != in.Generation.String() {
+			if target.narrow {
+				return forbidden()
+			}
 			return pluginError(plugin.ErrStaleGeneration)
 		}
 		x, err := c.snapshot(tx, in.ID, target)

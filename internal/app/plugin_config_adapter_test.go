@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -52,9 +53,10 @@ func TestPluginConfigSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	secretSet := false
 	read := func(tx state.Tx, s *apppb.Session) (configValues, error) {
 		data, ok, err := tx.Get("sample", s.GetId())
-		v := configValues{values: map[string]any{}, secrets: map[string]bool{"password": true}}
+		v := configValues{values: map[string]any{}, secrets: map[string]bool{"password": secretSet}}
 		if ok && err == nil {
 			err = json.Unmarshal(data, &v.values)
 		}
@@ -89,18 +91,28 @@ func TestPluginConfigSample(t *testing.T) {
 		t.Fatal("scope or condition ignored")
 	}
 	secret := configField(t, d.Config, "password")
-	if !secret.GetSecretSet() || secret.Editable || secret.Source != "" || secret.LocalJson != nil || secret.EffectiveJson != nil || secret.RestoreJson != nil {
+	if secret.GetSecretSet() || secret.Editable || secret.Reason != "This setting cannot be changed here yet." || secret.Source != "" || secret.LocalJson != nil || secret.EffectiveJson != nil || secret.RestoreJson != nil {
 		t.Fatal(secret)
 	}
+	// Saving normal settings works even when an optional secret is not set.
 	configApply(t, f, "sample", configEdit(d, `{"mode":"full","note":"text","account":"north","engine":"one"}`), false)
+	secretSet = true
 	d = info()
-	if !configField(t, d.Config, "note").Visible || string(configField(t, d.Config, "engine").EffectiveJson) != `"one"` {
+	if !configField(t, d.Config, "password").GetSecretSet() || !configField(t, d.Config, "note").Visible || string(configField(t, d.Config, "engine").EffectiveJson) != `"one"` {
 		t.Fatal("sample settings missing")
+	}
+	for i, secretEdit := range []*apppb.ConfigurePlugin{
+		configEdit(d, `{"password":"text"}`),
+		configEdit(d, "", "password"),
+	} {
+		if _, err := configCall(f, fmt.Sprintf("secret-edit-%d", i), secretEdit); err == nil || !strings.Contains(err.Error(), "cannot be changed here yet") {
+			t.Fatalf("secret edit %d error: %v", i, err)
+		}
 	}
 	for i, bad := range []*apppb.ConfigurePlugin{
 		configEdit(d, `{"account":"south"}`), configEdit(d, `{"engine":"two"}`),
 		configEdit(d, `{"account":"private"}`, "engine"), configEdit(d, "", "account"),
-		configEdit(d, `{"password":"text"}`), configEdit(d, "", "password"), configEdit(d, "", "mode"),
+		configEdit(d, "", "mode"),
 		configEdit(d, `{"mode":"brief","note":"new"}`), configEdit(d, `{"note":"123456789"}`),
 		configEdit(d, `{"path":"text"}`),
 	} {

@@ -436,6 +436,11 @@ export type ConfigurePlugin = Message<"vandra.app.v1.ConfigurePlugin"> & {
   schemaRevision: string;
 
   /**
+   * Compared against the current scope revision before applying edits.
+   * Legacy dedicated commands without a revision (such as node.compactPolicy
+   * and session.update) remain last-write-wins for older clients, and advance
+   * this same revision so a subsequent stale plugin.configure reports conflict.
+   *
    * @generated from field: string expected_revision = 6;
    */
   expectedRevision: string;

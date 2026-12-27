@@ -1908,6 +1908,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "expectedRevision": {
+                    "description": "Compared against the current scope revision before applying edits. Legacy dedicated commands without a revision (such as node.compactPolicy and session.update) remain last-write-wins for older clients, and advance this same revision so a subsequent stale plugin.configure reports conflict.",
                     "type": "string"
                   },
                   "generation": {

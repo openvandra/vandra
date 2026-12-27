@@ -103,6 +103,10 @@ message ConfigurePlugin {
   string scope = 3;
   string session_id = 4 [json_name = "session"];
   string schema_revision = 5;
+  // Compared against the current scope revision before applying edits.
+  // Legacy dedicated commands without a revision (such as node.compactPolicy
+  // and session.update) remain last-write-wins for older clients, and advance
+  // this same revision so a subsequent stale plugin.configure reports conflict.
   string expected_revision = 6;
   // Required at session scope. Omit at Node scope.
   string parent_revision = 7;

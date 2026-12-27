@@ -237,6 +237,11 @@ func TestPluginConfigAccess(t *testing.T) {
 	call(control, pluginListQuery, "whole", &apppb.ListPlugins{}, 403)
 	call(control, pluginListQuery, "cross", &apppb.ListPlugins{Scope: "session", SessionId: other}, 403)
 	call(control, pluginInfoQuery, "cross", &apppb.ReadPlugin{Instance: idlecompact.ID, Scope: "session", SessionId: other}, 403)
+	missingRefusal := call(control, pluginInfoQuery, "missing", &apppb.ReadPlugin{Instance: "not-installed", Scope: "session", SessionId: sid}, 403)
+	noConfigRefusal := call(control, pluginInfoQuery, "noconfig", &apppb.ReadPlugin{Instance: "sticky", Scope: "session", SessionId: sid}, 403)
+	if pluginJSON(missingRefusal) != pluginJSON(noConfigRefusal) {
+		t.Fatalf("narrow token distinguished missing vs unconfigurable plugin: %v vs %v", missingRefusal, noConfigRefusal)
+	}
 	out = call(control, pluginInfoQuery, "allowed", &apppb.ReadPlugin{Instance: idlecompact.ID, Scope: "session", SessionId: sid}, 200)
 	if out["config"] == nil || out["grants"] != nil || out["fresh"] != nil || !strings.Contains(pluginJSON(out), `"editable":true`) {
 		t.Fatal(out)
@@ -407,5 +412,31 @@ func TestPluginConfigThresholdSeparateFromWindow(t *testing.T) {
 	configApply(t, f, "session-clear", configEdit(configInfo(t, f, idlecompact.ID, sid), "", "compactThreshold"), false)
 	if s := f.session(sid); s.CompactWindow != 200_000 || s.CompactThreshold != nil {
 		t.Fatalf("window=%d threshold=%v", s.CompactWindow, s.CompactThreshold)
+	}
+}
+
+func TestPluginConfigLegacyLastWriteWinsConflictsStaleConfigure(t *testing.T) {
+	f, _ := idleFixture(t)
+	// Node scope: new client saves 240k, legacy node.compactPolicy overwrites to 180k
+	// (last-write-wins), and a stale plugin.configure with the 240k revision must conflict.
+	configApply(t, f, "node-new", configEdit(configInfo(t, f, idlecompact.ID, ""), `{"compactThreshold":240000}`), false)
+	staleNode := configInfo(t, f, idlecompact.ID, "")
+	f.must("node.compactPolicy", &apppb.CompactPolicy{CompactThreshold: proto.Int32(180000)})
+	nodeConflict := configApply(t, f, "node-stale", configEdit(staleNode, `{"compactThreshold":210000}`), true)
+	if string(configField(t, nodeConflict.Current, "compactThreshold").LocalJson) != "180000" {
+		t.Fatalf("node conflict current: %v", nodeConflict.Current)
+	}
+
+	// Session scope: new client saves 160k, legacy session.update overwrites to 120k,
+	// and a stale plugin.configure with the 160k revision must conflict.
+	configApply(t, f, "sess-new", configEdit(configInfo(t, f, idlecompact.ID, sid), `{"compactThreshold":160000}`), false)
+	staleSess := configInfo(t, f, idlecompact.ID, sid)
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, CompactThreshold: proto.Int32(120000)})
+	sessConflict := configApply(t, f, "sess-stale", configEdit(staleSess, `{"compactThreshold":150000}`), true)
+	if string(configField(t, sessConflict.Current, "compactThreshold").LocalJson) != "120000" {
+		t.Fatalf("session conflict current: %v", sessConflict.Current)
+	}
+	if s := f.session(sid); s.GetCompactThreshold() != 120_000 {
+		t.Fatalf("stale configure overwrote legacy write: %d", s.GetCompactThreshold())
 	}
 }

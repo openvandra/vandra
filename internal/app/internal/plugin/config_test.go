@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -36,6 +37,7 @@ func TestConfigManifestRefusesUnsupportedRules(t *testing.T) {
 		{`"maximum":5`, `"maximum":-1`},
 		{`"maximum":5`, `"maximum":9007199254740992`},
 		{`"default":0`, `"default":1.1`},
+		{`"default":0`, `"default":-0`},
 		{`"default":0`, `"default":6`},
 		{`"group":"main"`, `"group":"missing"`},
 		{`"field":"a"`, `"field":"missing"`},
@@ -47,6 +49,7 @@ func TestConfigManifestRefusesUnsupportedRules(t *testing.T) {
 		{`"scopes":["node"]`, `"scopes":["node"],"visibleWhen":{"field":"b","equals":0}`},
 		{`"enum":["blue","green"]`, `"enum":["blue","blue"]`},
 		{`"secret":true`, `"secret":true,"default":"leak"`},
+		{`"properties":{`, `"required":["d"],"properties":{`},
 		{`"maxLength":32,"secret":true,"x-ui":{`, `"maxLength":32,"x-ui":{"control":"model","provider":"c",`},
 		{`"maxLength":32,"secret":true,"x-ui":{`, `"maxLength":32,"x-ui":{"control":"unknown",`},
 		{`"secret":true`, `"secret":true,"enum":["leak"]`},
@@ -80,14 +83,35 @@ func TestConfigPatchIsStrictAndBounded(t *testing.T) {
 	if set, err := v.Patch([]byte(`{"a":false,"b":0}`), []string{"c"}); err != nil || set["a"] != false || set["b"] != json.Number("0") || len(set) != 3 {
 		t.Fatal(set, err)
 	}
-	for _, raw := range []string{`{}`, `null`, `1`, `{"a":true}{}`, `{"a":false,"a":true}`, `{"a":null}`, `{"d":"value"}`, `{"c":"red"}`, `{"c":"longer"}`, `{"b":-1}`, `{"b":1.5}`, `{"b":6}`, `{"b":false}`, `{"A":true}`, `{"b":0}` + strings.Repeat(" ", 6000)} {
+	for _, raw := range []string{`{}`, `null`, `1`, `{"a":true}{}`, `{"a":false,"a":true}`, `{"a":null}`, `{"d":"value"}`, `{"c":"red"}`, `{"c":"longer"}`, `{"b":-0}`, `{"b":1e1}`, `{"b":0.0}`, `{"b":-1}`, `{"b":1.5}`, `{"b":6}`, `{"b":false}`, `{"A":true}`, `{"b":0}` + strings.Repeat(" ", 6000)} {
 		if _, err := v.Patch([]byte(raw), nil); err == nil {
 			t.Errorf("accepted %.36s", raw)
 		}
+	}
+	if _, err := v.Patch([]byte(`{"d":"value"}`), nil); !errors.Is(err, ErrSecretNotEditable) {
+		t.Fatalf("secret set error: %v", err)
+	}
+	if _, err := v.Patch(nil, []string{"d"}); !errors.Is(err, ErrSecretNotEditable) {
+		t.Fatalf("secret unset error: %v", err)
 	}
 	for _, unset := range [][]string{{"a"}, {"b", "b"}, {"d"}, {"e"}} {
 		if _, err := v.Patch([]byte(`{"a":true}`), unset); err == nil {
 			t.Errorf("accepted unset %v", unset)
 		}
+	}
+	// Reject -0 in an integer visibleWhen condition and verify canonical 0 matches.
+	intCond := `{"type":"object","x-ui":{"version":1},"properties":{
+		"n":{"type":"integer","title":"N","minimum":0,"maximum":5,"default":0,"x-ui":{"scopes":["node"]}},
+		"extra":{"type":"boolean","title":"Extra","x-ui":{"scopes":["node"],"visibleWhen":{"field":"n","equals":0}}}
+	}}`
+	if _, err := compileConfig([]byte(strings.Replace(intCond, `"equals":0`, `"equals":-0`, 1))); err == nil {
+		t.Fatal("accepted -0 in visibleWhen")
+	}
+	ic, err := compileConfig([]byte(intCond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ic.Node.Visible("extra", map[string]any{"n": json.Number("0")}) || ic.Node.Visible("extra", map[string]any{"n": json.Number("1")}) {
+		t.Fatal("canonical integer visibleWhen mismatch")
 	}
 }

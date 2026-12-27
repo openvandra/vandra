@@ -10,6 +10,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -79,7 +80,10 @@ const (
 )
 
 var configName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,47}$`)
-var errConfig = errors.New("invalid plugin configuration")
+var (
+	errConfig            = errors.New("invalid plugin configuration")
+	ErrSecretNotEditable = errors.New("this setting cannot be changed here yet")
+)
 
 func compileConfig(raw []byte) (*Config, error) {
 	var s configSchema
@@ -101,7 +105,7 @@ func compileConfig(raw []byte) (*Config, error) {
 	}
 	for _, name := range s.Required {
 		f := s.Properties[name]
-		if f == nil || f.Required {
+		if f == nil || f.Required || f.Secret {
 			return nil, errConfig
 		}
 		f.Required = true
@@ -239,7 +243,8 @@ func (f *ConfigField) Accepts(value any) bool {
 		return f.Type == "boolean"
 	case json.Number:
 		n, err := v.Int64()
-		return err == nil && f.Type == "integer" && n >= -safeInteger && n <= safeInteger &&
+		return err == nil && string(v) == strconv.FormatInt(n, 10) && f.Type == "integer" &&
+			n >= -safeInteger && n <= safeInteger &&
 			(f.Minimum == nil || n >= *f.Minimum) && (f.Maximum == nil || n <= *f.Maximum)
 	case string:
 		return f.Type == "string" && !f.Secret && len(v) <= *f.MaxLength && plain(v) &&
@@ -266,14 +271,25 @@ func (v *ConfigView) Patch(raw []byte, unset []string) (map[string]any, error) {
 		return nil, errConfig
 	}
 	for name, value := range set {
-		if f := v.Fields[name]; f == nil || !f.Accepts(value) {
+		f := v.Fields[name]
+		if f == nil {
+			return nil, errConfig
+		}
+		if f.Secret {
+			return nil, ErrSecretNotEditable
+		}
+		if !f.Accepts(value) {
 			return nil, errConfig
 		}
 	}
 	for _, name := range unset {
 		_, dup := set[name]
-		if f := v.Fields[name]; dup || f == nil || f.Secret {
+		f := v.Fields[name]
+		if dup || f == nil {
 			return nil, errConfig
+		}
+		if f.Secret {
+			return nil, ErrSecretNotEditable
 		}
 		set[name] = nil
 	}

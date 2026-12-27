@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -102,7 +103,7 @@ func (c configAdapter) restriction(target configTarget, name string) string {
 		return target.reason
 	}
 	if c.view(target).Fields[name].Secret {
-		return "Use the dedicated credential settings."
+		return "This setting cannot be changed here yet."
 	}
 	if c.reason != nil {
 		return c.reason(target.session, name)
@@ -257,9 +258,6 @@ func (c configAdapter) validate(tx state.Tx, target configTarget, x configSnapsh
 	for _, name := range v.Names {
 		f := v.Fields[name]
 		if f.Secret {
-			if f.Required && !x.local.secrets[name] && !x.parent.secrets[name] {
-				return invalid("required credential is not set")
-			}
 			continue
 		}
 		value, ok := effective[name]
@@ -351,6 +349,9 @@ func (a *App) configurePlugin(ctx context.Context, call state.Call) error {
 		return setCallResult(call, mustMarshal(out))
 	}
 	patch, err := v.Patch(m.Set, m.Unset)
+	if errors.Is(err, plugin.ErrSecretNotEditable) {
+		return invalid("this setting cannot be changed here yet")
+	}
 	if err != nil {
 		return invalid("invalid plugin configuration patch")
 	}

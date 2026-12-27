@@ -769,9 +769,13 @@ type ConfigurePlugin struct {
 	Instance   string                 `protobuf:"bytes,1,opt,name=instance,proto3" json:"instance,omitempty"`
 	Generation string                 `protobuf:"bytes,2,opt,name=generation,proto3" json:"generation,omitempty"`
 	// Only "node" and "session" are accepted.
-	Scope            string `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`
-	SessionId        string `protobuf:"bytes,4,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
-	SchemaRevision   string `protobuf:"bytes,5,opt,name=schema_revision,json=schemaRevision,proto3" json:"schema_revision,omitempty"`
+	Scope          string `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`
+	SessionId      string `protobuf:"bytes,4,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
+	SchemaRevision string `protobuf:"bytes,5,opt,name=schema_revision,json=schemaRevision,proto3" json:"schema_revision,omitempty"`
+	// Compared against the current scope revision before applying edits.
+	// Legacy dedicated commands without a revision (such as node.compactPolicy
+	// and session.update) remain last-write-wins for older clients, and advance
+	// this same revision so a subsequent stale plugin.configure reports conflict.
 	ExpectedRevision string `protobuf:"bytes,6,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
 	// Required at session scope. Omit at Node scope.
 	ParentRevision string `protobuf:"bytes,7,opt,name=parent_revision,json=parentRevision,proto3" json:"parent_revision,omitempty"`
