@@ -145,6 +145,8 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 	return proto.Marshal(out)
 }
 
+const folderUnavailableNotice = "The latest message did not reach the agent because the session folder was unavailable."
+
 func terminalReadFailure(s *apppb.Session) bool {
 	return s.GetState() == apppb.SessionState_SESSION_STATE_IDLE && s.GetRetry() == nil && s.GetElsewhere() == nil &&
 		s.GetLastTurn().GetStatus() == apppb.TurnStatus_TURN_STATUS_FAILED

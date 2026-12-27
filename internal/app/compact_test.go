@@ -170,12 +170,10 @@ func TestReadColdFailureAfterCompaction(t *testing.T) {
 }
 
 func TestPendingMessageAfterPromotedCompaction(t *testing.T) {
-	for _, missing := range []bool{false, true} {
-		name := "available"
-		if missing {
-			name = "missing"
-		}
+	// A status code in a path is not a transient service failure.
+	for _, name := range []string{"available", "missing", "missing-503"} {
 		t.Run(name, func(t *testing.T) {
+			missing := name != "available"
 			f, g := newCompactFixture(t)
 			f.must("session.send", send("working"))
 			f.started("working")
@@ -184,7 +182,7 @@ func TestPendingMessageAfterPromotedCompaction(t *testing.T) {
 			g.release <- nil
 			f.started("compact")
 			if missing {
-				setCompactSession(f, func(s *apppb.Session) { s.Cwd = filepath.Join(s.Cwd, "missing") })
+				setCompactSession(f, func(s *apppb.Session) { s.Cwd = filepath.Join(s.Cwd, name) })
 			}
 			g.release <- nil
 			if !missing {
@@ -200,6 +198,9 @@ func TestPendingMessageAfterPromotedCompaction(t *testing.T) {
 					t.Fatal(f.turn(3))
 				}
 				return
+			}
+			if s := f.session(sid); s.Retry != nil || s.LastTurn.GetContinued() {
+				t.Errorf("missing folder scheduled a retry: %v", s.Retry)
 			}
 			page := readOne(f, "")
 			if len(page.Turns) != 1 || page.Before == "" {

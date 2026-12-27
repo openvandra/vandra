@@ -24,6 +24,10 @@ type Host struct {
 	// draining refuses new runs, as busy, while those running finish
 	// before the process restarts for an update.
 	draining bool
+	stopped  bool
+	runs     sync.WaitGroup
+	cutoff   context.Context
+	force    context.CancelFunc
 	// name is what borrowers call this Exit: the lending machine's name.
 	name string
 	// hideErrors keeps the engine's own words of a failure from borrowers.
@@ -39,7 +43,8 @@ func OpenHost(dir string) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Host{file: f, records: records, turns: map[string]map[*hostTurn]struct{}{}}, nil
+	cutoff, force := context.WithCancel(context.Background())
+	return &Host{file: f, records: records, turns: map[string]map[*hostTurn]struct{}{}, cutoff: cutoff, force: force}, nil
 }
 func refused() error {
 	return &state.Rejection{Code: "forbidden", Message: "Exit grant does not allow this request"}

@@ -50,7 +50,7 @@ func unrecordedNotice(code string) string {
 	case "earlier_work":
 		return "Earlier work is still using different settings. Wait for it to finish or stop it before resending your message."
 	case "folder_unavailable":
-		return "The latest message did not reach the agent because the session folder was unavailable."
+		return folderUnavailableNotice
 	default:
 		return "The latest turn failed without recording a message in the transcript."
 	}

@@ -45,6 +45,9 @@ func init() {
 	go func() { _, _ = io.Copy(io.Discard, os.Stdin); cancel() }()
 	e := standaloneEngine{Providers: fixtureExitProviders{dir: dir}, entered: make(chan struct{}), ended: make(chan struct{})}
 	err := RunExit(ctx, ExitConfig{Dir: dir, NodeHosted: true, Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context) (ExitServices, error) {
+		if mode, err := os.ReadFile(filepath.Join(dir, "shutdown-mode")); err == nil {
+			return shutdownTestServices(dir, string(mode), e)
+		}
 		return ExitServices{Server: exit.Server{Engines: e, Providers: e, Catalog: e, Limits: e}, Status: func(context.Context) (string, error) {
 			if os.Getenv("CLAUDE_CONFIG_DIR") != "/synthetic/claude" || os.Getenv("CODEX_HOME") != "/synthetic/codex" {
 				return "wrong native home", nil

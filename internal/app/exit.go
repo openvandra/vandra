@@ -63,6 +63,6 @@ func (q engineLister) Query(ctx context.Context, p keywire.Peer, args []byte) ([
 	return (exit.Lister{Server: q.a.exitServer()}).Query(ctx, p, args)
 }
 
-func (b exitAdapter) Begin(ctx context.Context, _ keywire.Peer, _ *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage), error) {
-	return ctx, func(*apppb.BridgeUsage) {}, nil
+func (b exitAdapter) Begin(ctx context.Context, _ keywire.Peer, _ *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage) bool, error) {
+	return ctx, func(*apppb.BridgeUsage) bool { return true }, nil
 }

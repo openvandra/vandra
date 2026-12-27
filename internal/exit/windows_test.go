@@ -1,8 +1,11 @@
 package exit
 
 import (
+	"context"
+	"log/slog"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 
 	"github.com/openvandra/vandra/internal/apppb"
 	"github.com/openvandra/vandra/internal/bridge"
@@ -117,4 +120,69 @@ func TestCatalogScopesLearnedWindows(t *testing.T) {
 	if len(w.listed(e)) != 3 || len(w.of("agent")) != 3 {
 		t.Fatal("wrong catalog")
 	}
+}
+
+type stalledWindowLog struct {
+	slog.Handler
+	counts  chan uint64
+	release chan struct{}
+}
+
+func (h stalledWindowLog) Handle(_ context.Context, r slog.Record) error {
+	if r.Message != "Exit model windows not kept" {
+		return nil
+	}
+	var count uint64
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "count" {
+			count = a.Value.Uint64()
+		}
+		return true
+	})
+	h.counts <- count
+	<-h.release
+	return nil
+}
+
+func TestWindowSaveFailuresShareOneWriter(t *testing.T) {
+	db, err := OpenDatabase(filepath.Join(t.TempDir(), "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		const burst = 64
+		h := stalledWindowLog{slog.Default().Handler(), make(chan uint64, burst+1), make(chan struct{})}
+		defer slog.SetDefault(slog.Default())
+		slog.SetDefault(slog.New(bridge.FilterDiagnostics(h)))
+
+		// A failed account change is retried on every probe.
+		w := Windows{database: db}
+		fail := func() {
+			if w.SignedIn("gate", "synthetic") {
+				t.Error("saved to a closed database")
+			}
+		}
+		fail()
+		synctest.Wait()
+		if len(h.counts) != 1 {
+			t.Error("missing initial window failure")
+		}
+		for range burst {
+			fail()
+		}
+		synctest.Wait()
+		// Each call to Handle stays blocked in its own goroutine.
+		blocked := len(h.counts)
+		close(h.release)
+		synctest.Wait()
+		if blocked != 1 {
+			t.Errorf("blocked log writers = %d, want 1", blocked)
+		}
+		if len(h.counts) != 2 || <-h.counts != 1 || <-h.counts != burst {
+			t.Errorf("want the initial failure and one report of %d more", burst)
+		}
+	})
 }

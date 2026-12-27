@@ -13,7 +13,7 @@ import (
 type Grants interface {
 	Peer(keywire.Peer) error
 	Open(keywire.Peer, *apppb.EngineOpen) error
-	Begin(context.Context, keywire.Peer, *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage), error)
+	Begin(context.Context, keywire.Peer, *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage) (saved bool), error)
 	Use(context.Context, string, string) error
 	AnswersBridges(context.Context, string) (allowed, own bool)
 }
