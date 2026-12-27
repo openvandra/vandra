@@ -166,8 +166,15 @@ import { HandoffWelcome } from "./TemporaryDevice.tsx";
 import { TranscriptFind } from "./TranscriptFind.tsx";
 import { TranscriptLoading } from "./TranscriptLoading.tsx";
 import { TranscriptReading } from "./TranscriptReading.tsx";
+import {
+  DeliveryNotice,
+  TranslationButton,
+  TranslationState,
+  TranslationView,
+} from "./Translation.tsx";
 import { TurnFailure } from "./TurnFailure.tsx";
 import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
+import { outgoingCopy } from "./translation.ts";
 import { sessionNote } from "./turnNote.ts";
 import {
   elsewhereSince,
@@ -202,6 +209,7 @@ interface Props {
   agent: Agent | undefined;
   // providers are its agent's.
   providers: Provider[];
+  translationProviders?: Provider[];
   limits: PlanLimits;
   project: AppProject | undefined;
   requests: Request[];
@@ -242,6 +250,7 @@ export function SessionView({
   session,
   agent,
   providers,
+  translationProviders = providers,
   limits,
   project,
   requests: all,
@@ -529,7 +538,10 @@ export function SessionView({
     shownBefore.current = next;
     return next;
   }, [items, base, epoch, live, records, session, queue.starting]);
-  const composerHistory = useMemo(() => sentMessageHistory(shown), [shown]);
+  const composerHistory = useMemo(
+    () => sentMessageHistory(shown, undefined, queue.translations),
+    [shown, queue.translations],
+  );
   // openCall takes the reader to a tool call, opened: e.g. a subagent's,
   // whose details show what it did.
   const setFold = useSetFold();
@@ -711,10 +723,11 @@ export function SessionView({
     const row = shown[i];
     if (!point || row?.kind !== "user") return;
     const sent = records.find((r) => r.id === point.turn)?.attachments ?? [];
+    const original = outgoingCopy(queue.translations, row.entry.text, row.turn);
     setEditing(point);
     composer.current?.edit(
-      row.entry.text,
-      sent.map(({ blob, name, at }) => ({ blob, name, at })),
+      original?.text ?? row.entry.text,
+      sent.map(({ blob, name, at }, i) => ({ blob, name, at: original?.positions[i] ?? at })),
     );
   };
   const editRef = useRef(editNow);
@@ -997,7 +1010,7 @@ export function SessionView({
       </>
     );
   }
-  return (
+  const conversationView = (
     <NameVia value={nameVia}>
       <MentionHere value={nodeKey}>
         <AgentAppHeader
@@ -1006,6 +1019,15 @@ export function SessionView({
             <>
               {/* Out of reach, the sidebar says so; this says only a catch-up. */}
               {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
+              {!temporary && !agent?.terminal && (
+                <TranslationButton
+                  client={client}
+                  session={session.id}
+                  current={queue.translation}
+                  providers={translationProviders}
+                  preferred={session.provider}
+                />
+              )}
               {queue.flow.length > 0 && (
                 <FlowProgressButton
                   loadEarlier={loadEarlier}
@@ -1216,6 +1238,31 @@ export function SessionView({
                               />
                             </MessageScrollerItem>
                           ))}
+                          {queue.steering.map(
+                            (entry) =>
+                              entry.translation && (
+                                <MessageScrollerItem key={entry.translation.attempt}>
+                                  <TranslationState
+                                    key={entry.translation.attempt}
+                                    client={client}
+                                    session={session.id}
+                                    commands={commands}
+                                    onLoad={(text, attachments) =>
+                                      composer.current?.load(text, attachments)
+                                    }
+                                    entry={entry}
+                                    showText
+                                  />
+                                </MessageScrollerItem>
+                              ),
+                          )}
+                          {queue.translations
+                            .filter((v) => v.uncertain || v.delivering)
+                            .map((v) => (
+                              <MessageScrollerItem key={`unconfirmed:${v.entry}`}>
+                                <DeliveryNotice client={client} session={session.id} copy={v} />
+                              </MessageScrollerItem>
+                            ))}
                           {sessionReviews.map((review) => (
                             <MessageScrollerItem
                               key={`review:${review.id}`}
@@ -1229,18 +1276,33 @@ export function SessionView({
                               <RequestWaiting request={current} />
                             </MessageScrollerItem>
                           )}
-                          {(working || (session.retry && !session.retry.limit)) && (
+                          {queue.starting?.translation ? (
                             <MessageScrollerItem>
-                              {queue.waitingForMemory ? (
-                                <Marker role="status">
-                                  <MarkerContent>{t("resources.waiting")}</MarkerContent>
-                                </Marker>
-                              ) : summarizing ? (
-                                <MessageDivider running>{t("compaction.running")}</MessageDivider>
-                              ) : (
-                                <PendingTurn since={since} />
-                              )}
+                              <TranslationState
+                                key={queue.starting.translation.attempt}
+                                client={client}
+                                session={session.id}
+                                commands={commands}
+                                onLoad={(text, attachments) =>
+                                  composer.current?.load(text, attachments)
+                                }
+                                entry={queue.starting}
+                              />
                             </MessageScrollerItem>
+                          ) : (
+                            (working || (session.retry && !session.retry.limit)) && (
+                              <MessageScrollerItem>
+                                {queue.waitingForMemory ? (
+                                  <Marker role="status">
+                                    <MarkerContent>{t("resources.waiting")}</MarkerContent>
+                                  </Marker>
+                                ) : summarizing ? (
+                                  <MessageDivider running>{t("compaction.running")}</MessageDivider>
+                                ) : (
+                                  <PendingTurn since={since} />
+                                )}
+                              </MessageScrollerItem>
+                            )
                           )}
                           {session.exitSwapWarning && (
                             <MessageScrollerItem>
@@ -1399,6 +1461,7 @@ export function SessionView({
                   </div>
                 )}
                 <QueuedMessages
+                  client={client}
                   canSteer={queue.entries.some((entry) => !entry.flowStep)}
                   session={session}
                   queue={queue.entries}
@@ -1419,6 +1482,11 @@ export function SessionView({
         </ShareSelectionContext>
       </MentionHere>
     </NameVia>
+  );
+  return (
+    <TranslationView settings={queue.translation} copies={queue.translations}>
+      {conversationView}
+    </TranslationView>
   );
 }
 
@@ -1455,7 +1523,7 @@ const ConversationRow = memo(function ConversationRow({
   return (
     <MessageScrollerItem messageId={id}>
       {row.kind === "user" ? (
-        <UserMessage entry={row.entry} {...(onEdit ? { onEdit } : {})} />
+        <UserMessage turn={row.turn} entry={row.entry} {...(onEdit ? { onEdit } : {})} />
       ) : row.kind === "compaction" ? (
         <Compaction entry={row.entry} />
       ) : (

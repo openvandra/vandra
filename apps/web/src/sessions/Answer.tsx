@@ -7,7 +7,15 @@ import { Markdown } from "./Markdown.tsx";
 
 // Answer is what the agent said: a long answer with its outline, to read
 // on its own too.
-export const Answer = memo(function Answer({ text, live }: { text: string; live: boolean }) {
+export const Answer = memo(function Answer({
+  text,
+  live,
+  source,
+}: {
+  text: string;
+  live: boolean;
+  source?: string | undefined;
+}) {
   const t = useMessages();
   const [reading, setReading] = useState(false);
   const labels = {
@@ -22,7 +30,7 @@ export const Answer = memo(function Answer({ text, live }: { text: string; live:
   return (
     <>
       <MessageOutline onOpen={() => setReading(true)} labels={labels}>
-        <Markdown text={text} streaming={live} showPaths />
+        <Markdown text={text} streaming={live} source={source} showPaths />
       </MessageOutline>
       <MessageReader
         open={reading}
@@ -48,7 +56,7 @@ export const Answer = memo(function Answer({ text, live }: { text: string; live:
           } satisfies MessageReaderLabels
         }
       >
-        <Markdown text={text} streaming={false} showPaths />
+        <Markdown text={text} streaming={false} source={source} showPaths />
       </MessageReader>
     </>
   );

@@ -49,6 +49,7 @@ const appName = "vandra"
 const presenceService = 17
 
 type Config struct {
+	ProcessText   app.TextProcessor
 	SessionLimits app.SessionLimits
 	// AdmissionPlugins declares external admission verifier commands.
 	AdmissionPlugins []AdmissionPlugin
@@ -206,6 +207,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer func() { _ = durable.Close() }()
 	application := app.New(cfg.Agents...)
+	application.ProcessText = cfg.ProcessText
 	if cfg.Updates != nil {
 		application.Version = cfg.Updates.Version
 	}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -100,13 +101,14 @@ func (a *App) unqueueCmd(_ context.Context, c state.Call) error {
 
 func (a *App) unqueueCall(c state.Call, m *apppb.Unqueue) error {
 	var result apppb.UnqueueResult
-	if err := a.unqueue(c.Tx, m, &result, device(c.Peer)); err != nil {
+	if err := a.unqueue(c.Tx, m, &result, c.Peer); err != nil {
 		return err
 	}
 	return setCallResult(c, mustMarshal(&result))
 }
 
-func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult, owner bool) error {
+func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult, peer keywire.Peer) error {
+	owner := device(peer)
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
 		return err
@@ -128,6 +130,12 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 	q, err := loadQueue(tx, s.GetId())
 	if err != nil {
 		return err
+	}
+	if !m.Run {
+		q, err = a.restoreForRemoval(q, s, m.Id)
+		if err != nil {
+			return err
+		}
 	}
 	e, err := q.queued(m.GetId())
 	if err != nil {
@@ -187,6 +195,31 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 			return err
 		}
 		return q.remove(e)
+	}
+	held := stoppedDraft(e)
+	if m.OriginalAttempt != "" {
+		if !owner && !ownsGuest(e.Guest, peer) {
+			return forbidden()
+		}
+		if !held || !originalOnly(q.index.Translation) || e.Translation.Attempt != m.OriginalAttempt {
+			return &state.Rejection{Code: "conflict", Message: "the untranslated draft changed"}
+		}
+		q.acceptOriginal(e)
+	} else if held {
+		if originalOnly(q.index.Translation) {
+			return invalid("choose Send original for this draft")
+		}
+		e.Translation, err = q.newDraft(s, e.Text)
+		if err != nil {
+			return err
+		}
+	}
+	// The entry lives outside the index. Save its release even if a busy
+	// turn or compaction defers dispatch without changing the queue order.
+	if held {
+		if err := q.put(e); err != nil {
+			return err
+		}
 	}
 	idle := s.GetState() == apppb.SessionState_SESSION_STATE_IDLE
 	c, err := q.choose(s, e)

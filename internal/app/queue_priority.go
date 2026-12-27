@@ -58,6 +58,10 @@ func (a *App) dispatchChoice(q *sessionQueue, s *apppb.Session, c queueChoice, r
 	if c.next == nil {
 		return nil
 	}
+	if stoppedDraft(c.next) {
+		q.index.Paused = true
+		return q.save()
+	}
 	if !c.urgent {
 		if reason == apppb.StartReason_START_REASON_CANCEL_COMPACT || q.index.Paused {
 			return nil

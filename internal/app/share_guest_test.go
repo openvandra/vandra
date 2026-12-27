@@ -23,7 +23,7 @@ func TestGuestNamespaceLevelsAndQueueOwnership(t *testing.T) {
 	}
 	_, err = f.ReadGuestLog(f.ctx, view, prefix(message)+"/live", 0, 10, 1<<20)
 	refused(t, "forbidden", err)
-	for _, name := range []string{prefix(message), prefix(message) + "/requests", "sessions", "requests", "connections", "turns/" + sessionID, "queue/" + sessionID, prefix(view) + "/private"} {
+	for _, name := range []string{prefix(message), prefix(message) + "/requests", "sessions", "requests", "connections", "turns/" + sessionID, "queue/" + sessionID, "translations/" + sessionID, prefix(view) + "/private"} {
 		_, err := f.ReadGuestEntities(f.ctx, view, name, 0, 10, 1<<20)
 		refused(t, "forbidden", err)
 	}

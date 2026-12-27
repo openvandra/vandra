@@ -1,6 +1,48 @@
 // Every string the UI shows, by key, so that translations can be added
 // without touching components.
 export const en = {
+  "translation.title": "Conversation translation",
+  "translation.intro":
+    "Write in your language and read translated replies. The agent receives the translated message.",
+  "translation.enable": "Turn on",
+  "translation.disable": "Turn off translation",
+  "translation.mine": "My language",
+  "translation.ai": "Agent language",
+  "translation.other": "Other…",
+  "translation.custom": "Enter a language name or tag",
+  "translation.invalid": "Unknown language. Try its native name or language tag.",
+  "translation.shared": "These settings apply to everyone in this conversation.",
+  "translation.provider": "Translation provider",
+  "translation.choose": "Choose a provider",
+  "translation.model": "Choose a model",
+  "translation.cost":
+    "Messages and replies go to {provider} ({model}). Each request takes about 2–3 seconds and uses about 150 prompt tokens plus the input and output. Replies are translated one block per request.",
+  "translation.setup":
+    "First add a Chat Completions endpoint in Providers. Local servers can work without a key.",
+  "translation.error":
+    "Could not confirm this change. Check your connection, languages and provider.",
+  "translation.by": "Translated by {provider} ({model})",
+  "translation.delivering": "Sending to the agent…",
+  "translation.hold":
+    "Changing settings updates unsent translations. If you turn translation off, you can move drafts to the composer or send the originals.",
+  "translation.unsentAt": "Message {position} not sent",
+  "translation.originalChoice": "Choose Send original to send this draft without translation.",
+  "translation.unknown": "Could not confirm delivery. Check the conversation before sending again.",
+  "translation.rejected": "Could not apply this choice. Check translation settings or refresh.",
+  "translation.failed": "Translation failed. Message not sent.",
+  "translation.unclosedFence":
+    "The code block is missing its closing delimiter. Add it before sending again.",
+  "translation.retry": "Retry",
+  "translation.sendOriginal": "Send original",
+  "translation.sending": "Translating before sending…",
+  "translation.hideSent": "Hide sent text",
+  "translation.showSent": "Show sent text",
+  "translation.fallback":
+    "Translation failed. Affected sections are shown in the original language.",
+  "translation.original": "Original",
+  "translation.translated": "Translated",
+  "translation.showTranslation": "Show translation",
+  "translation.showOriginal": "Show original",
   "lending.title": "Lending",
   "lending.label": "For",
   "lending.labelPlaceholder": "Alice",
@@ -1522,6 +1564,7 @@ export const en = {
   "queue.less": "Show less",
   "queue.manage": "Manage queue",
   "queue.move": "Move message {position}",
+  "queue.moveToComposer": "Move to composer",
   "queue.edit": "Edit",
   "queue.sendNow": "Send now",
   "queue.sendNext": "Send next",

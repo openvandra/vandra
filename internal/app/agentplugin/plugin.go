@@ -41,10 +41,11 @@ const (
 // interfaces are those the plugin declares. It starts the plugin again,
 // at the next call, if its process ends.
 type Plugin struct {
-	name string
-	argv []string
-	init Init
-	log  *slog.Logger
+	textOnly bool
+	name     string
+	argv     []string
+	init     Init
+	log      *slog.Logger
 
 	mu      sync.Mutex
 	c       *conn
@@ -138,7 +139,11 @@ func (p *Plugin) connLocked(ctx context.Context) (*conn, error) {
 	}()
 	exited := make(chan error, 1)
 	c := newConn(stdout, stdin, p.handle)
-	c.arrive = p.arrive
+	if p.textOnly {
+		c.handle = refuseTextCall
+	} else {
+		c.arrive = p.arrive
+	}
 	c.abort = sync.OnceFunc(func() {
 		_ = cmd.Process.Kill()
 		_ = stdout.Close()
@@ -176,6 +181,16 @@ func (p *Plugin) connLocked(ctx context.Context) (*conn, error) {
 	defer cancel()
 	// Initialization holds the same lock as shutdown.
 	defer context.AfterFunc(start, c.abort)()
+	if p.textOnly {
+		var reply apppb.TextProtocol
+		err := c.call(start, "initialize", &apppb.TextProtocol{Protocol: textProtocol}, &reply)
+		if err != nil || reply.Protocol != textProtocol {
+			c.abort()
+			return nil, errText
+		}
+		p.c, p.stdin = c, stdin
+		return c, nil
+	}
 	var info apppb.PluginInfo
 	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, LegacyIds: p.init.LegacyIDs, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path, Version: p.init.Version}, &info); err != nil {
 		c.abort()

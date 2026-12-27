@@ -92,6 +92,7 @@ func (o *output) Live(l Live) error {
 		}
 		return nil
 	}
+	t.replies.offer(l.Item, false)
 	item := l.Item.GetId()
 	a.dropLive(t, item)
 	if l.Replaces != "" {

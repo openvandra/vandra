@@ -96,6 +96,17 @@ func ended(r *apppb.Turn, o *apppb.TurnOutcome, epoch []byte, head uint64) {
 // finishTurn applies the outcome to the flow and reports it in the same
 // transaction, including when a turn could not start or was abandoned.
 func (a *App) finishTurn(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
+	// Both an interrupted turn on restart and a lost acknowledgement
+	// leave this receipt outstanding. Neither case is safe to replay.
+	if id := r.GetUnconfirmedSteer(); id != 0 {
+		q, err := loadQueue(tx, s.Id)
+		if err != nil {
+			return err
+		}
+		if err := q.settleTranslation(id, apppb.SentMessage_STATE_UNCONFIRMED); err != nil {
+			return err
+		}
+	}
 	if _, pooled, err := activePoolTurn(tx, s.GetId(), r.GetId()); err != nil {
 		return err
 	} else if pooled {
@@ -174,6 +185,21 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 	stopped(s)
 	s.CompactedBefore, s.LastCompacted = s.LastCompacted, false
 	s.LastTurn = o
+	if err := a.returnUnsent(tx, s.Id, true); err != nil {
+		return err
+	}
+	if q.Translation != nil {
+		return saveSession(tx, s)
+	}
+	queue, err := loadQueue(tx, s.Id)
+	if err != nil {
+		return err
+	}
+	if queue.starting() != nil {
+		if err := queue.clearStarting(turnID(s.Turns + 1)); err != nil {
+			return err
+		}
+	}
 	if err := a.settleCarried(tx, s.GetId(), q.GetMessages(), apppb.TurnStatus_TURN_STATUS_FAILED, "", msg); err != nil {
 		return err
 	}

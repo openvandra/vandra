@@ -104,6 +104,7 @@ import {
 } from "./SessionComposer.tsx";
 import { SessionTools } from "./SessionTools.tsx";
 import { ShareEnded } from "./ShareEnded.tsx";
+import { DeliveryNotice, TranslationState, TranslationView } from "./Translation.tsx";
 import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
 import { turnRecords } from "./turns.ts";
 import { keyedFiles, UserMessage } from "./UserMessage.tsx";
@@ -247,10 +248,19 @@ function GuestContent({
   );
   const composerHistory = useMemo(
     () =>
-      sentMessageHistory(shown, (guest) =>
-        ownsGuest(guest, shared.id, guests.identity.network, guests.identity.keypair.publicKey),
+      sentMessageHistory(
+        shown,
+        (guest) =>
+          ownsGuest(guest, shared.id, guests.identity.network, guests.identity.keypair.publicKey),
+        view.translations,
       ),
-    [shown, shared.id, guests.identity.network, guests.identity.keypair.publicKey],
+    [
+      shown,
+      shared.id,
+      guests.identity.network,
+      guests.identity.keypair.publicKey,
+      view.translations,
+    ],
   );
   const taskIndex = useTasks(shown, view.backgroundCalls, view.session?.asks ?? noAsksSent);
   const [notice, setNotice] = useState("");
@@ -508,7 +518,7 @@ function GuestContent({
         <EmptyNote label="***" />
       </>
     );
-  return (
+  const conversationView = (
     <ImagesContext value={cache}>
       <TasksContext value={taskIndex}>
         <AgentAppHeader
@@ -581,7 +591,7 @@ function GuestContent({
                       return (
                         <MessageScrollerItem key={id} messageId={id}>
                           {row.kind === "user" ? (
-                            <UserMessage entry={row.entry} />
+                            <UserMessage entry={row.entry} turn={row.turn} />
                           ) : row.kind === "compaction" ? (
                             <Compaction entry={row.entry} />
                           ) : (
@@ -653,9 +663,65 @@ function GuestContent({
             </MessageScrollerProvider>
             {actions.send && (
               <AgentAppDock>
+                {view.translation && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("translation.by", {
+                      provider: view.translation.name,
+                      model: view.translation.model,
+                    })}
+                  </p>
+                )}
+                {view.translations
+                  .filter((v) => v.uncertain || v.delivering)
+                  .map((v) => (
+                    <DeliveryNotice
+                      key={v.entry.toString()}
+                      client={client}
+                      session={session.id}
+                      copy={v}
+                    />
+                  ))}
+                {view.queued.map(
+                  (entry) =>
+                    entry.translation?.failed &&
+                    own(entry.guest) && (
+                      <TranslationState
+                        key={entry.translation.attempt}
+                        entry={entry}
+                        showText
+                        client={client}
+                        session={session.id}
+                        commands={commands}
+                        onLoad={(text, attachments) => composer.current?.load(text, attachments)}
+                      />
+                    ),
+                )}
+                {view.starting?.translation &&
+                  (own(view.starting.guest) ? (
+                    <TranslationState
+                      key={view.starting.translation.attempt}
+                      entry={view.starting}
+                      client={client}
+                      session={session.id}
+                      commands={commands}
+                      onLoad={(text, attachments) => composer.current?.load(text, attachments)}
+                    />
+                  ) : (
+                    !view.starting.translation.failed && (
+                      <p role="status" className="text-sm text-muted-foreground">
+                        {t("translation.sending")}
+                      </p>
+                    )
+                  ))}
                 <QueuedMessages
+                  client={client}
+                  own={own}
                   session={session}
-                  queue={view.queued}
+                  queue={
+                    view.translationFailures.length
+                      ? view.queued.filter((entry) => !entry.translation?.failed)
+                      : view.queued
+                  }
                   commands={commands}
                   canReorder={false}
                   canSteer={stoppable}
@@ -682,6 +748,11 @@ function GuestContent({
         />
       </TasksContext>
     </ImagesContext>
+  );
+  return (
+    <TranslationView settings={view.translation} copies={view.translations}>
+      {conversationView}
+    </TranslationView>
   );
 }
 

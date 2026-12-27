@@ -69,6 +69,17 @@ service Vandra {
   };
 
   option (surface) = {
+    name: "translations/"
+    prefix: true
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.TranslationCopy"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Translation copies for a session. The translations and pending rows "
+      "are TranslationCache directories for display and outstanding deliveries."
+  };
+
+  option (surface) = {
     name: "requests"
     kind: SURFACE_KIND_COLLECTION
     row: "vandra.app.v1.Request"
@@ -1282,6 +1293,27 @@ service Vandra {
       description:
         "Changes the text of a message waiting in a session's queue; answers "
         "nothing."
+    };
+  }
+
+  rpc SessionTranslation(.vandra.app.v1.SetTranslation) returns (.vandra.app.v1.TranslationStatus) {
+    option (method) = {
+      name: "session.translation"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description: "Read or change this session's translation settings and inspect recent translations."
+    };
+  }
+
+  rpc QueueTranslate(.vandra.app.v1.ResolveTranslation) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "queue.translate"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MESSAGE
+      description: "Retry a failed translation or explicitly send that entry unchanged."
     };
   }
 

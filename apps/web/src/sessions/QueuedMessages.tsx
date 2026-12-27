@@ -1,8 +1,12 @@
 import { ArrowShrink02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import {
+  API,
   type AppCommands,
+  command,
   decodeUnqueueResult,
+  type Guest,
   type QueuedMessage,
   type SentFile,
   type Session,
@@ -10,6 +14,7 @@ import {
 } from "@vandra/app";
 import { useState } from "react";
 import { ComposerQueue, type ComposerQueueLabels } from "@/components/composer-queue";
+import { Button } from "@/components/ui/button";
 import { t } from "../shared/messages.ts";
 import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
@@ -19,20 +24,25 @@ import { MessagePartyTitle } from "./MessageParties.tsx";
 import { messageEnvelope } from "./messageEnvelope.ts";
 import { queuedImages, queueThumbs } from "./queuedAttachments.ts";
 import { queuedRefs } from "./queuedRefs.ts";
+import { canSendOriginal, needsOriginalChoice } from "./translation.ts";
 
 // QueuedMessages shows what was sent during a turn and waits for it to end,
 // to edit in place or back in the composer, reorder, drop, or send now:
 // into the running turn, with canSteer, or as the next turn once nothing
 // runs. A turn that did not complete leaves the queue waiting for the user.
 export function QueuedMessages({
+  client,
   session,
   queue,
   commands,
   onLoad,
+  own,
   canReorder = true,
   canSteer = true,
   waitingFor,
 }: {
+  client: Remote;
+  own?: (guest: Guest | undefined) => boolean;
   canReorder?: boolean;
   canSteer?: boolean;
   // waitingFor says why the queue waits while the session is idle, where
@@ -47,7 +57,25 @@ export function QueuedMessages({
   const srcs = useImageSources(queuedImages(queue.flatMap((q) => q.attachments)));
   if (queue.length === 0) return null;
   const idle = session.state === SessionState.IDLE;
+  const sendOriginal = async (entry: QueuedMessage) => {
+    if (!entry.translation || !canSendOriginal(entry, own)) return;
+    try {
+      await command(client, API.queueRemove, {
+        sessionId: session.id,
+        id: entry.id,
+        run: true,
+        originalAttempt: entry.translation.attempt,
+      });
+      setError("");
+    } catch (error) {
+      setError(t(error instanceof Failure ? "translation.rejected" : "translation.unknown"));
+    }
+  };
   const act = async (id: string, run: boolean) => {
+    if (run && queue.some((q) => String(q.id) === id && needsOriginalChoice(q))) {
+      setError(t("translation.originalChoice"));
+      return;
+    }
     const out = await commands.unqueue(session.id, BigInt(id), run);
     if (out.accepted && out.result) {
       const result = decodeUnqueueResult(out.result);
@@ -84,6 +112,24 @@ export function QueuedMessages({
   return (
     <div className="grid grid-cols-1 gap-2">
       {error && <PrivateError>{error}</PrivateError>}
+      {queue.map(
+        (entry, index) =>
+          entry.translation &&
+          canSendOriginal(entry, own) &&
+          (idle || canSteer) && (
+            <div className="flex items-center gap-2 text-sm" key={entry.translation.attempt}>
+              <span role="status">{t("translation.unsentAt", { position: index + 1 })}</span>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => void sendOriginal(entry)}
+              >
+                {t("translation.sendOriginal")}
+              </Button>
+            </div>
+          ),
+      )}
       <ComposerQueue
         items={queue.map((q) => ({
           id: String(q.id),
@@ -96,6 +142,23 @@ export function QueuedMessages({
             : q.watch
               ? { text: q.watch.name, editable: false }
               : queuedText(q.text)),
+          ...(q.translation
+            ? {
+                editable: false,
+                from: (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="max-w-full"
+                    title={t("queue.moveToComposer")}
+                    onClick={() => void edit(String(q.id))}
+                  >
+                    <span className="truncate">{t("queue.moveToComposer")}</span>
+                  </Button>
+                ),
+              }
+            : {}),
           ...(q.guest
             ? { time: `${q.guest.name}${q.guest.anonymous ? ` · ${t("guest.anonymous")}` : ""}` }
             : {}),

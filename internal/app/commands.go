@@ -30,6 +30,8 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"session.createWithFiles":  a.createSessionWithFilesCmd,
 		"session.startFlow":        peerHandler(a.startFlow),
 		"session.send":             a.sendCmd,
+		"session.translation":      a.translationCommand,
+		"queue.translate":          peerHandler(a.resolveTranslation),
 		"node.compactPolicy":       a.compactPolicyCmd,
 		"session.compactPolicy":    a.readCompactPolicy,
 		"session.compact":          a.compactCmd,
@@ -598,6 +600,12 @@ func (a *App) sendOwn(tx state.Tx, peer keywire.Peer, via *apppb.TokenSender, m 
 			return err
 		}
 		if _, ok := as[Compactor](a.agent(s.GetAgent())); ok && s.GetElsewhere() == nil {
+			if m.SentId != "" {
+				q, err := loadQueue(tx, s.GetId())
+				if err != nil || q.hasReceipt(peer.Key.String(), m.SentId) {
+					return err
+				}
+			}
 			_, err := a.compactAs(tx, &apppb.CompactSession{SessionId: m.GetSessionId()}, &apppb.QueuedMessage{SentId: m.GetSentId(), Sender: peer.Key.String(), ViaToken: via})
 			return err
 		}
@@ -625,6 +633,13 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		if err := refuseArchived(s); err != nil {
 			return err
 		}
+	}
+	queue, err := loadQueue(tx, s.GetId())
+	if err != nil {
+		return err
+	}
+	if queue.hasReceipt(sender, m.SentId) {
+		return nil
 	}
 	if len(m.GetAttachments()) > 0 && a.Uploads == "" {
 		return invalid("this Node takes no files")
@@ -661,6 +676,12 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		return &state.Rejection{Code: "busy", Message: "account is signing in; retry after sign-in finishes"}
 	}
 	queued := &apppb.QueuedMessage{Text: m.GetText(), Attachments: attachments, Guest: guest, SentId: m.GetSentId(), Sender: sender, ViaToken: via}
+	if via == nil {
+		queued.Translation, err = queue.newDraft(s, queued.Text)
+		if err != nil {
+			return err
+		}
+	}
 	if m.GetSteer() && a.steerable(s, queued) {
 		q, err := loadQueue(tx, s.GetId())
 		if err != nil {
@@ -735,18 +756,20 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 			a.touch(s.Id)
 		}
 		stopped(s)
-		if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
-			return err
+		if starting.Translation == nil {
+			if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
+				return err
+			}
+			q.sent(starting.GetSender(), starting.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
+			if err := q.clearStarting(""); err != nil {
+				return err
+			}
 		}
-		q.sent(starting.GetSender(), starting.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
-		if err := q.clearStarting(""); err != nil {
+		if err := a.returnUnsent(tx, s.Id, true); err != nil {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
 		if userCancel {
-			if err := unsteerAll(tx, s.GetId()); err != nil {
-				return err
-			}
 			return a.finishQueue(tx, s, true, !starting.GetKeepQueuePaused())
 		}
 	default:

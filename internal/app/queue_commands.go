@@ -40,6 +40,9 @@ func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) er
 	if q.GetCommand() != nil {
 		return invalid("a queued command has no text")
 	}
+	if q.Translation != nil {
+		return invalid("move the translation draft to the composer to edit it")
+	}
 	if q.GetWatch() != nil {
 		return invalid("a watch wake cannot be edited")
 	}
@@ -52,6 +55,12 @@ func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) er
 	}
 	queue.index.Bytes += grow
 	q.Text = m.GetText()
+	if queue.index.Translation != nil && !q.FlowStep && q.ViaToken == nil && len(q.Messages) == 0 {
+		q.Translation, err = queue.newDraft(s, q.Text)
+		if err != nil {
+			return err
+		}
+	}
 	if err := queue.put(q); err != nil {
 		return err
 	}

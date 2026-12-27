@@ -632,6 +632,7 @@ describe("Codex steers", () => {
       epoch,
     );
     expect(shown[1]).toMatchObject({
+      recordId: turnId(1n),
       entries: [
         { id: "one", steer: true },
         { id: "two", steer: true },

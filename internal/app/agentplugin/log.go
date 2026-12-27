@@ -14,6 +14,10 @@ import (
 // says whether a Node's own reported a fault in its code: other panics
 // carry any error, the machine's included.
 func (p *Plugin) relayLog(r io.Reader) bool {
+	if p.textOnly {
+		_, _ = io.Copy(io.Discard, r)
+		return false
+	}
 	if !p.init.Exit {
 		panicked := false
 		sc := bufio.NewScanner(r)
