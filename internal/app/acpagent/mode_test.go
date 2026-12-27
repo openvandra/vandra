@@ -995,13 +995,15 @@ func TestPersistentPermissionIsNeverOfferedAsAllowOnce(t *testing.T) {
 // a different effort even if the agent still reports the old one.
 func TestResumedEffortWithoutNamedModels(t *testing.T) {
 	for _, tc := range []struct {
-		name, model, want      string
-		reset, unknown, ignore bool
-		unconfirmed            bool
+		name, model, want          string
+		reset, unknown, ignore     bool
+		unconfirmed, requireEffort bool
 	}{
 		{name: "unchanged", model: "saved", want: "low"},
 		{name: "return after unconfirmed switch", model: "saved", unconfirmed: true, want: "high"},
+		{name: "unconfirmed switch without default", model: "saved", unconfirmed: true, unknown: true, requireEffort: true, want: "high"},
 		{name: "switch", model: "other", want: "high"},
+		{name: "switch without default", model: "other", unknown: true, requireEffort: true, want: "high"},
 		{name: "reset", model: "saved", reset: true, want: "high"},
 		{name: "unknown default", model: "saved", reset: true, unknown: true, want: "low"},
 		{name: "ignored reset", model: "saved", reset: true, ignore: true, want: "low"},
@@ -1039,6 +1041,16 @@ func TestResumedEffortWithoutNamedModels(t *testing.T) {
 				}
 			}
 			err := next.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{})
+			if tc.requireEffort {
+				if !errors.Is(err, app.ErrEffortRequired) {
+					t.Fatalf("expected an effort choice, got %v", err)
+				}
+				if _, effort, n := readFakeSession(t, dir, s.Native); effort != "low" || n != 1 {
+					t.Fatalf("sent with stale effort: effort=%q turns=%d", effort, n)
+				}
+				s.Effort = "high"
+				err = next.Turn(ctx(t), s, app.Prompt{Text: "with effort"}, &output{})
+			}
 			wantTurns := 2
 			if tc.ignore {
 				wantTurns = 1

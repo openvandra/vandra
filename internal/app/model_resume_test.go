@@ -111,17 +111,27 @@ func TestModelFailureNoticeAndLog(t *testing.T) {
 		t.Errorf("missing model failure notice: %v", page)
 	}
 
+	effort, _ := recoveryFixture(t, ErrEffortRequired, 1)
+	effort.send(sid, "private-prompt")
+	effort.waitIdle(sid)
+	effortPage := readOne(effort, "")
+	if len(effortPage.Turns) != 1 || effortPage.Turns[0].Role != "notice" || !strings.Contains(effortPage.Turns[0].Text, "Choose an effort") {
+		t.Errorf("missing effort choice notice: %v", effortPage)
+	}
+
 	other, _ := recoveryFixture(t, errors.New("private-agent-error"), 1)
 	other.must("session.send", send("private-prompt"))
 	other.waitIdle(sid)
 	otherPage := readOne(other, "")
 	logs.Lock()
 	defer logs.Unlock()
-	if !strings.Contains(logs.String(), "code=model_unavailable") {
-		t.Error("missing model failure code in logs")
+	for _, code := range []string{"model_unavailable", "effort_required"} {
+		if !strings.Contains(logs.String(), "code="+code) {
+			t.Errorf("missing %s in logs", code)
+		}
 	}
 	for _, sensitive := range []string{"private-prompt", "private-agent-error", secret} {
-		if strings.Contains(logs.String(), sensitive) || strings.Contains(page.String(), sensitive) || strings.Contains(otherPage.String(), sensitive) {
+		if strings.Contains(logs.String(), sensitive) || strings.Contains(page.String(), sensitive) || strings.Contains(effortPage.String(), sensitive) || strings.Contains(otherPage.String(), sensitive) {
 			t.Fatal("failure exposed private content")
 		}
 	}

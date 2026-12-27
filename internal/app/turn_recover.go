@@ -143,6 +143,10 @@ func (a *App) admitAttempt(id string, t *turn, retry bool) bool {
 func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 	var node string
 	_, learns := as[SessionModelSource](t.agent)
+	var skipModelCheck bool
+	if t.record.GetCompaction() {
+		_, skipModelCheck = as[ModelIndependentCompactor](t.agent)
+	}
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
@@ -227,7 +231,7 @@ func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 			}
 		}
 		t.coldModels = !known
-		if t.ref.Model != "" && !t.ref.CustomModel && known && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == t.ref.Model }) {
+		if !skipModelCheck && t.ref.Model != "" && !t.ref.CustomModel && known && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == t.ref.Model }) {
 			return ErrModelUnavailable
 		}
 		return nil

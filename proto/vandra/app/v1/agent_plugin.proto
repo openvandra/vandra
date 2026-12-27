@@ -143,6 +143,9 @@ import "vandra/app/v1/bridge.proto";
 // "stop-for-archive" would refuse for the session's wakeups, with the same
 // kinds, and ends nothing; one that declares it lists its processes too.
 //
+// "compact-without-chat-model" says "compact" does not use the session's
+// chat model, so the Node can dispatch it even if that model was removed.
+//
 // Some capabilities add no method but change one. "own_providers" has
 // "models" answer own_providers, "compactInstructions" lets "compact" be
 // given instructions, "titles" has lines read name the session's title,
@@ -240,6 +243,8 @@ import "vandra/app/v1/bridge.proto";
 //   steer_refused      steer did not reach the turn, and may be sent again
 //   model_unavailable  the restored session no longer offers the chosen model,
 //                      refused before submission
+//   effort_required    the model's default effort is unknown after a switch,
+//                      refused before submission until an effort is chosen
 //   earlier_work       a process an earlier Node left still carries work,
 //                      with other settings
 //   before_no_balance  the turn was refused before the model ran, for want

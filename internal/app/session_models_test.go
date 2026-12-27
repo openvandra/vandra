@@ -77,6 +77,84 @@ func TestReselectListedModelRevokesCustomFlag(t *testing.T) {
 	}
 }
 
+type independentCompactGate struct {
+	*localAccountGate
+	compactions atomic.Int32
+}
+
+func (*independentCompactGate) CompactsWithoutChatModel() {}
+
+func (g *independentCompactGate) Compact(_ context.Context, _ SessionRef, out Output) error {
+	g.compactions.Add(1)
+	out.Submitted()
+	return nil
+}
+
+func TestQueuedCompactionAfterChatModelRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		name, provider string
+		usesChatModel  bool
+	}{
+		{name: "default login"},
+		{name: "added account", provider: uri.NewID().String()},
+		{name: "requires chat model", usesChatModel: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &independentCompactGate{}
+			f := newFixtureWith(t, func(base *gate) Agent {
+				base.bind = true
+				g.localAccountGate = newLocalAccountGate(base)
+				if tc.usesChatModel {
+					return g.localAccountGate
+				}
+				return g
+			}, func(a *App) { a.Secrets = t.TempDir() })
+			waitModels(t, f)
+			if tc.provider != "" {
+				saveLocalAccount(t, f, tc.provider, "Extra", "gate")
+			}
+			offer := func(model string) {
+				list := []*apppb.Model{{Id: model}}
+				if tc.provider != "" {
+					seedReadyLocalAccount(t, f, tc.provider, "a@example.com", "Extra", nil, list)
+					return
+				}
+				f.app.mu.Lock()
+				f.app.models["gate"] = list
+				f.app.mu.Unlock()
+			}
+			offer("old")
+			f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: tc.provider, Cwd: t.TempDir(), Model: "old"})
+			f.send(sid, "first")
+			f.started("first")
+			offer("other")
+			f.send(sid, "/compact")
+			f.send(sid, "next")
+			if got := queueKinds(f.queue(sid)); got != "<compact>,next" {
+				t.Fatalf("queue %q", got)
+			}
+			close(g.release)
+			f.waitIdle(sid)
+			compact := f.turn(2)
+			if !compact.GetCompaction() || g.replies.Load() != 1 {
+				t.Fatalf("compaction=%v chat submissions=%d", compact, g.replies.Load())
+			}
+			if tc.usesChatModel {
+				if compact.GetOutcome().GetCode() != "model_unavailable" {
+					t.Fatalf("model-dependent compaction: %v", compact)
+				}
+				return
+			}
+			if g.compactions.Load() != 1 || compact.GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
+				t.Fatalf("compactions=%d outcome=%v", g.compactions.Load(), compact.GetOutcome())
+			}
+			if next := f.turn(3); next.GetPrompt() != "next" || next.GetOutcome().GetCode() != "model_unavailable" {
+				t.Fatalf("chat after compaction: %v", next)
+			}
+		})
+	}
+}
+
 func catalogAccount(t *testing.T) (*fixture, *localAccountGate, accountProbeKey) {
 	t.Helper()
 	g := newLocalAccountGate(&gate{})

@@ -343,14 +343,14 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if err := out.Applied(); err != nil {
 		return err
 	}
-	cachedMatch := false
-	if a.CheckResumedModel && s.Native != "" && s.Model != "" && s.Effort == "" {
+	resuming := a.CheckResumedModel && s.Native != "" && s.Model != "" && s.Effort == ""
+	sameModel := false
+	if resuming {
+		// Check before applyModel clears a failed switch or asks a
+		// taken-over session to confirm its model.
 		_, current := p.open.optionID(id, a.ModelOption)
-		cachedMatch = current == s.Model
+		sameModel = current == s.Model && !p.open.isModelUncertain(id)
 	}
-	// A failed switch can leave the old name cached. Check before applyModel
-	// clears that uncertainty or asks a taken-over session to confirm its model.
-	sameModel := cachedMatch && !p.open.isModelUncertain(id)
 	if err := a.applyModel(ctx, p, id, s.Cwd, s.Model); err != nil {
 		return err
 	}
@@ -363,8 +363,9 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 			_, curModel = p.open.optionID(id, a.ModelOption)
 		}
 		effortUncertain := p.open.isEffortUncertain(id, curModel)
-		noChoices := cachedMatch && p.open.currentWithoutChoices(id, a.ModelOption, s.Model)
-		if sameModel && noChoices && !s.ResetEffort && !effortUncertain {
+		noChoices := resuming && p.open.currentWithoutChoices(id, a.ModelOption, s.Model)
+		canKeepEffort := sameModel && !effortUncertain
+		if noChoices && canKeepEffort && !s.ResetEffort {
 			return nil
 		}
 		if !p.open.offers(id, a.EffortOption) && !effortUncertain {
@@ -375,10 +376,14 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 		if !ok {
 			def, ok = a.defaultEffortFor(curModel)
 		}
-		// Without named choices, only a known default can reset the
-		// effort. Do not open a probe session to find one.
 		if noChoices && (!ok || def == "") {
-			return nil
+			if canKeepEffort {
+				return nil
+			}
+			// The model is now confirmed, but its reply may still echo
+			// the previous effort. A retry must not accept that value.
+			p.open.markEffortUncertain(id, curModel)
+			return app.ErrEffortRequired
 		}
 		if !ok {
 			var err error

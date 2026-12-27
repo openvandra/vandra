@@ -221,6 +221,7 @@ func TestThePluginDeclaresWhatAgyHas(t *testing.T) {
 		{reflect.TypeFor[app.Modeled](), true},
 		{reflect.TypeFor[app.ModelDiscoverer](), true},
 		{reflect.TypeFor[app.SessionModelSource](), true},
+		{reflect.TypeFor[app.ModelIndependentCompactor](), true},
 		{reflect.TypeFor[app.Reattacher](), runtime.GOOS != "windows"},
 		{reflect.TypeFor[app.Engine](), false},
 		{reflect.TypeFor[app.Steerer](), false},
@@ -738,7 +739,7 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 			{"different", nil, "high", "high", false},
 			{"ignored", nil, "high", "low", true},
 			{"unsupported", nil, "high", "low", true},
-			{"switch-failed", nil, "", "low", false},
+			{"switch-failed", nil, "", "low", true},
 		} {
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
 				dir := t.TempDir()
@@ -785,7 +786,9 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 					next := &trackingOutput{}
 					err := p.Turn(ctx(t), s, app.Prompt{Text: text}, next)
 					if tc.reject {
-						if err == nil || (tc.name == "removed" && (!errors.Is(err, app.ErrModelUnavailable) || next.submitted.Load() || next.applied)) {
+						if err == nil ||
+							(tc.name == "removed" && (!errors.Is(err, app.ErrModelUnavailable) || next.submitted.Load() || next.applied)) ||
+							(tc.name == "switch-failed" && (!errors.Is(err, app.ErrEffortRequired) || next.submitted.Load())) {
 							t.Errorf("rejection: %v, submitted=%v applied=%v", err, next.submitted.Load(), next.applied)
 						}
 					} else if err != nil || !next.submitted.Load() {

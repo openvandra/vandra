@@ -360,6 +360,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capSteer)
 	case reflect.TypeFor[app.Compactor]():
 		return has(capCompact)
+	case reflect.TypeFor[app.ModelIndependentCompactor]():
+		return has(capCompact) && has(capCompactNoModel)
 	case reflect.TypeFor[app.IdleCompactor]():
 		return has(capCompact) && has(capIdleCompact) && has(capUsage) && has(capLinewise)
 	case reflect.TypeFor[app.InstructedCompactor]():
@@ -634,6 +636,8 @@ func (p *Plugin) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt)
 	}
 	return err
 }
+
+func (*Plugin) CompactsWithoutChatModel() {}
 
 func (p *Plugin) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
 	return p.CompactWithInstructions(ctx, s, out, "")

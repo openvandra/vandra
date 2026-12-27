@@ -39,6 +39,7 @@ const (
 	capAccount        = "account"
 	capSteer          = "steer"
 	capCompact        = "compact"
+	capCompactNoModel = "compact-without-chat-model"
 	capIdleCompact    = "idle-compact"
 	capCompactGuide   = "compactInstructions"
 	capUsage          = "usage"
@@ -79,7 +80,7 @@ const (
 
 // capabilities are all of the above: the ones a Node knows.
 var capabilities = []string{
-	capTerminalTitle, capModels, capDiscoverModels, capOwnProviders, capCommands, capAccount, capSteer, capCompact,
+	capTerminalTitle, capModels, capDiscoverModels, capOwnProviders, capCommands, capAccount, capSteer, capCompact, capCompactNoModel,
 	capCompactGuide, capIdleCompact, capUsage, capContextWindows, capLinewise, capTitles, capReattach, capReceipts, capSubagent,
 	capSubagentState, capSubagentModel, capEngine, capPermit, capInstall, capShared, capTasking, capWaker, capDormant,
 	capArchiveStop, capCheckWakes, capPrune, capRecord, capCommandStop, capCommandPorts, capSignIn, capResting,
@@ -647,6 +648,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(steer, capSteer)
 	_, compact := a.(app.Compactor)
 	has(compact, capCompact)
+	_, independent := a.(app.ModelIndependentCompactor)
+	has(independent, capCompactNoModel)
 	_, idle := a.(app.IdleCompactor)
 	has(idle, capIdleCompact)
 	_, instructed := a.(app.InstructedCompactor)

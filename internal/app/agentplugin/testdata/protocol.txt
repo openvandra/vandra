@@ -7,6 +7,7 @@ capability command-ports
 capability command-stop
 capability commands
 capability compact
+capability compact-without-chat-model
 capability compactInstructions
 capability context-windows
 capability discoverModels
@@ -139,6 +140,7 @@ error-kind before_no_balance
 error-kind before_revoked
 error-kind canceled
 error-kind earlier_work
+error-kind effort_required
 error-kind fork_point
 error-kind lost_track
 error-kind model_unavailable
