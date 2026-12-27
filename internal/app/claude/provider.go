@@ -59,6 +59,15 @@ var modelVars = []string{
 // parent Claude Code set, and with s's provider, without the Node's way to
 // sign in. An account's token can only go in the environment.
 func providerEnv(env []string, p *app.Provider) ([]string, error) {
+	env, err := providerBaseEnv(env, p)
+	if err != nil || p == nil {
+		return env, err
+	}
+	return compactEnv(env, capacityEnv(p)), nil
+}
+
+// Build both the launch and holder environments from one credential read.
+func providerBaseEnv(env []string, p *app.Provider) ([]string, error) {
 	env = childEnv(env)
 	if p == nil {
 		return env, nil
@@ -69,7 +78,7 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 		if (p.Bridged || p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT) && slices.Contains(modelVars, k) {
 			return true
 		}
-		return slices.Contains(authVars, k) || p.ContextWindow > 0 && (k == "CLAUDE_CODE_AUTO_COMPACT_WINDOW" || k == "CLAUDE_CODE_MAX_CONTEXT_TOKENS")
+		return slices.Contains(authVars, k)
 	})
 	if p.Bridged {
 		for _, q := range quietVars {
@@ -77,15 +86,6 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 			env = slices.DeleteFunc(env, func(e string) bool { key, _, _ := strings.Cut(e, "="); return strings.EqualFold(key, k) })
 		}
 		env = slices.Concat(env, quietVars, pickedVars)
-	}
-	if p.ContextWindow > 0 {
-		// Compacting within the window of the model answering, where it is
-		// smaller than the one Claude Code believes. Claude Code documents
-		// both: the auto-compact window for a model it recognizes, as an
-		// alias such as "opus" is, and the context window it assumes for an
-		// ID it does not, as a provider's own model ID.
-		n := strconv.FormatInt(p.ContextWindow, 10)
-		env = append(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+n, "CLAUDE_CODE_MAX_CONTEXT_TOKENS="+n)
 	}
 	if p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
 		token, err := os.ReadFile(p.SecretFile)
@@ -95,6 +95,20 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 		env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+string(token))
 	}
 	return env, nil
+}
+
+// A provider declares capacity, never a user compaction preference.
+// Claude Code ignores MAX_CONTEXT_TOKENS for recognized models. Disable
+// the 1M extension for small providers even when using a known alias.
+func capacityEnv(p *app.Provider) map[string]string {
+	if p.ContextWindow <= 0 {
+		return nil
+	}
+	env := map[string]string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS": strconv.FormatInt(p.ContextWindow, 10)}
+	if p.ContextWindow <= 200_000 {
+		env["CLAUDE_CODE_DISABLE_1M_CONTEXT"] = "1"
+	}
+	return env
 }
 
 func memoryEnv(env []string, memory string) []string {
@@ -115,8 +129,10 @@ func memoryEnv(env []string, memory string) []string {
 func sessionSettings(p *app.Provider, memory string, fallback map[string]string) ([]string, error) {
 	settings := providerSettings(p)
 	if fallback != nil {
-		settings["autoCompactEnabled"] = true
-		settings["idleCompaction"] = false
+		if fallback["DISABLE_AUTO_COMPACT"] == "0" {
+			settings["autoCompactEnabled"] = true
+			settings["idleCompaction"] = false
+		}
 		if p == nil {
 			settings["env"] = fallback
 		} else {
@@ -143,6 +159,7 @@ func providerSettings(p *app.Provider) map[string]any {
 		return map[string]any{}
 	}
 	env := map[string]string{}
+	maps.Copy(env, capacityEnv(p))
 	for _, k := range authVars {
 		env[k] = ""
 	}
@@ -175,15 +192,20 @@ func providerSettings(p *app.Provider) map[string]any {
 // or key file a save replaced, or started before it was bridged so, is
 // not used again.
 func providerKey(p *app.Provider) string {
+	key := providerRoute(p)
+	if p != nil && p.ContextWindow > 0 {
+		return key + "/" + strconv.FormatInt(p.ContextWindow, 10)
+	}
+	return key
+}
+
+func providerRoute(p *app.Provider) string {
 	if p == nil {
 		return ""
 	}
 	key := p.ID + "\x00" + p.BaseURL + "\x00" + p.SecretFile
 	if p.Bridged {
 		key += "\x00quiet\x00picked"
-	}
-	if p.ContextWindow > 0 {
-		return key + "/" + strconv.FormatInt(p.ContextWindow, 10)
 	}
 	return key
 }

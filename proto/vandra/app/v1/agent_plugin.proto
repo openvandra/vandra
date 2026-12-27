@@ -339,6 +339,8 @@ message PluginSessionRef {
   string receipt = 15;
   // "idle-compact" agents keep native auto-compaction as a safety net.
   bool idle_compact = 16;
+  // Effective idle threshold in tokens. Zero if unmanaged or from an older Node.
+  int64 idle_compact_threshold = 17;
 }
 
 // PluginProvider is where a turn's model runs, other than where the

@@ -101,9 +101,13 @@ and interrupt turns on every selected Node.
 
 The shipped `idle-compact` plugin checks the last main request after a
 successful turn, counting input, cache reads and writes, and output.
-The default is 300,000 tokens, capped at 70% of a known context window.
-A session override takes precedence. A threshold change applies at the
-next turn end, including a turn in progress. It never wakes an idle session.
+With the plugin enabled, the session threshold wins over the Node
+default (300,000 tokens). The Node caps it at 70% of the selected
+model's known capacity and leaves extra room on small windows. It
+uses the selected provider's window first, then a measurement for
+the same provider and model or the agent's model lookup. If all are
+unknown, it uses the configured threshold until it learns the window.
+Claude Code still applies its own model limit.
 
 With a Manage token for the whole Node, read or change the default.
 
@@ -133,12 +137,88 @@ vandra compact-policy --session SESSION
 
 Queued work runs first. A failed attempt or a summary still above the
 threshold suppresses further attempts until a fresh measurement falls
-below it. Manual compaction remains available. Vandra launches managed
-Claude Code processes with native auto-compaction enabled near the
-model or provider limit. An inherited process carrying work keeps its
-launch settings until it can safely be replaced. Project files stay
-unchanged. Codex and agy-acp retain manual compaction. Neither currently
-declares the idle policy's measurement and fallback contract.
+below it. A native compaction during a tool loop suppresses the
+idle attempt for that turn. Manual compaction remains available.
+
+### Which compaction setting wins?
+
+When managed, the Node sets Claude Code's native safety window for the
+process via its environment and `--settings`. This takes precedence over
+personal and project compaction settings. Organization policy still
+applies. With the plugin disabled or the effective setting off, Claude
+Code controls compaction. Vandra leaves enablement and the percentage
+alone. A known provider capacity sets an upper bound on the native
+window. Vandra applies the user's settings, then the project's
+`.claude/settings.json`, then `.claude/settings.local.json`. For each
+key the last file that sets it wins. A settings file's `env` overrides
+the inherited environment. The effective `CLAUDE_CODE_AUTO_COMPACT_WINDOW`
+overrides `autoCompactWindow`. Vandra caps the resulting value at the
+known capacity. With no explicit window, the capacity serves as the limit.
+Without a known provider limit, Claude Code resolves those settings
+itself. No settings file is edited.
+
+Claude Code 2.1.318 with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=100` started
+compacting about 33,000 tokens below `CLAUDE_CODE_AUTO_COMPACT_WINDOW`
+in isolated tool loops. This is a measured reserve for that version and
+percentage. With a 100,000 window and 50% we observed 64,524 instead.
+The managed safety target adds 10% of the idle threshold (at least
+10,000 and at most 20,000) before adding the reserve. The CLI window
+has a 100,000 minimum. These are approximate trigger points, since
+a single tool result can cross a line in one step.
+
+| Known capacity | Default idle threshold | CLI window | Native trigger |
+| -------------: | ---------------------: | ---------: | -------------: |
+|      1,000,000 |                300,000 |    353,000 |       ~320,000 |
+|        200,000 |                140,000 |    187,000 |       ~154,000 |
+|        128,000 |                 85,000 |    128,000 |        ~95,000 |
+|        100,000 |                 57,000 |    100,000 |        ~67,000 |
+
+To leave room for the reserve and gap, the additional idle cap is the
+larger of half the capacity and capacity minus 43,000. On very small
+windows, capacity takes priority even if the gap shrinks or Claude Code
+has to compact first. For very low idle thresholds the CLI minimum
+can make the gap larger.
+
+A provider's declared capacity goes to `CLAUDE_CODE_MAX_CONTEXT_TOKENS`.
+Vandra also disables the 1M extension for providers at or below 200,000.
+[Claude Code ignores the capacity override for recognized model IDs](https://code.claude.com/docs/en/model-config#which-ids-claude_code_max_context_tokens-applies-to).
+The native window bound therefore also applies to a recognized alias,
+such as a 200,000 model name backed by a 128,000 bridge. The Node
+currently learns provider capacity from bridges. A direct endpoint or
+local sign-in can have a smaller actual limit than its model advertises.
+With management off, there is no idle check. A user opt-out, a capacity
+below the CLI minimum or a large tool response can still leave a turn
+without enough room. Unreadable or malformed files and files over
+1 MiB are ignored.
+
+A bridge can lose its in-memory capacity after a Node restart. The
+session's saved window can come from either a backend report or a
+model alias lookup, even for the same provider and model. It cannot
+establish a backend limit. With management off, the first turn after
+restart can therefore use the alias default until the bridge reports
+capacity again. Set a native window within the backend limit if needed.
+See [settings precedence](https://code.claude.com/docs/en/settings#settings-precedence)
+and [native window configuration](https://code.claude.com/docs/en/model-config#set-the-auto-compact-window).
+
+The Node checks changes at the next turn end, even during a running
+turn. The native setting changes on the next safe launch. An active
+process keeps its settings while it has background tasks, scheduled
+wakeups or a schedule awaiting confirmation. An inherited process or
+one that just finished a background task gets a quiet period to receive
+a delayed completion notification. Ordinary turns can still restart
+immediately. If the old window exceeds the new capacity or an older
+process cannot confirm it fits, messages wait for a safe restart.
+A change alone never wakes a session.
+
+If the login or endpoint changes, or an older holder cannot confirm the
+identity, pending messages stay queued while the earlier work runs.
+After two minutes of inconclusive checks the queue pauses with
+`earlier_work`. Check the provider and the running work before resuming
+the queue. Stopping the process can discard pending wakeups.
+
+Upgrade both the Node and the Claude agent for the new safety window.
+Older peers keep their previous behavior. Codex and agy-acp retain
+manual compaction.
 
 ## Claude Code auto memory
 

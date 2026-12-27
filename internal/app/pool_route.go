@@ -123,6 +123,9 @@ func (a *App) selectMember(tx state.Tx, s *apppb.Session, use apppb.AgentUse, p 
 	if selected == "own" {
 		selected = ""
 	}
+	if s.Provider != selected || s.Model != p.binding.Model {
+		s.CompactWindow = 0
+	}
 	s.Provider, s.Model, s.CustomModel = selected, p.binding.Model, false
 	return nil
 }
@@ -178,6 +181,14 @@ func (a *App) nextMember(id string, t *turn) (func(), error) {
 			return err
 		}
 		record := proto.CloneOf(t.record)
+		next := SessionRef{ID: id, Provider: provider, Model: s.Model}
+		if _, ok := as[IdleCompactor](t.agent); ok {
+			n, err := threshold(tx, s)
+			if err != nil {
+				return err
+			}
+			record.CompactThreshold = proto.Int64(compactLaunch(s, &next, n, t.ref.IdleCompact))
+		}
 		record.Provider = proto.String(s.GetProvider())
 		record.Model = proto.String(s.GetModel())
 		record.Effort = proto.String(s.GetEffort())
@@ -200,8 +211,14 @@ func (a *App) nextMember(id string, t *turn) (func(), error) {
 			return err
 		}
 		apply = func() {
+			if s.CompactWindow == 0 {
+				resolveCompactLaunch(t.ctx, t.agent, &next)
+			}
 			a.mu.Lock()
 			t.ref.Provider = provider
+			t.ref.IdleCompact = next.IdleCompact
+			t.ref.IdleCompactThreshold = next.IdleCompactThreshold
+			t.record.CompactThreshold = record.CompactThreshold
 			t.homeVersion = string(version)
 			t.record.Provider = record.Provider
 			t.record.Model = record.Model

@@ -144,3 +144,16 @@ func TestStalledPluginCannotHoldUpDetach(t *testing.T) {
 		})
 	}
 }
+
+func TestCompactLineSessionRef(t *testing.T) {
+	for _, target := range []int64{0, 140000, 300000} {
+		r := app.SessionRef{IdleCompact: true, IdleCompactThreshold: target}
+		got := sessionIn(sessionOut(r))
+		if !got.IdleCompact || got.IdleCompactThreshold != target {
+			t.Fatalf("lost launch target %d", target)
+		}
+	}
+	if got := sessionIn(&apppb.PluginSessionRef{}); got.IdleCompact || got.IdleCompactThreshold != 0 {
+		t.Fatal("managed a legacy launch")
+	}
+}

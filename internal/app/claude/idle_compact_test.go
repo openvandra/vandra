@@ -95,3 +95,75 @@ func TestCompactFallbackSwitchesAtRest(t *testing.T) {
 		t.Fatalf("launches: %v", log)
 	}
 }
+
+func TestCompactLineChangesOnlyAtRest(t *testing.T) {
+	for _, state := range []string{"rest", "background", "scheduled"} {
+		t.Run(state, func(t *testing.T) {
+			retireAt(t, time.Hour, 0)
+			h := newHarness(t)
+			h.agent.PruneAround(known(state == "background"))
+			h.ref.IdleCompact = true
+			h.ref.IdleCompactThreshold = 300000
+			prompt := "before"
+			if state == "scheduled" {
+				prompt = "cron"
+			}
+			if _, err := h.turn(ctx(t), prompt); err != nil {
+				t.Fatal(err)
+			}
+			h.agent.retireDone()
+			if state == "scheduled" && h.wakes() == "" {
+				t.Fatal("no pending wakeup")
+			}
+			h.ref.IdleCompactThreshold = 120000
+			if state != "scheduled" {
+				prompt = "after"
+			}
+			if _, err := h.turn(ctx(t), prompt); err != nil {
+				t.Fatal(err)
+			}
+			want := 1
+			if state == "rest" {
+				want = 2
+			}
+			if h.launches() != want {
+				t.Fatalf("got %d launches, want %d", h.launches(), want)
+			}
+		})
+	}
+}
+
+func TestCompactLineManagedSettings(t *testing.T) {
+	for _, tc := range []struct {
+		threshold, capacity int64
+		window              string
+	}{
+		{300000, 1000000, "353000"},
+		{140000, 200000, "187000"},
+		{85000, 128000, "128000"},
+		{57000, 100000, "100000"},
+		{110000, 0, "154000"},
+		{10000, 0, "100000"},
+	} {
+		for _, p := range []*app.Provider{nil, {Bridged: true, ContextWindow: tc.capacity}} {
+			r := app.SessionRef{Provider: p, IdleCompact: true, IdleCompactThreshold: tc.threshold}
+			fallback := compactFallback(r)
+			if fallback["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] != tc.window || fallback["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] != "100" {
+				t.Fatalf("threshold %d: %v", tc.threshold, fallback)
+			}
+			r.IdleCompact = false
+			if compactFallback(r) != nil {
+				t.Fatal("off retained an override")
+			}
+			if p != nil {
+				env := providerSettings(p)["env"].(map[string]string)
+				if _, set := env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]; set {
+					t.Fatal("capacity overrode the user's native window")
+				}
+				if (env["CLAUDE_CODE_DISABLE_1M_CONTEXT"] == "1") != (tc.capacity > 0 && tc.capacity <= 200000) {
+					t.Fatalf("incorrect capacity guard for %d", tc.capacity)
+				}
+			}
+		}
+	}
+}

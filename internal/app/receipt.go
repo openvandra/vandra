@@ -80,6 +80,8 @@ func (o *output) Receipt(id string) error {
 		default:
 			return errors.New("app: the turn already has another execution receipt")
 		}
+		// An execution was acknowledged even if the final RPC reply is lost.
+		o.Submitted()
 		r.Receipt = id
 		return saveTurn(tx, o.id, r)
 	})

@@ -56,8 +56,8 @@ func TestSessionContextWindows(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.provider == 0 && len(env) != 0 || tc.provider > 0 && !slices.Contains(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+strconv.FormatInt(got[0], 10)) {
-				t.Fatalf("compaction environment %v", env)
+			if tc.provider == 0 && len(env) != 0 || tc.provider > 0 && !slices.Contains(env, "CLAUDE_CODE_MAX_CONTEXT_TOKENS="+strconv.FormatInt(got[0], 10)) {
+				t.Fatalf("capacity environment %v", env)
 			}
 		})
 	}

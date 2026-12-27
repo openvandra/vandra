@@ -25,9 +25,15 @@ func settled(cur *session) bool {
 	if !p.alive() {
 		return true
 	}
-	return !p.isAwake() && !p.isOutstanding() && !p.hasTasks() && p.quietFor() >= retireQuiet &&
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	done := !p.awake && !p.outstanding && !p.tasks && p.quietFor() >= retireQuiet &&
 		!cur.doneSince.IsZero() && time.Since(cur.doneSince) >= retireQuiet &&
 		(p.caughtUpNow() || p.replayUnknown)
+	if done {
+		p.taskGrace = false
+	}
+	return done
 }
 
 // startRetiring runs retireLoop, unless it runs.

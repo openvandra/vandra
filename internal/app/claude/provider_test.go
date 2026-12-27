@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -164,7 +165,7 @@ func TestAnIdleProcessStartedUnquietedIsNotUsedForABridge(t *testing.T) {
 // A bridged Claude Code is told the window of the model answering, both
 // ways Claude Code documents (for a name it recognizes and one it does
 // not), and none when it is not known; another window is another process.
-func TestABridgedClaudeCodeCompactsWithinTheAnsweringModelsWindow(t *testing.T) {
+func TestCompactLineProviderCapacityPreservesPreference(t *testing.T) {
 	p := secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, "vs-session-key")
 	p.Bridged = true
 	env, err := providerEnv(nodeEnv, p)
@@ -177,17 +178,26 @@ func TestABridgedClaudeCodeCompactsWithinTheAnsweringModelsWindow(t *testing.T) 
 		t.Fatalf("an unknown window was set: %v", env)
 	}
 	unknown := providerKey(p)
-	p.ContextWindow = 200000
-	inherited := append(nodeEnv, "CLAUDE_CODE_AUTO_COMPACT_WINDOW=10", "CLAUDE_CODE_MAX_CONTEXT_TOKENS=20", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=30")
-	if env, err = providerEnv(inherited, p); err != nil {
-		t.Fatal(err)
-	}
-	if slices.ContainsFunc(env, func(e string) bool { return slices.Contains(inherited[len(nodeEnv):], e) }) {
-		t.Fatalf("inherited window retained: %v", env)
-	}
-	for _, want := range []string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000"} {
-		if !slices.Contains(env, want) {
-			t.Fatalf("%s not set: %v", want, env)
+	for _, capacity := range []int64{200000, 1000000} {
+		p.ContextWindow = capacity
+		for _, preference := range []string{"", "120000", "333000"} {
+			inherited := append(nodeEnv, "CLAUDE_CODE_MAX_CONTEXT_TOKENS=20")
+			if preference != "" {
+				inherited = append(inherited, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+preference)
+			}
+			env, err = providerEnv(inherited, p)
+			if err != nil || !slices.Contains(env, fmt.Sprintf("CLAUDE_CODE_MAX_CONTEXT_TOKENS=%d", capacity)) || slices.Contains(env, "CLAUDE_CODE_MAX_CONTEXT_TOKENS=20") {
+				t.Fatalf("wrong capacity for %d: %v", capacity, err)
+			}
+			var got string
+			for _, entry := range env {
+				if v, ok := strings.CutPrefix(entry, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="); ok {
+					got = v
+				}
+			}
+			if got != preference {
+				t.Errorf("capacity %d changed preference %q to %q", capacity, preference, got)
+			}
 		}
 	}
 	if providerKey(p) == unknown {
