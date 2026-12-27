@@ -146,40 +146,23 @@ func runRequestsAnswer(ctx context.Context, args []string, makeClient func(strin
 	reqID := pos[0]
 	cl := makeClient(*dir)
 	r, err := findPendingRequest(ctx, cl, reqID)
-
-	var payload map[string]any
-	sessionID := ""
-	kind := ""
 	if err != nil {
-		// If the request is no longer pending (and the list was not truncated),
-		// an explicit --op with explicit flags can still retrieve the Node's
-		// idempotent result from a timed-out first attempt.
-		if errors.Is(err, errRequestNotFound) && *op != "" {
-			if p, ok := buildReplayAnswer(reqID, *option, *message, answersFlag, textFlag, *decline); ok {
-				payload = p
-			}
-		}
-		if payload == nil {
-			return err
-		}
-	} else {
-		sessionID = r.GetSessionId()
-		kind = requestKindLabel(r)
+		return err
+	}
 
-		// Always show the full content of what will be approved/answered and
-		// refuse to submit if writing the details fails.
-		detailOut := stdout
-		if *asJSON {
-			detailOut = stderr
-		}
-		if werr := writeRequestDetail(detailOut, r); werr != nil {
-			return fmt.Errorf("display request details: %w", werr)
-		}
+	// Always show the full content of what will be approved/answered and
+	// refuse to submit if writing the details fails.
+	detailOut := stdout
+	if *asJSON {
+		detailOut = stderr
+	}
+	if werr := writeRequestDetail(detailOut, r); werr != nil {
+		return fmt.Errorf("display request details: %w", werr)
+	}
 
-		payload, err = buildRequestAnswer(ctx, r, *option, *message, answersFlag, textFlag, *decline, stdin, detailOut)
-		if err != nil {
-			return err
-		}
+	payload, err := buildRequestAnswer(ctx, r, *option, *message, answersFlag, textFlag, *decline, stdin, detailOut)
+	if err != nil {
+		return err
 	}
 
 	opID, err := prepareOp(*op, *asJSON, stderr)
@@ -193,42 +176,16 @@ func runRequestsAnswer(ctx context.Context, args []string, makeClient func(strin
 		return handleMutationError(opID, "'vandra requests'", err, *asJSON, stdout)
 	}
 	if *asJSON {
-		out := map[string]any{
+		return writeJSONLine(stdout, map[string]any{
 			"status":  "answered",
 			"request": reqID,
+			"session": r.GetSessionId(),
+			"kind":    requestKindLabel(r),
 			"op":      opID,
-		}
-		if sessionID != "" {
-			out["session"] = sessionID
-		}
-		if kind != "" {
-			out["kind"] = kind
-		}
-		return writeJSONLine(stdout, out)
+		})
 	}
 	_, err = fmt.Fprintf(stdout, "answered request %s\n", sanitizeTerminal(reqID, false))
 	return err
-}
-
-func buildReplayAnswer(reqID, option, message string, answersFlag, textFlag []string, decline bool) (map[string]any, bool) {
-	if len(answersFlag) > 0 || len(textFlag) > 0 {
-		return nil, false
-	}
-	if option != "" && !decline {
-		p := map[string]any{"requestId": reqID, "optionId": option}
-		if message != "" {
-			p["message"] = message
-		}
-		return p, true
-	}
-	if decline && option == "" {
-		p := map[string]any{"requestId": reqID}
-		if message != "" {
-			p["message"] = message
-		}
-		return p, true
-	}
-	return nil, false
 }
 
 func buildRequestAnswer(ctx context.Context, r *apppb.Request, option, message string, answersFlag, textFlag []string, decline bool, stdin io.Reader, promptOut io.Writer) (map[string]any, error) {
@@ -351,7 +308,11 @@ func promptPermissionOption(ctx context.Context, opts []*apppb.Option, reader *b
 func promptQuestionAnswers(ctx context.Context, qs []*apppb.Question, reader *bufio.Reader, out io.Writer) ([]map[string]any, bool, error) {
 	answers := make([]map[string]any, 0, len(qs))
 	for _, q := range qs {
-		if _, err := fmt.Fprintf(out, "Answer for %s (number/label, comma-separated if multiple, or 'decline'): ", sanitizeTerminal(q.GetId(), false)); err != nil {
+		prompt := "Answer for %s (number/label, comma-separated if multiple, or 'decline'): "
+		if hasNumericChoiceLabel(q.GetChoices()) {
+			prompt = "Answer for %s (exact label, comma-separated if multiple, or 'decline'): "
+		}
+		if _, err := fmt.Fprintf(out, prompt, sanitizeTerminal(q.GetId(), false)); err != nil {
 			return nil, false, err
 		}
 		val, err := readLineContext(ctx, reader)
@@ -378,13 +339,18 @@ func resolveQuestionReply(q *apppb.Question, raw string) (map[string]any, error)
 		return nil, usageError("empty answer for " + sanitizeTerminal(q.GetId(), false))
 	}
 	choices := q.GetChoices()
+	numericLabels := hasNumericChoiceLabel(choices)
 	matchChoice := func(token string) (string, bool) {
-		if idx, err := strconv.Atoi(token); err == nil && idx >= 1 && idx <= len(choices) {
-			return choices[idx-1].GetLabel(), true
-		}
+		// Exact label always wins; numeric index is only accepted when no
+		// choice label itself is numeric.
 		for _, ch := range choices {
 			if ch.GetLabel() == token {
 				return ch.GetLabel(), true
+			}
+		}
+		if !numericLabels {
+			if idx, err := strconv.Atoi(token); err == nil && idx >= 1 && idx <= len(choices) {
+				return choices[idx-1].GetLabel(), true
 			}
 		}
 		return "", false

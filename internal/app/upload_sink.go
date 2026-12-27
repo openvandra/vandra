@@ -50,9 +50,8 @@ type inbound struct {
 	disk uint64
 	// free, set by tests, says how much space dir's disk has free.
 	free func(dir string) (uint64, error)
-	// attaching, set by tests, is called as attach holds a file, and
-	// reclaiming once reclaim has chosen the files it lets go of.
-	attaching, reclaiming func()
+	// attaching, reclaiming, and afterSync are hooks set by tests.
+	attaching, reclaiming, afterSync func()
 }
 
 // uploadSink keeps the files clients write to send: streamed to disk a
@@ -299,10 +298,24 @@ func (up *upload) WriteChunk(_ context.Context, _ uint64, data []byte) error {
 // under the lock eviction takes: neither is let go of before a message
 // can name it, even should the store be letting go of the same bytes.
 func (up *upload) Commit(_ context.Context, hashes [][32]byte) (string, error) {
+	return up.commitChecked(hashes, nil)
+}
+
+func (up *upload) commitChecked(hashes [][32]byte, check func() error) (string, error) {
 	defer up.end()
 	err := up.f.Sync()
 	if cerr := up.f.Close(); err == nil {
 		err = cerr
+	}
+	if up.u.use.afterSync != nil {
+		up.u.use.afterSync()
+	}
+	if check != nil {
+		if authErr := check(); authErr != nil {
+			_ = os.Remove(up.path)
+			_ = os.Remove(up.statePath())
+			return "", authErr
+		}
 	}
 	if err != nil {
 		return "", err

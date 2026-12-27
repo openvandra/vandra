@@ -185,6 +185,30 @@ func TestRequestsListAndShowFailWhenTruncated(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "not_found") || !strings.Contains(strings.ToLower(err.Error()), "truncated") {
 		t.Fatalf("truncated show err=%v", err)
 	}
+
+	// An unparseable row in the collection marks the list incomplete rather than empty.
+	badPage, _ := json.Marshal(struct {
+		Rows []struct {
+			ID   string          `json:"id"`
+			Data json.RawMessage `json:"data"`
+		} `json:"rows"`
+	}{Rows: []struct {
+		ID   string          `json:"id"`
+		Data json.RawMessage `json:"data"`
+	}{{ID: "req-future", Data: json.RawMessage(`{"unknownFutureField":1}`)}}})
+	bBad := &fakeSessionBackend{
+		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
+			if name == "requests" {
+				return badPage, nil
+			}
+			return nil, errors.New("unexpected " + name)
+		},
+	}
+	out.Reset()
+	err = requestsCommand(t.Context(), []string{"list"}, bBad.client, strings.NewReader(""), &out, &errOut)
+	if err == nil || strings.Contains(out.String(), "no pending requests") {
+		t.Fatalf("unparseable row list err=%v out=%q", err, out.String())
+	}
 }
 
 type failingWriter struct{}
@@ -319,39 +343,67 @@ func TestRequestsAnswerInteractiveInterruptsOnCancel(t *testing.T) {
 	}
 }
 
-func TestRequestsAnswerOpRetryWhenAlreadyAnswered(t *testing.T) {
-	// Empty pending requests (first attempt succeeded on Node before reply was lost).
+func TestRequestsAnswerRefusesMissingIDEvenWithExplicitOp(t *testing.T) {
+	// Even with an explicit --op, an ID absent from pending requests (such as a
+	// guest review ID or already-closed request) must fail with not_found and
+	// never submit request.answer.
 	empty := requestsPage(t)
 	b := &fakeSessionBackend{
-		handle: func(_ context.Context, name, op string, body map[string]any) ([]byte, error) {
+		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
+			if name == "requests" {
+				return empty, nil
+			}
+			t.Fatalf("must not call %s when request is absent from pending requests", name)
+			return nil, nil
+		},
+	}
+
+	var out, errOut bytes.Buffer
+	err := requestsCommand(t.Context(), []string{"answer", "--op", "fresh-op", "--option", "allow", "review-1"}, b.client, strings.NewReader(""), &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "not_found") || len(b.calls) != 1 {
+		t.Fatalf("missing request with --op err=%v calls=%d", err, len(b.calls))
+	}
+}
+
+func TestRequestsAnswerNumericQuestionChoiceLabelNotMisreadAsIndex(t *testing.T) {
+	// Choice 1 has label "2", choice 2 has label "1".
+	// Typing "1" must match label "1" rather than index 1 ("2").
+	numQ := &apppb.Request{
+		Id:        "req-numq",
+		SessionId: "s1",
+		CreatedMs: 100,
+		Kind: &apppb.Request_Questions{Questions: &apppb.Questions{
+			Questions: []*apppb.Question{{
+				Id:   "pick",
+				Text: "Choose one",
+				Choices: []*apppb.Choice{
+					{Label: "2"},
+					{Label: "1"},
+				},
+			}},
+		}},
+	}
+	page := requestsPage(t, numQ)
+	b := &fakeSessionBackend{
+		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
 			switch name {
 			case "requests":
-				return empty, nil
+				return page, nil
 			case "request.answer":
-				if op == "ans-retry-1" && body["requestId"] == "req-perm" && body["optionId"] == "allow" {
-					return []byte("{}"), nil
-				}
-				return nil, errors.New("not_found: request not found")
+				return []byte("{}"), nil
 			default:
 				return nil, errors.New("unexpected " + name)
 			}
 		},
 	}
-
-	// With explicit --op + --option, retries idempotently against Node and succeeds.
 	var out, errOut bytes.Buffer
-	if err := requestsCommand(t.Context(), []string{"answer", "--op", "ans-retry-1", "--option", "allow", "--json", "req-perm"}, b.client, strings.NewReader(""), &out, &errOut); err != nil {
-		t.Fatalf("idempotent retry: %v", err)
+	if err := requestsCommand(t.Context(), []string{"answer", "--op", "numq-1", "req-numq"}, b.client, strings.NewReader("1\n"), &out, &errOut); err != nil {
+		t.Fatalf("numeric question choice: %v", err)
 	}
-	if len(b.calls) != 2 || b.calls[1].name != "request.answer" || b.calls[1].op != "ans-retry-1" {
-		t.Fatalf("calls = %+v", b.calls)
-	}
-
-	// Without --op, missing request fails immediately with not_found (does not call request.answer).
-	b.calls = nil
-	out.Reset()
-	if err := requestsCommand(t.Context(), []string{"answer", "--option", "allow", "req-perm"}, b.client, strings.NewReader(""), &out, &errOut); err == nil || len(b.calls) != 1 {
-		t.Fatalf("fresh missing request err=%v calls=%d", err, len(b.calls))
+	ans := b.calls[1].body["answers"].([]any)[0].(map[string]any)
+	choices := ans["choices"].([]any)
+	if len(choices) != 1 || choices[0] != "1" {
+		t.Fatalf("typed '1' picked choices=%v (want ['1'], not ['2'])", choices)
 	}
 }
 

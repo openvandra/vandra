@@ -43,7 +43,9 @@ vandra session archive <session-id>
 ```
 
 `vandra session read` reads bounded conversation summaries through `session.read`
-and marks truncated entries in both human output and `--json`.
+and marks truncated entries in both human output and `--json` (truncation is
+inferred from the Node's summary tail marker, so a message ending literally
+with that same marker is also flagged as truncated).
 
 Pending tool approvals and agent questions are inspected in full and answered
 one at a time (there is no approve-all option, and requests with truncated tool

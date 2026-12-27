@@ -28,6 +28,8 @@ const sessionUsage = `usage:
   vandra session archive [--dir DIR] [--op OP] [--cascade] [--timeout DURATION] [--json] <session>
 
 Exit codes: 0 success, 1 failure, 2 usage error, 5 uncertain outcome.
+'session read' returns bounded summaries; truncation is inferred from the Node's tail
+marker, so text ending literally with the same marker is also flagged as truncated.
 Mutating commands draw an --op id if omitted. The Node deduplicates retries with the
 same --op only under the same CLI device identity and within its retention window;
 on timeout or disconnect check state with 'vandra session read' before retrying.`
@@ -240,14 +242,15 @@ func isReadTurnTruncated(text string) bool {
 	}
 	const prefix = " … [cut, "
 	const suffix = " more characters]"
-	if !strings.HasSuffix(text, suffix) {
+	trimmed, ok := strings.CutSuffix(text, suffix)
+	if !ok {
 		return false
 	}
-	i := strings.LastIndex(text, prefix)
+	i := strings.LastIndex(trimmed, prefix)
 	if i < 0 {
 		return false
 	}
-	digits := text[i+len(prefix) : len(text)-len(suffix)]
+	digits := trimmed[i+len(prefix):]
 	if len(digits) == 0 {
 		return false
 	}

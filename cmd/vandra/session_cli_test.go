@@ -216,6 +216,41 @@ func TestSessionReadMarksTruncatedSummary(t *testing.T) {
 	}
 }
 
+func TestSessionReadDoesNotPanicOnSimilarCutMarker(t *testing.T) {
+	// Comma and "more" separated by a single space overlaps the marker prefix
+	// and suffix; parsing must not slice out of bounds or flag it as truncated.
+	history := &apppb.SessionRead{
+		Session: &apppb.MessageParty{Title: "Edge", Agent: "claude", Project: "p"},
+		Turns: []*apppb.ReadTurn{
+			{Role: "assistant", Text: "example … [cut, more characters]"},
+		},
+	}
+	b := &fakeSessionBackend{
+		handle: func(_ context.Context, name, _ string, _ map[string]any) ([]byte, error) {
+			if name == "session.read" {
+				return marshalProto(t, history), nil
+			}
+			return nil, errors.New("unexpected " + name)
+		},
+	}
+	var out, errOut bytes.Buffer
+	if err := sessionCommand(t.Context(), []string{"read", "--json", "s1"}, b.client, strings.NewReader(""), &out, &errOut); err != nil {
+		t.Fatalf("read --json: %v", err)
+	}
+	var res struct {
+		Truncated bool `json:"truncated"`
+		Turns     []struct {
+			Truncated bool `json:"truncated"`
+		} `json:"turns"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if res.Truncated || len(res.Turns) != 1 || res.Turns[0].Truncated {
+		t.Fatalf("expected non-truncated result, got %+v", res)
+	}
+}
+
 func TestSessionNewAndSendWithStdinFilesAndUncertainTimeout(t *testing.T) {
 	// 1. session new with stdin + --file uses session.createWithFiles under an op.
 	b := &fakeSessionBackend{

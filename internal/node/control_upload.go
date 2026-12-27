@@ -90,9 +90,10 @@ func uploadToConn(ctx context.Context, conn net.Conn, f io.Reader, size uint64, 
 		}
 		answer = strings.TrimSpace(answer)
 		if msg, ok := strings.CutPrefix(answer, "error: "); ok {
-			// Close the connection so any blocked writer unblocks immediately.
-			_ = conn.Close()
+			// Record the server error before closing the connection so the
+			// writer sees the real rejection even if SetDeadline races Close.
 			replyCh <- uploadReply{err: errors.New(msg)}
+			_ = conn.Close()
 			return
 		}
 		replyCh <- uploadReply{blob: answer}
@@ -110,31 +111,35 @@ func uploadToConn(ctx context.Context, conn net.Conn, f io.Reader, size uint64, 
 		default:
 		}
 		if err := setConnDeadline(ctx, conn, callTimeout); err != nil {
-			return "", err
+			return "", preferUploadReplyError(replyCh, err)
 		}
 		want := int(min(uint64(len(buf)), size-sent))
 		n, rerr := io.ReadFull(f, buf[:want])
 		if rerr != nil {
 			_ = conn.Close()
-			return "", fmt.Errorf("read %s: %w", path, rerr)
+			return "", preferUploadReplyError(replyCh, fmt.Errorf("read %s: %w", path, rerr))
 		}
 		if _, werr := conn.Write(buf[:n]); werr != nil {
-			select {
-			case rep := <-replyCh:
-				if rep.err != nil {
-					return "", rep.err
-				}
-			case <-time.After(200 * time.Millisecond):
-			}
-			return "", werr
+			return "", preferUploadReplyError(replyCh, werr)
 		}
 		sent += uint64(n)
 	}
 	if err := setConnDeadline(ctx, conn, callTimeout); err != nil {
-		return "", err
+		return "", preferUploadReplyError(replyCh, err)
 	}
 	rep := <-replyCh
 	return rep.blob, rep.err
+}
+
+func preferUploadReplyError(replyCh <-chan uploadReply, fallback error) error {
+	select {
+	case rep := <-replyCh:
+		if rep.err != nil {
+			return rep.err
+		}
+	case <-time.After(200 * time.Millisecond):
+	}
+	return fallback
 }
 
 func setConnDeadline(ctx context.Context, conn net.Conn, fallback time.Duration) error {

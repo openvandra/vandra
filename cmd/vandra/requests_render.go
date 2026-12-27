@@ -15,8 +15,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-var errRequestNotFound = errors.New("pending request not found")
-
 // fetchPendingRequests reads the Node's "requests" collection and returns
 // unanswered requests, optionally filtered to one session, oldest first,
 // along with whether the Node truncated the collection read.
@@ -36,9 +34,11 @@ func fetchPendingRequests(ctx context.Context, cl sessionClient, sessionID strin
 		return nil, false, errors.New("invalid requests collection from Node")
 	}
 	var pending []*apppb.Request
+	incomplete := false
 	for _, row := range page.Rows {
 		var r apppb.Request
 		if err := protojson.Unmarshal(row.Data, &r); err != nil {
+			incomplete = true
 			continue
 		}
 		if r.GetAnswer() != nil {
@@ -52,7 +52,7 @@ func fetchPendingRequests(ctx context.Context, cl sessionClient, sessionID strin
 	slices.SortFunc(pending, func(a, b *apppb.Request) int {
 		return cmp.Or(cmp.Compare(a.GetCreatedMs(), b.GetCreatedMs()), cmp.Compare(a.GetId(), b.GetId()))
 	})
-	return pending, page.More, nil
+	return pending, page.More || incomplete, nil
 }
 
 func findPendingRequest(ctx context.Context, cl sessionClient, reqID string) (*apppb.Request, error) {
@@ -68,12 +68,21 @@ func findPendingRequest(ctx context.Context, cl sessionClient, reqID string) (*a
 	if truncated {
 		return nil, fmt.Errorf("requests list truncated by Node limit; request %s may still be pending", sanitizeTerminal(reqID, false))
 	}
-	return nil, fmt.Errorf("not_found: %w: %s", errRequestNotFound, sanitizeTerminal(reqID, false))
+	return nil, fmt.Errorf("not_found: pending request %s not found", sanitizeTerminal(reqID, false))
 }
 
 func hasNumericOptionID(opts []*apppb.Option) bool {
 	for _, o := range opts {
 		if _, err := strconv.Atoi(strings.TrimSpace(o.GetId())); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func hasNumericChoiceLabel(choices []*apppb.Choice) bool {
+	for _, c := range choices {
+		if _, err := strconv.Atoi(strings.TrimSpace(c.GetLabel())); err == nil {
 			return true
 		}
 	}
@@ -236,8 +245,15 @@ func writeRequestDetail(w io.Writer, r *apppb.Request) error {
 			} else {
 				printf("  question %s: %s\n", sanitizeTerminal(q.GetId(), false), sanitizeTerminal(q.GetText(), true))
 			}
+			numericLabels := hasNumericChoiceLabel(q.GetChoices())
 			for i, c := range q.GetChoices() {
-				if c.GetDescription() != "" {
+				if numericLabels {
+					if c.GetDescription() != "" {
+						printf("    - %s — %s\n", sanitizeTerminal(c.GetLabel(), false), sanitizeTerminal(c.GetDescription(), false))
+					} else {
+						printf("    - %s\n", sanitizeTerminal(c.GetLabel(), false))
+					}
+				} else if c.GetDescription() != "" {
 					printf("    %d. %s — %s\n", i+1, sanitizeTerminal(c.GetLabel(), false), sanitizeTerminal(c.GetDescription(), false))
 				} else {
 					printf("    %d. %s\n", i+1, sanitizeTerminal(c.GetLabel(), false))
