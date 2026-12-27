@@ -302,8 +302,12 @@ func (a *App) keptToken(ctx context.Context, id string) (*apppb.Token, bool) {
 	if err != nil || !ok {
 		return nil, false
 	}
+	return a.checkKeptToken(row.Data)
+}
+
+func (a *App) checkKeptToken(data []byte) (*apppb.Token, bool) {
 	t := &apppb.Token{}
-	if proto.Unmarshal(row.Data, t) != nil || time.Now().UnixMilli() >= t.GetExpiresMs() {
+	if proto.Unmarshal(data, t) != nil || time.Now().UnixMilli() >= t.GetExpiresMs() {
 		return nil, false
 	}
 	// A scope that does not name its Node, as a token kept before scopes
