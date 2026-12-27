@@ -341,6 +341,11 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		c := carryOf(cur, s, launch)
 		same := c.sameRun && cur.proc.provider == key && c.sameEnv
 		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
+		// Enabling or disabling idle compaction affects the next safe launch.
+		// A policy change alone never ends work or blocks a new message.
+		if cur.proc.idleCompact != s.IdleCompact && settled(cur) {
+			current = false
+		}
 		switch {
 		case c.carries && !c.sameEnv:
 			// Leave outstanding work alone without sending it a new turn.
@@ -401,8 +406,9 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 
 	err := launch.err
 	var settings []string
+	fallback := compactFallback(s)
 	if err == nil {
-		settings, err = sessionSettings(s.Provider, s.ClaudeAutoMemory)
+		settings, err = sessionSettings(s.Provider, s.ClaudeAutoMemory, fallback)
 	}
 	if _, ok := forkEntry(s.ForkAt); err == nil && !ok {
 		err = errors.New("claude: no transcript entry to fork at " + s.ForkAt)
@@ -443,7 +449,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	}
 	if err == nil {
 		noteSession(socket, s.ID)
-		env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
+		env := compactEnv(memoryEnv(launch.vars, s.ClaudeAutoMemory), fallback)
 		args := a.args(s, settings)
 		resumes = slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--resume=") })
 		p, err = start(ctx, a.Holder, socket, a.Command, args, env, s.Cwd, s.Tools, false)
@@ -457,6 +463,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p.mu.Lock()
 		p.mode = mode(s)
 		p.memory = s.ClaudeAutoMemory
+		p.idleCompact = s.IdleCompact
 		p.model, p.effort, p.provider = s.Model, s.Effort, key
 		p.native = s.Native
 		p.installed = installed

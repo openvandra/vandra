@@ -164,6 +164,7 @@ type process struct {
 	mode, pending string
 	// model, effort, provider and memory are the ones it was started with.
 	model, effort, provider, memory string
+	idleCompact                     bool
 	environment                     string
 	// native is Claude Code's session it runs, as started or moved on to;
 	// empty when the holder did not record it.
@@ -189,6 +190,7 @@ type kept struct {
 	Mode        string          `json:"mode"`
 	Model       string          `json:"model,omitempty"`
 	Memory      string          `json:"claude_auto_memory,omitempty"`
+	IdleCompact bool            `json:"idle_compact,omitempty"`
 	Effort      string          `json:"effort,omitempty"`
 	Provider    string          `json:"provider,omitempty"`
 	Init        json.RawMessage `json:"init,omitempty"`
@@ -323,6 +325,7 @@ func adopt(h *agentprocess.Held) *process {
 	var k kept
 	_ = json.Unmarshal(h.Tag, &k)
 	p.memory = k.Memory
+	p.idleCompact = k.IdleCompact
 	p.mode, p.model, p.effort, p.provider, p.init = k.Mode, k.Model, k.Effort, k.Provider, k.Init
 	p.installed = k.Installed
 	p.environment = k.Environment
@@ -343,7 +346,7 @@ func adopt(h *agentprocess.Held) *process {
 // keep leaves with the holder what the next Node needs to take p on.
 func (p *process) keep() {
 	p.mu.Lock()
-	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed, Wakeups: p.wakeups.keep()})
+	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, IdleCompact: p.idleCompact, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed, Wakeups: p.wakeups.keep()})
 	p.mu.Unlock()
 	if err == nil {
 		_ = p.h.SetTag(b)

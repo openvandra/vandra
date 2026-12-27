@@ -59,7 +59,7 @@ func TestMemoryChangesResumeTheConversation(t *testing.T) {
 
 func mustSettings(t *testing.T, p *app.Provider, mode string) []string {
 	t.Helper()
-	args, err := sessionSettings(p, mode)
+	args, err := sessionSettings(p, mode, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

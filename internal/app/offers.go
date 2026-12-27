@@ -38,6 +38,15 @@ type Compactor interface {
 	Compact(ctx context.Context, s SessionRef, out Output) error
 }
 
+// IdleCompactor supplies main-request measurements, reports native
+// boundaries and preserves native overflow protection when managed.
+type IdleCompactor interface {
+	Agent
+	Compactor
+	Linewise
+	SupportsIdleCompact()
+}
+
 // InstructedCompactor accepts guidance for what the summary should retain.
 type InstructedCompactor interface {
 	Compactor

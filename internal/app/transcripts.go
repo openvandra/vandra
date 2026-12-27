@@ -460,17 +460,24 @@ func (t *transcripts) refresh(ctx context.Context, session string) ([]string, er
 // head returns where session's transcript stands as last indexed: its
 // epoch and the offset after its last item.
 func (t *transcripts) head(session string) ([]byte, uint64) {
+	epoch, head, _ := t.turnHead(session)
+	return epoch, head
+}
+
+// turnHead also snapshots the growing segment. Some native events have
+// no projected items, so item offsets cannot delimit them.
+func (t *transcripts) turnHead(session string) ([]byte, uint64, LineRange) {
 	t.mu.Lock()
 	x := t.indexes[session]
 	t.mu.Unlock()
 	if x == nil {
-		return nil, 0
+		return nil, 0, LineRange{}
 	}
 	defer x.lock("head")()
 	if x.interrupted {
-		return nil, 0
+		return nil, 0, LineRange{}
 	}
-	return x.epoch, x.head()
+	return x.epoch, x.head(), LineRange{Path: x.growing(), To: x.end(len(x.segs) - 1)}
 }
 
 // transcriptHead is where a transcript stands: its epoch, the offset of

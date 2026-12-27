@@ -51,6 +51,8 @@ func TestCompactPolicyCommand(t *testing.T) {
 		method, body string
 	}{
 		{nil, "node.compactPolicy", "{}"},
+		{[]string{"--threshold", "300000"}, "node.compactPolicy", `{"compactThreshold":300000}`},
+		{[]string{"--session", "example", "--threshold", "inherit"}, "session.update", `{"compactThreshold":-1,"session":"example"}`},
 		{[]string{"off"}, "node.compactPolicy", `{"enabled":false}`},
 		{[]string{"on"}, "node.compactPolicy", `{"enabled":true}`},
 		{[]string{"--session", "example"}, "session.compactPolicy", `{"session":"example"}`},

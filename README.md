@@ -97,6 +97,49 @@ result. To confirm interruption after a refusal, retry the affected Node
 with a new ID and `"force":true`. Force can cancel agent installations
 and interrupt turns on every selected Node.
 
+## Claude Code idle compaction
+
+The shipped `idle-compact` plugin checks the last main request after a
+successful turn, counting input, cache reads and writes, and output.
+The default is 300,000 tokens, capped at 70% of a known context window.
+A session override takes precedence. A threshold change applies at the
+next turn end, including a turn in progress. It never wakes an idle session.
+
+With a Manage token for the whole Node, read or change the default.
+
+```sh
+vandra compact-policy
+vandra compact-policy --threshold 350000
+```
+
+With Control access, change one session or restore inheritance.
+Use `--threshold off` to leave compaction to Claude Code. The positional
+`on` and `off` settings control urgent queue promotion separately.
+
+```sh
+vandra compact-policy --session SESSION --threshold 250000
+vandra compact-policy --session SESSION --threshold inherit
+```
+
+Read access suffices to inspect the policy and recent attempts. Pass
+`--page N` with the returned `previousPage` to see older records. A missing
+token count means the agent supplied no measurement. The recorded
+threshold is the Node's idle threshold. Claude Code decides when to
+use its own emergency window.
+
+```sh
+vandra compact-policy --session SESSION
+```
+
+Queued work runs first. A failed attempt or a summary still above the
+threshold suppresses further attempts until a fresh measurement falls
+below it. Manual compaction remains available. Vandra launches managed
+Claude Code processes with native auto-compaction enabled near the
+model or provider limit. An inherited process carrying work keeps its
+launch settings until it can safely be replaced. Project files stay
+unchanged. Codex and agy-acp retain manual compaction. Neither currently
+declares the idle policy's measurement and fallback contract.
+
 ## Claude Code auto memory
 
 Claude Code sessions in the same project share a memory directory. To keep

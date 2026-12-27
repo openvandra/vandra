@@ -107,7 +107,7 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 		if err != nil {
 			return nil, err
 		}
-		if active != nil && !active.hasReceipt && active.priority == m.Priority && active.instructions == m.Instructions {
+		if active != nil && !active.hasReceipt && (active.automatic || active.priority == m.Priority) && active.instructions == m.Instructions {
 			same := len(q.index.Order) == 0
 			if !same && m.Priority == "urgent" {
 				enabled, err := promotion(tx, s)
@@ -175,6 +175,7 @@ func (q *sessionQueue) matchingCompaction(entry *apppb.QueuedMessage) (*apppb.Qu
 }
 
 type activeCompaction struct {
+	automatic       bool
 	hasReceipt      bool
 	priority        string
 	instructions    string
@@ -187,7 +188,7 @@ func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*activeComp
 		if cmd == nil {
 			return nil, nil
 		}
-		return &activeCompaction{priority: priorityOf(starting), hasReceipt: starting.SentId != "", instructions: cmd.GetInstructions(), keepQueuePaused: starting.GetKeepQueuePaused()}, nil
+		return &activeCompaction{automatic: starting.TriggerSource == apppb.TriggerSource_TRIGGER_SOURCE_NODE_THRESHOLD, priority: priorityOf(starting), hasReceipt: starting.SentId != "", instructions: cmd.GetInstructions(), keepQueuePaused: starting.GetKeepQueuePaused()}, nil
 	}
 	if s.GetTurns() == 0 {
 		return nil, nil
@@ -200,5 +201,5 @@ func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*activeComp
 	if priority == "" {
 		priority = "normal"
 	}
-	return &activeCompaction{priority: priority, hasReceipt: r.SentId != "", instructions: r.GetCompactInstructions(), keepQueuePaused: r.GetKeepQueuePaused()}, nil
+	return &activeCompaction{automatic: r.TriggerSource == apppb.TriggerSource_TRIGGER_SOURCE_NODE_THRESHOLD, priority: priority, hasReceipt: r.SentId != "", instructions: r.GetCompactInstructions(), keepQueuePaused: r.GetKeepQueuePaused()}, nil
 }

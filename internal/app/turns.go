@@ -134,6 +134,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			a.endAccountTurnStart(startingAccount)
 		}
 	}()
+	idleEnabled := a.idlePlugin(ctx)
 	err := a.updateFollowing(ctx, id, func(tx state.Tx, ask **heldAsk, procs **processAsk) error {
 		waitingForMemory = false
 		start, running, seen = nil, nil, nil
@@ -354,6 +355,9 @@ func (a *App) step(ctx context.Context, id string) error {
 						start.record.BeforeTokens = proto.Int64(u.GetContext())
 					}
 				}
+			}
+			if err := a.prepareCompaction(tx, s, start, q, idleEnabled); err != nil {
+				return err
 			}
 			if err := recordSent(tx, id, q.GetSender(), q.GetSentId(), apppb.SentMessage_STATE_STARTED, start.record.GetId()); err != nil {
 				return err
@@ -576,17 +580,29 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	var head uint64
 	var said string
 	var used *apppb.TurnUsage
+	var reading compactReading
+	idleAgent, idleCapable := as[IdleCompactor](t.agent)
+	var segment LineRange
 	var recorded bool
 	// A silent plugin can hold either transcript lock. Commit uncertainty
 	// without even consulting the cached head, leaving the end unknown.
 	if !unconfirmed {
 		readCtx, cancelRead := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
-		_ = a.publish(readCtx, id, t)
-		epoch, head = a.transcripts.head(id)
+		publishErr := a.publish(readCtx, id, t)
+		epoch, head, segment = a.transcripts.turnHead(id)
 		if len(t.record.GetMessages()) > 0 {
 			said = a.lastSaid(readCtx, id, t.record, epoch, head)
 		}
+		if idleCapable {
+			reading.measure(readCtx, idleAgent, t, epoch, segment)
+			if publishErr != nil {
+				reading.tokens = 0
+			}
+		}
 		used = a.turnUsage(readCtx, id, t.record, epoch, head)
+		if idleCapable {
+			reading.resolveWindow(readCtx, t)
+		}
 		recorded = t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
 		cancelRead()
 	}
@@ -632,6 +648,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	if a.liveLogs.end(id, t) {
 		a.liveChanged(id)
 	}
+	idleEnabled := idleCapable && a.idlePlugin(ctx)
 	committed := a.recordEnd(ctx, id, t, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
@@ -648,6 +665,15 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		s.QuietSinceMs, s.StopAtMs = 0, 0
 		ended(t.record, s.GetLastTurn(), epoch, head)
 		t.record.Usage, t.record.Unrecorded = used, t.record.GetUnrecorded() && !recorded
+		if idleCapable {
+			if t.record.CompactStartByte != nil && t.record.End != nil {
+				t.record.CompactEndByte = proto.Int64(segment.To)
+			}
+			if err := reading.finishPolicy(tx, s, t.record); err != nil {
+				return err
+			}
+		}
+		compactRecords(s, t.record, reading)
 		s.LastCompacted = t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED
 		if s.LastCompacted {
 			if err := recordSent(tx, id, t.record.GetSender(), t.record.GetSentId(), apppb.SentMessage_STATE_COMPACTED, t.record.GetId()); err != nil {
@@ -699,6 +725,11 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		if cancelling || paused || completed {
 			advance := !paused && ctx.Err() == nil && (completed || status == apppb.TurnStatus_TURN_STATUS_CANCELLED)
 			if err := a.finishQueue(tx, s, cancelling || paused, advance); err != nil {
+				return err
+			}
+		}
+		if idleEnabled && !paused && !cancelling && completed && ctx.Err() == nil && t.ctx.Err() == nil {
+			if err := a.idleCompact(tx, s, t, reading); err != nil {
 				return err
 			}
 		}

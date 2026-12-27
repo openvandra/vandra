@@ -40,12 +40,20 @@ func (a *App) begin(ctx context.Context, id string, t *turn) error {
 		return err
 	}
 	r := t.record
-	epoch, head := a.transcripts.head(id)
+	epoch, head, segment := a.transcripts.turnHead(id)
+	_, measure := as[IdleCompactor](t.agent)
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		r.Epoch, r.Start = epoch, head
+		if measure {
+			r.CompactStartByte = proto.Int64(segment.To)
+			if t.ref.Native == "" && t.ref.ForkFrom != "" {
+				// Until Bind, the indexed segment is the original's.
+				r.CompactStartByte = proto.Int64(0)
+			}
+		}
 		r.StartedMs, r.Unrecorded = time.Now().UnixMilli(), !t.woken
 		if t.woken {
-			start, err := wokenStart(tx, id, epoch, head)
+			start, err := wokenStart(tx, id, r, epoch, head)
 			if err != nil {
 				return err
 			}
@@ -59,7 +67,7 @@ func (a *App) begin(ctx context.Context, id string, t *turn) error {
 // turn before ended, as what the agent wrote since, such as the news that
 // woke it, is this turn's; head if that is not known, or if a process
 // outside the Node may have written since.
-func wokenStart(tx state.Tx, id string, epoch []byte, head uint64) (uint64, error) {
+func wokenStart(tx state.Tx, id string, r *apppb.Turn, epoch []byte, head uint64) (uint64, error) {
 	s, err := loadSession(tx, id)
 	if err != nil || s.GetTurns() < 2 || s.GetElsewhere() != nil {
 		return head, err
@@ -67,6 +75,9 @@ func wokenStart(tx state.Tx, id string, epoch []byte, head uint64) (uint64, erro
 	prev, ok, err := loadTurn(tx, id, turnID(s.GetTurns()-1))
 	if err != nil || !ok || prev.End == nil || !bytes.Equal(prev.GetEpoch(), epoch) || prev.GetEnd() > head {
 		return head, err
+	}
+	if r.CompactStartByte != nil && prev.CompactEndByte != nil && prev.GetCompactEndByte() <= r.GetCompactStartByte() {
+		r.CompactStartByte = prev.CompactEndByte
 	}
 	return prev.GetEnd(), nil
 }
@@ -97,6 +108,26 @@ func (a *App) finishTurn(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
 			return err
 		}
 	}
+	// A failed maintenance turn must not strand a message that arrived
+	// while it ran. This also covers startup failure and lost execution
+	// after a restart. Cancellation still owns its pause.
+	if r.TriggerSource == apppb.TriggerSource_TRIGGER_SOURCE_NODE_THRESHOLD && s.State == apppb.SessionState_SESSION_STATE_IDLE && r.UnconfirmedSteer == 0 && !r.KeepQueuePaused && !a.stopPending(s.Id) {
+		switch r.Outcome.GetStatus() {
+		case apppb.TurnStatus_TURN_STATUS_FAILED, apppb.TurnStatus_TURN_STATUS_INTERRUPTED:
+			q, err := loadQueue(tx, s.Id)
+			if err != nil {
+				return err
+			}
+			if !q.index.Paused && !q.index.WaitingForEarlierWork && len(q.index.Order) > 0 {
+				if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_QUEUE); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := saveCompactHistory(tx, s, r); err != nil {
+		return err
+	}
 	return a.turnEnded(tx, s, r)
 }
 
@@ -123,6 +154,7 @@ func (a *App) abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error
 	}
 	r.CompactInstructions = ""
 	r.EndedMs, r.Outcome = time.Now().UnixMilli(), o
+	compactRecords(s, r, compactReading{})
 	if err := saveTurn(tx, s.GetId(), r); err != nil {
 		return err
 	}
@@ -154,6 +186,8 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 	if cmd := q.GetCommand().GetCompact(); cmd != nil {
 		r.Compaction = true
 		r.CompactQueueId = q.GetId()
+		r.CompactThreshold = q.CompactThreshold
+		r.BeforeTokens = q.CompactContext
 		r.CompactInstructions = cmd.GetInstructions()
 	}
 	via, err := viaOf(tx, s)
@@ -165,6 +199,7 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 		return err
 	}
 	ended(r, s.GetLastTurn(), epoch, head)
+	compactRecords(s, r, compactReading{})
 	if err := saveTurn(tx, s.GetId(), r); err != nil {
 		return err
 	}

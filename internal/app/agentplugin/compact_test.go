@@ -94,13 +94,13 @@ func TestDetachBeforeCompactionBindsItsNativeTurn(t *testing.T) {
 type compactMeter struct{ lineMeter }
 
 func (compactMeter) Line([]byte) []app.Usage {
-	return []app.Usage{{Compacted: true, At: time.UnixMilli(1234)}}
+	return []app.Usage{{Compacted: true, At: time.UnixMilli(1234), Boundary: &apppb.CompactBoundary{Trigger: "auto"}}}
 }
 func (compactingAgent) Meter() app.Meter { return compactMeter{} }
 
 func TestPluginMeterPreservesCompactionBoundary(t *testing.T) {
 	got := startAs(t, "compacting").Meter().Line([]byte("boundary"))
-	if len(got) != 1 || !got[0].Compacted || got[0].At.UnixMilli() != 1234 {
+	if len(got) != 1 || !got[0].Compacted || got[0].At.UnixMilli() != 1234 || got[0].Boundary.GetTrigger() != "auto" {
 		t.Fatalf("usage: %v", got)
 	}
 }

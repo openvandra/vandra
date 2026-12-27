@@ -18,10 +18,10 @@ func inprocRouters() map[string]router.Router {
 }
 
 // hosted reports whether this Node runs in as a plugin: the shipped
-// routers, in process.
+// routers and idle compaction policy, in process.
 func hosted(in plugin.Instance) bool {
 	m := in.Manifest()
-	return m != nil && in.Kind() == plugin.KindRouter && m.Driver == plugin.DriverInproc
+	return m != nil && (in.Kind() == plugin.KindRouter || in.Kind() == plugin.KindCompactPolicy) && m.Driver == plugin.DriverInproc
 }
 
 // Why a turn was routed by the person's pick though a router was named.

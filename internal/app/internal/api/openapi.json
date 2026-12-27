@@ -775,12 +775,22 @@
                               "compactions": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "blocked": {
+                                    "type": "boolean"
+                                  },
+                                  "compactThreshold": {
+                                    "type": "integer"
+                                  },
                                   "compactedBefore": {
                                     "description": "The turn immediately before the current or latest turn compacted successfully.",
                                     "type": "boolean"
                                   },
                                   "count": {
                                     "type": "integer"
+                                  },
+                                  "effectiveThreshold": {
+                                    "format": "int64",
+                                    "type": "string"
                                   },
                                   "enabled": {
                                     "type": "boolean"
@@ -809,6 +819,47 @@
                                       "type": "object"
                                     },
                                     "type": "array"
+                                  },
+                                  "previousPage": {
+                                    "description": "Request this history page for older records. Zero means no more.",
+                                    "type": "integer"
+                                  },
+                                  "recent": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "afterTokens": {
+                                          "format": "int64",
+                                          "type": "string"
+                                        },
+                                        "atMs": {
+                                          "format": "int64",
+                                          "type": "string"
+                                        },
+                                        "beforeTokens": {
+                                          "format": "int64",
+                                          "type": "string"
+                                        },
+                                        "outcome": {
+                                          "type": "string"
+                                        },
+                                        "source": {
+                                          "type": "string"
+                                        },
+                                        "threshold": {
+                                          "format": "int64",
+                                          "type": "string"
+                                        },
+                                        "turn": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "sessionThreshold": {
+                                    "type": "integer"
                                   }
                                 },
                                 "type": "object"
@@ -1394,7 +1445,7 @@
     },
     "/api/node.compactPolicy": {
       "post": {
-        "description": "Reads or sets urgent compaction promotion on this Node (default enabled). Requires whole-Node management. Omit enabled to read.",
+        "description": "Reads or sets urgent promotion (enabled) and idle compactThreshold in tokens (default 300000, 0 disables). Requires whole-Node management.",
         "operationId": "node_compactPolicy",
         "requestBody": {
           "content": {
@@ -1402,6 +1453,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "compactThreshold": {
+                    "description": "Idle compaction in tokens. Zero disables idle attempts.",
+                    "type": "integer"
+                  },
                   "enabled": {
                     "description": "Omit to read the Node default. Only a device or a whole-Node manager can change it.",
                     "type": "boolean"
@@ -1420,6 +1475,10 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "compactThreshold": {
+                      "description": "Idle compaction in tokens. Zero disables idle attempts.",
+                      "type": "integer"
+                    },
                     "enabled": {
                       "description": "Omit to read the Node default. Only a device or a whole-Node manager can change it.",
                       "type": "boolean"
@@ -1435,7 +1494,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Reads or sets urgent compaction promotion on this Node (default enabled).",
+        "summary": "Reads or sets urgent promotion (enabled) and idle compactThreshold in tokens (default 300000, 0 disables).",
         "x-vandra-level": "manage"
       }
     },
@@ -3334,7 +3393,7 @@
     },
     "/api/session.compactPolicy": {
       "post": {
-        "description": "Reads pending compactions and the effective urgent policy. Set compactPriority through session.update.",
+        "description": "Reads pending compactions, urgent policy, idle threshold and up to 32 recent compactions. Use session.update to change compactThreshold or compactPriority.",
         "operationId": "session_compactPolicy",
         "requestBody": {
           "content": {
@@ -3342,6 +3401,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "page": {
+                    "description": "Zero reads the latest page of up to 32 records.",
+                    "type": "integer"
+                  },
                   "session": {
                     "type": "string"
                   }
@@ -3362,12 +3425,22 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "blocked": {
+                      "type": "boolean"
+                    },
+                    "compactThreshold": {
+                      "type": "integer"
+                    },
                     "compactedBefore": {
                       "description": "The turn immediately before the current or latest turn compacted successfully.",
                       "type": "boolean"
                     },
                     "count": {
                       "type": "integer"
+                    },
+                    "effectiveThreshold": {
+                      "format": "int64",
+                      "type": "string"
                     },
                     "enabled": {
                       "type": "boolean"
@@ -3396,6 +3469,47 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "previousPage": {
+                      "description": "Request this history page for older records. Zero means no more.",
+                      "type": "integer"
+                    },
+                    "recent": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "afterTokens": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "atMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "beforeTokens": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "threshold": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "turn": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "sessionThreshold": {
+                      "type": "integer"
                     }
                   },
                   "type": "object"
@@ -3408,7 +3522,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Reads pending compactions and the effective urgent policy.",
+        "summary": "Reads pending compactions, urgent policy, idle threshold and up to 32 recent compactions.",
         "x-vandra-level": "read"
       }
     },
@@ -3699,12 +3813,22 @@
                           "compactions": {
                             "additionalProperties": false,
                             "properties": {
+                              "blocked": {
+                                "type": "boolean"
+                              },
+                              "compactThreshold": {
+                                "type": "integer"
+                              },
                               "compactedBefore": {
                                 "description": "The turn immediately before the current or latest turn compacted successfully.",
                                 "type": "boolean"
                               },
                               "count": {
                                 "type": "integer"
+                              },
+                              "effectiveThreshold": {
+                                "format": "int64",
+                                "type": "string"
                               },
                               "enabled": {
                                 "type": "boolean"
@@ -3733,6 +3857,47 @@
                                   "type": "object"
                                 },
                                 "type": "array"
+                              },
+                              "previousPage": {
+                                "description": "Request this history page for older records. Zero means no more.",
+                                "type": "integer"
+                              },
+                              "recent": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "afterTokens": {
+                                      "format": "int64",
+                                      "type": "string"
+                                    },
+                                    "atMs": {
+                                      "format": "int64",
+                                      "type": "string"
+                                    },
+                                    "beforeTokens": {
+                                      "format": "int64",
+                                      "type": "string"
+                                    },
+                                    "outcome": {
+                                      "type": "string"
+                                    },
+                                    "source": {
+                                      "type": "string"
+                                    },
+                                    "threshold": {
+                                      "format": "int64",
+                                      "type": "string"
+                                    },
+                                    "turn": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "sessionThreshold": {
+                                "type": "integer"
                               }
                             },
                             "type": "object"
@@ -4144,7 +4309,7 @@
     },
     "/api/session.update": {
       "post": {
-        "description": "Changes compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, only those given, a change of provider, model, effort or Claude auto memory from its next turn on; a permission goes with the permission_revision session_list answers. It answers nothing.",
+        "description": "Changes compactThreshold (-1 inherits, 0 disables), compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, only those given, a change of provider, model, effort or Claude auto memory from its next turn on; a permission goes with the permission_revision session_list answers. It answers nothing.",
         "operationId": "session_update",
         "requestBody": {
           "content": {
@@ -4159,6 +4324,10 @@
                   "compactPriority": {
                     "description": "inherit (default), on or off. Controls urgent promotion only.",
                     "type": "string"
+                  },
+                  "compactThreshold": {
+                    "description": "Idle compaction in tokens. Zero disables, -1 restores inheritance.",
+                    "type": "integer"
                   },
                   "effort": {
                     "description": "effort is the model's id of how hard to think; \"\" for its default.",
@@ -4216,7 +4385,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Changes compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, only those given, a change of provider, model, effort or Claude auto memory from its next turn on; a permission goes with the permission_revision session_list answers.",
+        "summary": "Changes compactThreshold (-1 inherits, 0 disables), compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, only those given, a change of provider, model, effort or Claude auto memory from its next turn on; a permission goes with the permission_revision session_list answers.",
         "x-vandra-level": "control"
       }
     },

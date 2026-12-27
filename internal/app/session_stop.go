@@ -255,6 +255,7 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 		return
 	}
 	var r SessionRef
+	idleEnabled := ask.start && a.idlePlugin(ctx)
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
@@ -279,6 +280,13 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 		r = ref(s)
 		runAt(l.Agent, &r)
 		r.Provider, r.Tools = provider, a.offeredTools(false)
+		if _, ok := as[IdleCompactor](l.Agent); ok && idleEnabled {
+			n, err := threshold(tx, s)
+			if err != nil {
+				return err
+			}
+			r.IdleCompact = n > 0
+		}
 		return saveSession(tx, s)
 	})
 	if err == nil && ask.start {
