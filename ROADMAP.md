@@ -21,7 +21,7 @@ These decide most design questions, so check a proposal against them.
   background and never block the interface on the network.
 - **Never lose or repeat a message.** If the outcome is unknown, say so
   instead of guessing or resending.
-- **Risky actions wait for confirmation.** Approvals, pairing, revocation and
+- **Clients wait for the Node to confirm.** Approvals, pairing, revocation and
   updates do not pretend to succeed before the Node confirms them.
 
 ## Now
@@ -45,13 +45,14 @@ The client is being merged into this repository. Until `apps/nsh` is on
 
 ### A Node that runs on its own
 
-On macOS the Node still runs as part of the desktop app. It should be a
-background service that keeps working when a client closes, updates or is
-removed. `vandra service install` is the starting point.
+The desktop apps on macOS and Windows still run the Node as part of
+themselves. It should be a background service that keeps working when a
+client closes, updates or is removed. `vandra service install` is the starting point.
 
 - Move an existing Mac safely, with a way back. Two Nodes must never use the
   same data directory at once. _Design first._
-- Show whether the Node is running, and start or stop it, from any client.
+- Show in every client whether the Node is running. Start and stop it from a
+  client on the same machine.
 - Update the Node separately from its clients.
 
 ### Context and cost
