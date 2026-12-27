@@ -24,6 +24,7 @@ jobs:
     outputs:
       scope: ${{ steps.classify.outputs.scope }}
       conpty: ${{ steps.classify.outputs.conpty }}
+      macos_shell: ${{ steps.classify.outputs.macos_shell }}
     steps:
       - &history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,6 +83,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.scope != 'docs'
     uses: ./.github/workflows/platforms.yml
+    with:
+      macos_shell: ${{ needs.changes.outputs.macos_shell != 'false' }}
 
   go:
     needs: changes
@@ -296,8 +299,8 @@ jobs:
 
           results = json.loads(os.environ["RESULTS"])
           outputs = results["changes"]["outputs"]
-          scope, conpty = outputs["scope"], outputs["conpty"]
-          if scope not in ("docs", "full") or conpty not in ("true", "false"):
+          scope, conpty, shell = (outputs[k] for k in ("scope", "conpty", "macos_shell"))
+          if scope not in ("docs", "full") or {conpty, shell} - {"true", "false"}:
               raise SystemExit("Unknown CI scope")
           expected = {"changes": "success", "policy": "success"}
           expected["conpty"] = "success" if conpty == "true" else "skipped"

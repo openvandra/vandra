@@ -2,6 +2,10 @@ name: Native platforms
 
 on:
   workflow_call:
+    inputs:
+      macos_shell:
+        type: boolean
+        default: true
   workflow_dispatch:
 
 permissions:
@@ -43,6 +47,7 @@ jobs:
 
   swift:
     name: macOS shell
+    if: github.event_name == 'workflow_dispatch' || inputs.macos_shell
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
