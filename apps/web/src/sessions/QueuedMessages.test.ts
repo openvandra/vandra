@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import type { CommandOutcome } from "@openvandra/keywire/state";
 import { QueuedMessageSchema } from "@vandra/app";
 import { describe, expect, it, vi } from "vitest";
-import { unqueueForEdit } from "./QueuedMessages.tsx";
+import { noSteerMessage, unqueueForEdit } from "./QueuedMessages.tsx";
 import { appendDraft } from "./SessionComposer.tsx";
 
 const session = { id: "session" };
@@ -55,5 +55,14 @@ describe("editing in the composer", () => {
     ]);
     expect(appendDraft([], ["Queued"])).toEqual(["Queued"]);
     expect(appendDraft(["Current"], [])).toEqual(["Current"]);
+  });
+
+  it("uses a generic subject for noSteerMessage when agent name is unavailable", () => {
+    expect(noSteerMessage("Antigravity")).toBe(
+      "Antigravity doesn't support steering mid-turn; queued messages will run after this turn.",
+    );
+    expect(noSteerMessage("")).toBe(
+      "This agent doesn't support steering mid-turn; queued messages will run after this turn.",
+    );
   });
 });

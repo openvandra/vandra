@@ -24,6 +24,13 @@ export type AgentAction =
   | { kind: "signIn" }
   | { kind: "choosePath" };
 
+// AgentCapability is one capability reported by a Node for an agent.
+export interface AgentCapability {
+  id: string;
+  label: string;
+  supported: boolean;
+}
+
 // AgentLine is an agent added to a Node, as the Node reports it.
 export interface AgentLine {
   id: string;
@@ -54,6 +61,8 @@ export interface AgentLine {
   // signIn says the agent may be signed in from here, whatever action
   // comes first.
   signIn: boolean;
+  // capabilities are what this Node's version of the agent supports.
+  capabilities: AgentCapability[];
 }
 
 export interface MachineAgentsInput {
@@ -176,6 +185,7 @@ function agentLine(config: AgentConfig, input: MachineAgentsInput): AgentLine {
     status: { tone: "success", label: t("agents.ready"), busy: false },
     note: "",
     signIn: signedOut && config.enabled && !!agent?.signIn,
+    capabilities: agentCapabilities(agent),
   };
   const installable = recipe?.methods[0];
   // A failure is said while what it tried is still to do.
@@ -230,6 +240,30 @@ function agentLine(config: AgentConfig, input: MachineAgentsInput): AgentLine {
   // An install that failed, while there is still nothing to run.
   if (!current && failure && !operation) line.note = last.error?.message || "";
   return line;
+}
+
+// agentCapabilities lists the per-Node capabilities reported for agent.
+export function agentCapabilities(agent: Agent | undefined): AgentCapability[] {
+  if (!agent || agent.terminal) return [];
+  return [
+    { id: "steer", label: t("agents.cap.steer"), supported: agent.steer },
+    { id: "fork", label: t("agents.cap.fork"), supported: agent.fork },
+    { id: "compact", label: t("agents.cap.compact"), supported: agent.compact },
+    {
+      id: "compactInstructions",
+      label: t("agents.cap.compactInstructions"),
+      supported: agent.compactInstructions,
+    },
+    {
+      id: "livePermission",
+      label: t("agents.cap.livePermission"),
+      supported: agent.livePermission,
+    },
+    { id: "stops", label: t("agents.cap.stops"), supported: agent.stops },
+    { id: "reattach", label: t("agents.cap.reattach"), supported: agent.reattach },
+    { id: "usage", label: t("agents.cap.usage"), supported: agent.usage },
+    { id: "planLimits", label: t("agents.cap.planLimits"), supported: agent.planLimits },
+  ];
 }
 
 // installationNote is why current, which runs, is not as it would be:

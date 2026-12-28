@@ -19,7 +19,14 @@ describe("commands", () => {
   });
 
   it("list compact for a session the Node compacts, once", () => {
-    expect(commandsFor(agent, undefined, true).map((c) => c.name)).toEqual(["compact", "help"]);
+    const plain = commandsFor(agent, undefined, true);
+    expect(plain.map((c) => c.name)).toEqual(["compact", "help"]);
+    expect(plain[0]?.argumentHint).toBe("");
+    const instructed = create(AgentSchema, {
+      commands: [command("help")],
+      compactInstructions: true,
+    });
+    expect(commandsFor(instructed, undefined, true)[0]?.argumentHint).toBe("");
     const own = create(AgentSchema, { commands: [command("compact"), command("help")] });
     expect(commandsFor(own, undefined, true)).toBe(own.commands);
   });

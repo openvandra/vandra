@@ -25,6 +25,7 @@ import {
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { CodeReadout } from "@/components/code-readout";
 import { StatusMark } from "@/components/status-mark";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -49,6 +50,7 @@ import {
 } from "@/components/ui/item";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Masked, MaskedText, useMasking } from "../shared/Masked.tsx";
 import { copyPrivateText, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
@@ -603,6 +605,34 @@ function AgentDetail({
       />
       {line.note && (
         <p className="order-last basis-full px-2 break-words">{privateText(line.note, masked)}</p>
+      )}
+      {line.capabilities.length > 0 && (
+        <div className="order-last flex basis-full flex-wrap items-center gap-1 px-2 pt-1">
+          <span className="sr-only">{t("agents.capabilities")}</span>
+          {line.capabilities.map((cap) =>
+            cap.supported ? (
+              <Badge key={cap.id} variant="secondary">
+                {cap.label}
+              </Badge>
+            ) : (
+              <Tooltip key={cap.id}>
+                <TooltipTrigger
+                  render={
+                    <Badge
+                      variant="outline"
+                      className="text-muted-foreground line-through opacity-60"
+                    />
+                  }
+                >
+                  {cap.label}
+                </TooltipTrigger>
+                <TooltipContent>
+                  {t("agents.cap.unsupported", { agent: line.name, capability: cap.label })}
+                </TooltipContent>
+              </Tooltip>
+            ),
+          )}
+        </div>
       )}
       {antigravity}
       <span className="ms-auto flex items-center gap-2">

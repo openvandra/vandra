@@ -4239,8 +4239,22 @@ type Agent struct {
 	// agent_account_switch says an idle started session can switch between
 	// local accounts of this agent on this Node.
 	AgentAccountSwitch bool `protobuf:"varint,32,opt,name=agent_account_switch,json=agentAccountSwitch,proto3" json:"agent_account_switch,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// steer says a message sent with steer while a turn runs is given to the
+	// running turn rather than queued behind it.
+	Steer bool `protobuf:"varint,33,opt,name=steer,proto3" json:"steer,omitempty"`
+	// compact_instructions says "session.compact" accepts custom instructions.
+	CompactInstructions bool `protobuf:"varint,34,opt,name=compact_instructions,json=compactInstructions,proto3" json:"compact_instructions,omitempty"`
+	// live_permission says permission level changes apply to a running turn
+	// rather than waiting for the next one.
+	LivePermission bool `protobuf:"varint,35,opt,name=live_permission,json=livePermission,proto3" json:"live_permission,omitempty"`
+	// reattach says running turns survive a Node or plugin restart.
+	Reattach bool `protobuf:"varint,36,opt,name=reattach,proto3" json:"reattach,omitempty"`
+	// plan_limits says the agent reports account plan limit windows.
+	PlanLimits bool `protobuf:"varint,37,opt,name=plan_limits,json=planLimits,proto3" json:"plan_limits,omitempty"`
+	// usage says the agent reports token usage and cost for its turns.
+	Usage         bool `protobuf:"varint,38,opt,name=usage,proto3" json:"usage,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -4486,6 +4500,48 @@ func (x *Agent) GetAgentAccounts() bool {
 func (x *Agent) GetAgentAccountSwitch() bool {
 	if x != nil {
 		return x.AgentAccountSwitch
+	}
+	return false
+}
+
+func (x *Agent) GetSteer() bool {
+	if x != nil {
+		return x.Steer
+	}
+	return false
+}
+
+func (x *Agent) GetCompactInstructions() bool {
+	if x != nil {
+		return x.CompactInstructions
+	}
+	return false
+}
+
+func (x *Agent) GetLivePermission() bool {
+	if x != nil {
+		return x.LivePermission
+	}
+	return false
+}
+
+func (x *Agent) GetReattach() bool {
+	if x != nil {
+		return x.Reattach
+	}
+	return false
+}
+
+func (x *Agent) GetPlanLimits() bool {
+	if x != nil {
+		return x.PlanLimits
+	}
+	return false
+}
+
+func (x *Agent) GetUsage() bool {
+	if x != nil {
+		return x.Usage
 	}
 	return false
 }
@@ -22447,8 +22503,11 @@ type SharedSession struct {
 	Translation         *TranslationSettings  `protobuf:"bytes,15,opt,name=translation,proto3" json:"translation,omitempty"`
 	Translations        []*TranslationCopy    `protobuf:"bytes,16,rep,name=translations,proto3" json:"translations,omitempty"`
 	TranslationFailures []*ResolveTranslation `protobuf:"bytes,17,rep,name=translation_failures,json=translationFailures,proto3" json:"translation_failures,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// steer is set for guests that may message when the session's agent
+	// supports mid-turn steering.
+	Steer         bool `protobuf:"varint,18,opt,name=steer,proto3" json:"steer,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SharedSession) Reset() {
@@ -22598,6 +22657,13 @@ func (x *SharedSession) GetTranslationFailures() []*ResolveTranslation {
 		return x.TranslationFailures
 	}
 	return nil
+}
+
+func (x *SharedSession) GetSteer() bool {
+	if x != nil {
+		return x.Steer
+	}
+	return false
 }
 
 // ProviderLimits, in collection "limits", holds the latest observed plan
@@ -29619,7 +29685,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x11AppliedPermission\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x03R\brevision\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\xe5\t\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\xaa\v\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12@\n" +
@@ -29655,7 +29721,14 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x11new_work_disabled\x18\x1d \x01(\bR\x0fnewWorkDisabled\x12U\n" +
 	"\x14session_capabilities\x18\x1e \x01(\v2\".vandra.app.v1.SessionCapabilitiesR\x13sessionCapabilities\x12%\n" +
 	"\x0eagent_accounts\x18\x1f \x01(\bR\ragentAccounts\x120\n" +
-	"\x14agent_account_switch\x18  \x01(\bR\x12agentAccountSwitchJ\x04\b\x05\x10\x06\"N\n" +
+	"\x14agent_account_switch\x18  \x01(\bR\x12agentAccountSwitch\x12\x14\n" +
+	"\x05steer\x18! \x01(\bR\x05steer\x121\n" +
+	"\x14compact_instructions\x18\" \x01(\bR\x13compactInstructions\x12'\n" +
+	"\x0flive_permission\x18# \x01(\bR\x0elivePermission\x12\x1a\n" +
+	"\breattach\x18$ \x01(\bR\breattach\x12\x1f\n" +
+	"\vplan_limits\x18% \x01(\bR\n" +
+	"planLimits\x12\x14\n" +
+	"\x05usage\x18& \x01(\bR\x05usageJ\x04\b\x05\x10\x06\"N\n" +
 	"\x10AgentOwnProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -31145,7 +31218,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05share\x18\x02 \x01(\fR\x05share\x12*\n" +
 	"\x05reach\x18\x03 \x01(\v2\x14.vandra.app.v1.ReachR\x05reach\x12*\n" +
 	"\x05grant\x18\x04 \x01(\v2\x14.vandra.app.v1.GrantR\x05grant\x12\x19\n" +
-	"\badded_ms\x18\x05 \x01(\x03R\aaddedMs\"\x98\x06\n" +
+	"\badded_ms\x18\x05 \x01(\x03R\aaddedMs\"\xae\x06\n" +
 	"\rSharedSession\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x16\n" +
 	"\x06sharer\x18\x02 \x01(\tR\x06sharer\x12/\n" +
@@ -31165,7 +31238,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x10background_calls\x18\x0e \x03(\tR\x0fbackgroundCalls\x12D\n" +
 	"\vtranslation\x18\x0f \x01(\v2\".vandra.app.v1.TranslationSettingsR\vtranslation\x12B\n" +
 	"\ftranslations\x18\x10 \x03(\v2\x1e.vandra.app.v1.TranslationCopyR\ftranslations\x12T\n" +
-	"\x14translation_failures\x18\x11 \x03(\v2!.vandra.app.v1.ResolveTranslationR\x13translationFailures\"\xd7\x01\n" +
+	"\x14translation_failures\x18\x11 \x03(\v2!.vandra.app.v1.ResolveTranslationR\x13translationFailures\x12\x14\n" +
+	"\x05steer\x18\x12 \x01(\bR\x05steer\"\xd7\x01\n" +
 	"\x0eProviderLimits\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x124\n" +
 	"\awindows\x18\x02 \x03(\v2\x1a.vandra.app.v1.LimitWindowR\awindows\x12/\n" +

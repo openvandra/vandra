@@ -211,6 +211,64 @@ func TestManageViewHasOnlyPublicAgentAndProviderFields(t *testing.T) {
 	}
 }
 
+func TestGuestProjectionIncludesCapabilitiesByShareLevel(t *testing.T) {
+	f, manager := managed(t)
+	ag := &apppb.Agent{}
+	must(t, f.Get(f.ctx, "agents", "fake", ag))
+	ag.Steer = true
+	ag.LivePermission = true
+	ag.CompactInstructions = true
+	must(t, f.Put(f.ctx, "agents", "fake", ag))
+
+	readView := func(peer keywire.Peer) *apppb.SharedSession {
+		t.Helper()
+		page, err := f.ReadGuestEntities(f.ctx, peer, prefix(peer), 0, 10, 1<<20)
+		must(t, err)
+		v := &apppb.SharedSession{}
+		must(t, proto.Unmarshal(page.Rows[0].Data, v))
+		return v
+	}
+
+	// Manager sees full agent capabilities including steer and live permission.
+	mv := readView(manager)
+	if !mv.GetSteer() || !mv.GetAgent().GetSteer() || !mv.GetAgent().GetLivePermission() || !mv.GetAgent().GetCompactInstructions() {
+		t.Fatalf("manager view missing capabilities: steer=%v agent=%+v", mv.GetSteer(), mv.GetAgent())
+	}
+
+	// Messaging and approval guests can steer their own turn without seeing manager-only Agent metadata.
+	_, msgGuest := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
+	msgView := readView(msgGuest)
+	if !msgView.GetSteer() || msgView.GetAgent() != nil {
+		t.Fatalf("message guest view: steer=%v agent=%v, want true/nil", msgView.GetSteer(), msgView.GetAgent())
+	}
+
+	approveQ := whole(apppb.ShareLevel_SHARE_LEVEL_APPROVE)
+	approveQ.ExpiresMs = time.Now().Add(time.Hour).UnixMilli()
+	_, approveGuest := f.invite(t, approveQ)
+	approveView := readView(approveGuest)
+	if !approveView.GetSteer() || approveView.GetAgent() != nil {
+		t.Fatalf("approve guest view: steer=%v agent=%v, want true/nil", approveView.GetSteer(), approveView.GetAgent())
+	}
+
+	// View-only guests cannot message or steer.
+	_, viewGuest := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_VIEW))
+	if readView(viewGuest).GetSteer() {
+		t.Fatal("view-only guest should not see steer capability")
+	}
+
+	// On an agent without steering/live permission, both manager and message guests see false.
+	ag.Steer = false
+	ag.LivePermission = false
+	must(t, f.Put(f.ctx, "agents", "fake", ag))
+	mv = readView(manager)
+	if mv.GetSteer() || mv.GetAgent().GetSteer() || mv.GetAgent().GetLivePermission() {
+		t.Fatalf("manager view reported disabled capabilities: steer=%v agent=%+v", mv.GetSteer(), mv.GetAgent())
+	}
+	if readView(msgGuest).GetSteer() {
+		t.Fatal("message guest reported steer on non-steering agent")
+	}
+}
+
 // A MANAGE guest's archive takes the shared session alone: one that
 // would take a session it started too, outside the share, archives none.
 func TestAGuestArchivesOnlyTheSharedSession(t *testing.T) {

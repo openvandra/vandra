@@ -39,12 +39,16 @@ export function QueuedMessages({
   own,
   canReorder = true,
   canSteer = true,
+  agentSupportsSteer = true,
+  agentName,
   waitingFor,
 }: {
   client: Remote;
   own?: (guest: Guest | undefined) => boolean;
   canReorder?: boolean;
   canSteer?: boolean;
+  agentSupportsSteer?: boolean;
+  agentName?: string | undefined;
   // waitingFor says why the queue waits while the session is idle, where
   // it is not that the last turn did not complete.
   waitingFor?: string;
@@ -129,6 +133,11 @@ export function QueuedMessages({
               </Button>
             </div>
           ),
+      )}
+      {!idle && !agentSupportsSteer && (
+        <p className="px-2 text-muted-foreground text-xs">
+          {noSteerMessage(agentName || session.agent)}
+        </p>
       )}
       <ComposerQueue
         items={queue.map((q) => ({
@@ -261,3 +270,11 @@ export const queueLabels = (): ComposerQueueLabels => ({
   resume: t("queue.resume"),
   sending: t("queue.sending"),
 });
+
+// noSteerMessage explains why mid-turn steering is unavailable, using a
+// generic subject when the agent name is absent (such as MESSAGE/APPROVE
+// guest views that omit manager-only session metadata).
+export function noSteerMessage(agent: string): string {
+  const name = agent.trim();
+  return name ? t("queue.noSteer", { agent: name }) : t("queue.noSteerGeneric");
+}
