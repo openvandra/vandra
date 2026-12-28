@@ -1,6 +1,10 @@
 import type { MessageKey } from "../messages.ts";
 
 export const ko = {
+  "draft.antigravityAcp": "Antigravity는 여기서 ACP로 실행됩니다. 자체 터미널을 쓰시겠어요?",
+  "draft.browseFolders": "폴더 탐색…",
+  "draft.chooseProjectTitle": "프로젝트 선택",
+  "draft.projectSearch": "프로젝트 검색 또는 경로 입력",
   "lending.title": "대여",
   "lending.label": "사용자",
   "lending.labelPlaceholder": "Alice",
@@ -37,6 +41,8 @@ export const ko = {
   "joining.inactive": "활성화되지 않음 — 다시 저장하세요",
   "joining.entry": "항목 {number}",
   "joining.invalidRow": "{row}행의 {field} 확인",
+  "model.unavailableValue": "{name}, 사용할 수 없음",
+  "projects.noMatches": "일치하는 프로젝트 없음",
   "terminal.closed": "셸 종료됨",
   "terminal.connecting": "연결 중…",
   "joining.oidc": "OpenID Connect",

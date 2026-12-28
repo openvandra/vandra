@@ -1,6 +1,10 @@
 import type { MessageKey } from "../messages.ts";
 
 export const ja = {
+  "draft.antigravityAcp": "Antigravity はここで ACP 経由で動きます。専用のターミナルを使いますか？",
+  "draft.browseFolders": "フォルダを閲覧…",
+  "draft.chooseProjectTitle": "プロジェクトを選択",
+  "draft.projectSearch": "プロジェクトを検索するか、パスを入力してください",
   "lending.title": "貸し出し",
   "lending.label": "利用者",
   "lending.labelPlaceholder": "Alice",
@@ -37,6 +41,8 @@ export const ja = {
   "joining.inactive": "無効：もう一度保存してください",
   "joining.entry": "項目 {number}",
   "joining.invalidRow": "{row} 行目の {field} を確認してください",
+  "model.unavailableValue": "{name} は利用できません",
+  "projects.noMatches": "一致するプロジェクトがありません",
   "terminal.closed": "シェル終了",
   "terminal.connecting": "接続中…",
   "joining.oidc": "OpenID Connect",

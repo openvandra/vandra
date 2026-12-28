@@ -1,6 +1,10 @@
 // Every string the UI shows, by key, so that translations can be added
 // without touching components.
 export const en = {
+  "draft.antigravityAcp": "Antigravity runs here over ACP. Prefer its own terminal?",
+  "draft.browseFolders": "Browse folders…",
+  "draft.chooseProjectTitle": "Choose a project",
+  "draft.projectSearch": "Search projects or type a path",
   "lending.title": "Lending",
   "lending.label": "For",
   "lending.labelPlaceholder": "Alice",
@@ -37,6 +41,8 @@ export const en = {
   "joining.inactive": "Not active — save again",
   "joining.entry": "Entry {number}",
   "joining.invalidRow": "Check {field} in row {row}",
+  "model.unavailableValue": "{name}, not available",
+  "projects.noMatches": "No matching projects",
   "terminal.closed": "Shell closed",
   "terminal.connecting": "Connecting…",
   "joining.oidc": "OpenID Connect",

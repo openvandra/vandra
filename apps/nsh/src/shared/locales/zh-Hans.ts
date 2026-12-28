@@ -1,6 +1,10 @@
 import type { MessageKey } from "../messages.ts";
 
 export const zhHans = {
+  "draft.antigravityAcp": "Antigravity 在这里通过 ACP 运行。更想用它自己的终端？",
+  "draft.browseFolders": "浏览文件夹…",
+  "draft.chooseProjectTitle": "选择项目",
+  "draft.projectSearch": "搜索项目或输入路径",
   "lending.title": "出借",
   "lending.label": "使用者",
   "lending.labelPlaceholder": "Alice",
@@ -37,6 +41,8 @@ export const zhHans = {
   "joining.inactive": "尚未生效，请再次保存",
   "joining.entry": "条目 {number}",
   "joining.invalidRow": "请检查第 {row} 行的 {field}",
+  "model.unavailableValue": "{name}，不可用",
+  "projects.noMatches": "无匹配项目",
   "terminal.closed": "Shell 已关闭",
   "terminal.connecting": "正在连接…",
   "joining.oidc": "OpenID Connect",
