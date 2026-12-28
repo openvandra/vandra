@@ -753,7 +753,14 @@ func TestPluginTerminalLocalAccountReservation(t *testing.T) {
 	var liveAgent *liveTerminalTestAgent
 	f := newFixtureWith(t, func(g *gate) Agent {
 		liveAgent = &liveTerminalTestAgent{gate: g}
-		return &liveAccountTerminalAgent{localAccountGate: newLocalAccountGate(g), live: liveAgent}
+		lg := newLocalAccountGate(g)
+		// Keep background account probes from flipping the seeded account to signed out mid-test.
+		lg.probeFn = func(_ context.Context, _ string, _ bool) (*apppb.PluginAccountProbeResult, error) {
+			return &apppb.PluginAccountProbeResult{
+				Account: &apppb.AgentAccount{Email: "user@example.com"},
+			}, nil
+		}
+		return &liveAccountTerminalAgent{localAccountGate: lg, live: liveAgent}
 	}, func(a *App) {
 		a.Devices = devices
 	})
