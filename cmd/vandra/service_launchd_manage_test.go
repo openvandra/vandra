@@ -974,7 +974,7 @@ func TestLaunchdRepairStrictOwnershipPermissionsRollbackAndNoAutoStart(t *testin
 						t.Fatal(err)
 					}
 				}
-				return []byte("state = waiting\nruns = 3\nlast exit code = 1\n"), nil
+				return []byte("state = not running\nruns = 3\nlast exit code = 1\n"), nil
 			case "bootout", "bootstrap":
 				changed = append(changed, args[0])
 				return nil, nil
