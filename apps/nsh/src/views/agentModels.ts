@@ -471,16 +471,12 @@ export function buildModelPicker(input: {
   } = input;
   const allProviders = [...providers];
   const limits = input.limits ?? noPlanLimits;
-  // Filter newWorkDisabled/terminal agents from multi-agent scopes while
-  // keeping an existing session's single agent viewable.
+  // Use selectable agents when a caller passes an agent list, falling back to
+  // the current agent for single-agent sessions or when none are selectable.
   const filteredAgents = input.agents ? draftSelectableAgents(input.agents) : undefined;
-  const choosing =
-    filteredAgents && filteredAgents.length > 1
-      ? filteredAgents
-      : filteredAgents && filteredAgents.length === 1 && filteredAgents[0]!.id === agent.id
-        ? filteredAgents
-        : [agent];
+  const choosing = filteredAgents && filteredAgents.length > 0 ? filteredAgents : [agent];
   const multiScope = choosing.length > 1;
+  const fallbackRunner = !multiScope ? choosing[0]! : agent;
   const knownAgents = new Map<string, Agent>(
     [...(input.agents ?? []), agent].map((a) => [a.id, a]),
   );
@@ -525,6 +521,7 @@ export function buildModelPicker(input: {
   const groupNotices = new Map<string, SourceNotice>();
   const bridgeGroupIds = new Set<string>();
   const scopePlaces = new Map<string, Set<string>>();
+  const scopeLocalSources = new Map<string, (Provider | undefined)[]>();
   const rawGroups: (ModelGroup & { _scope: string; _place: string })[] = [];
 
   const recordPlace = (scope: string, place: string) => {
@@ -653,6 +650,9 @@ export function buildModelPicker(input: {
       }
       groupAgent.set(gid, runner.id);
       recordPlace(runner.id, here);
+      const localList = scopeLocalSources.get(runner.id);
+      if (localList) localList.push(src);
+      else scopeLocalSources.set(runner.id, [src]);
 
       // A locked single-account session renders its title and quota in
       // groupHeader; omit the duplicate small single-group heading row.
@@ -747,12 +747,13 @@ export function buildModelPicker(input: {
 
   const placesCache = new Map<string, ModelPlace[]>();
   const placesForScope = (scope: string): ModelPlace[] => {
-    const cached = placesCache.get(scope);
+    const effectiveScope = !multiScope ? fallbackRunner.id : scope;
+    const cached = placesCache.get(effectiveScope);
     if (cached) return cached;
-    const present = scopePlaces.get(scope);
+    const present = scopePlaces.get(effectiveScope);
     const hasRemote = present ? [...present].some((id) => id !== here) : false;
     if (!present || (present.size <= 1 && !hasRemote)) {
-      placesCache.set(scope, []);
+      placesCache.set(effectiveScope, []);
       return [];
     }
     const ordered = placeOrder.filter((id) => present.has(id));
@@ -790,7 +791,7 @@ export function buildModelPicker(input: {
         dot: id === here && !offline,
       };
     });
-    placesCache.set(scope, result);
+    placesCache.set(effectiveScope, result);
     return result;
   };
 
@@ -799,7 +800,7 @@ export function buildModelPicker(input: {
     ...group,
     ...(placesForScope(_scope).length > 0 ? { place: _place } : {}),
   }));
-  const places = placesForScope(agent.id);
+  const places = placesForScope(fallbackRunner.id);
 
   const scopes: ModelScope[] = multiScope
     ? choosing.map((a) => ({ id: a.id, label: a.name || a.id }))
@@ -875,7 +876,9 @@ export function buildModelPicker(input: {
   // `lead` (for both new conversations and existing locked sessions) so it is
   // never dropped by GroupBefore width checks. For a signed-out account (named
   // or default), keep the trigger concise ("Antigravity · ⚠ <Account> Signed out").
-  const currentSignedOut = isSourceSignedOut(agent, currentProvider);
+  const currentSignedOut = value.provider
+    ? currentNotice?.kind !== "unconfirmed" && isSignedOutAgentAccount(currentProvider)
+    : isSourceSignedOut(agent, undefined);
   const multiAccountTrigger =
     !input.unsetChosen &&
     !currentBridge &&
@@ -928,13 +931,10 @@ export function buildModelPicker(input: {
   const canCustomFor = (scope: string, place: string): boolean => {
     const scopePlacesList = placesForScope(scope);
     if (scopePlacesList.length > 0 && place !== here) return false;
-    const runner = choosing.find((a) => a.id === scope) ?? agent;
+    const runner = choosing.find((a) => a.id === scope) ?? fallbackRunner;
     if (input.accountLocked && runner.agentAccounts) return false;
-    // When viewing "This machine" while currently on a remote bridge, check the
-    // local agent itself instead of the remote bridge provider.
-    const provider =
-      scope === agent.id && (!currentBridge || place !== here) ? currentProvider : undefined;
-    return canCustomModelFor(runner, provider);
+    const sources = scopeLocalSources.get(runner.id) ?? [];
+    return sources.some((src) => canCustomModelFor(runner, src));
   };
 
   const closedSectionsFor = (
@@ -942,10 +942,12 @@ export function buildModelPicker(input: {
     shownScope: string,
     folded: Record<string, boolean>,
   ): string[] => {
-    const scopePlacesList = placesForScope(shownScope);
+    const effectiveScope = !multiScope ? fallbackRunner.id : shownScope;
+    const scopePlacesList = placesForScope(effectiveScope);
     const hasScopePlaces = scopePlacesList.length > 1;
     const shown = groups.filter(
-      (g) => (!multiScope || g.scope === shownScope) && (!hasScopePlaces || g.place === shownPlace),
+      (g) =>
+        (!multiScope || g.scope === effectiveScope) && (!hasScopePlaces || g.place === shownPlace),
     );
     const sections = [...new Set(shown.flatMap((g) => (g.section ? [g.section] : [])))];
     if (sections.length === 0) return [];
@@ -955,7 +957,7 @@ export function buildModelPicker(input: {
         name,
         sources: shown.filter((g) => g.section === name).map((g) => ({ id: g.id, name: g.label })),
       })),
-      shownScope,
+      effectiveScope,
       shownPlace === activePlace ? (currentBridge?.engine ?? agent.id) : undefined,
       new Set(),
     );
@@ -975,14 +977,14 @@ export function buildModelPicker(input: {
         g.id !== SIGNED_OUT_TRIGGER_GROUP && g.models.some((m) => m.id === pickedId && !m.disabled),
     );
     if (!found) return undefined;
-    const { scope = agent.id, id } = fromScopedId(pickedId);
+    const { scope = fallbackRunner.id, id } = fromScopedId(pickedId);
     let parsed: [string, string];
     try {
       parsed = JSON.parse(id) as [string, string];
     } catch {
       return undefined;
     }
-    const targetAgent = choosing.find((a) => a.id === scope) ?? agent;
+    const targetAgent = choosing.find((a) => a.id === scope) ?? fallbackRunner;
     if (input.accountLocked && targetAgent.agentAccounts) {
       if (targetAgent.id !== agent.id || parsed[0] !== value.provider) return undefined;
     }
@@ -1021,8 +1023,8 @@ export function buildModelPicker(input: {
   ): { agent: string; choice: ModelSelection } | undefined => {
     const id = rawId.trim();
     if (!modelIdPattern.test(id)) return undefined;
-    const runnerId = at.scope ?? agent.id;
-    const runner = choosing.find((a) => a.id === runnerId) ?? agent;
+    const runnerId = at.scope ?? fallbackRunner.id;
+    const runner = choosing.find((a) => a.id === runnerId) ?? fallbackRunner;
     if (runner.terminal || runner.newWorkDisabled) return undefined;
     const scopePlacesList = placesForScope(runner.id);
     if (at.place && scopePlacesList.length > 1 && at.place !== here) return undefined;
@@ -1040,6 +1042,7 @@ export function buildModelPicker(input: {
     }
     if (!provider && runner.ownOff) return undefined;
     const targetProvider = provider ? allProviders.find((p) => p.id === provider) : undefined;
+    if (provider && !targetProvider) return undefined;
     if (!canCustomModelFor(runner, targetProvider)) return undefined;
     return { agent: runner.id, choice: { provider, model: id, effort: "" } };
   };

@@ -193,9 +193,9 @@ export const en = {
   "sharing.event25": "Plugin disabled",
   "sharing.event26": "Plugin operation",
 
-  "network.name": "Your name",
+  "network.name": "Network name",
   "network.rename": "Rename Network",
-  "network.nameRequired": "Enter your name.",
+  "network.nameRequired": "Enter a network name.",
   "network.nameLong": "Use at most 64 bytes.",
   "network.nameInvalid": "Use a name without control characters.",
   "network.failed": "Could not rename: {error}",

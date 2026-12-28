@@ -991,3 +991,131 @@ test("single-scope signed-out suppresses duplicate header, offline hides limits,
   expect(localCustomPicker.canCustomFor("claude", "here")).toBe(true);
   expect(localCustomPicker.canCustomFor("claude", "host-off")).toBe(false);
 });
+
+test("disabled agent in a new conversation offers the sole remaining selectable agent while existing sessions keep their own", () => {
+  const draftPicker = buildModelPicker({
+    ...words,
+    agent: agyCliDisabled,
+    agents: [agyCliDisabled, claude],
+    providers: [],
+    nodeResourceId: "here",
+    value: { provider: "", model: "legacy", effort: "" },
+  });
+  expect(draftPicker.scopes).toEqual([]);
+  expect(draftPicker.groups).toHaveLength(1);
+  expect(draftPicker.groupAgent.get(draftPicker.groups[0]!.id)).toBe("claude");
+  expect(draftPicker.groups[0]!.models.map((m) => m.label)).toEqual(["Sonnet"]);
+  expect(draftPicker.select(modelKey("", "sonnet"), "")).toEqual({
+    agent: "claude",
+    choice: { provider: "", model: "sonnet", effort: "" },
+  });
+
+  const existingPicker = buildModelPicker({
+    ...words,
+    agent: agyCliDisabled,
+    providers: [],
+    nodeResourceId: "here",
+    value: { provider: "", model: "legacy", effort: "" },
+  });
+  expect(existingPicker.groups).toHaveLength(1);
+  expect(existingPicker.groupAgent.get(existingPicker.groups[0]!.id)).toBe("agy");
+  expect(existingPicker.groups[0]!.models.map((m) => m.label)).toEqual(["Legacy"]);
+});
+
+test("removed provider reports unconfirmed rather than signed-out when the default sign-in is signed out", () => {
+  const agySignedOut = create(AgentSchema, { ...agy, state: AgentState.SIGNED_OUT });
+
+  const removed = buildModelPicker({
+    ...words,
+    agent: agySignedOut,
+    providers: [],
+    value: { provider: "acct-removed", model: "acct-pro", effort: "" },
+  });
+  expect(removed.currentSignedOut).toBe(false);
+  expect(removed.notice?.kind).toBe("unconfirmed");
+  expect(removed.signedOutTriggerGroup).toBeUndefined();
+  expect(removed.suppressSignedOutHeaderGroup).toBeUndefined();
+  expect(removed.groupNotices.get("acct-removed")?.kind).toBe("unconfirmed");
+
+  const onDefault = buildModelPicker({
+    ...words,
+    agent: agySignedOut,
+    providers: [],
+    value: { provider: "", model: "default-only", effort: "" },
+  });
+  expect(onDefault.currentSignedOut).toBe(true);
+  expect(onDefault.notice?.kind).toBe("signedOut");
+});
+
+test("canCustomFor checks the viewed group's sources so a compatible endpoint stays editable while a local account is active", () => {
+  const hybrid = create(AgentSchema, {
+    id: "hybrid",
+    name: "Hybrid",
+    agentAccounts: true,
+    providerDialects: ["anthropic.messages"],
+    ownOff: true,
+    state: AgentState.READY,
+    models: [],
+  });
+  const hybridAccount = create(ProviderSchema, {
+    id: "acct-hybrid",
+    name: "Work",
+    kind: ProviderKind.AGENT_ACCOUNT,
+    local: true,
+    agent: "hybrid",
+    state: AgentState.READY,
+    accountModels: [{ id: "acct-m", name: "Account Model" }],
+  });
+  const endpoint = create(ProviderSchema, {
+    id: "ep-anthropic",
+    name: "Acme",
+    kind: ProviderKind.ENDPOINT,
+    dialects: ["anthropic.messages"],
+    models: { "anthropic.messages": { ids: ["ep-m"] } },
+  });
+
+  const withEndpoint = buildModelPicker({
+    ...words,
+    agent: hybrid,
+    providers: [hybridAccount, endpoint],
+    nodeResourceId: "here",
+    value: { provider: "acct-hybrid", model: "acct-m", effort: "" },
+  });
+  expect(withEndpoint.canCustomFor("hybrid", "here")).toBe(true);
+  expect(
+    withEndpoint.resolveCustom("custom-id", {
+      group: "ep-anthropic",
+      scope: "hybrid",
+      place: "here",
+    }),
+  ).toEqual({
+    agent: "hybrid",
+    choice: { provider: "ep-anthropic", model: "custom-id", effort: "" },
+  });
+  expect(
+    withEndpoint.resolveCustom("custom-id", {
+      group: "acct-hybrid",
+      scope: "hybrid",
+      place: "here",
+    }),
+  ).toBeUndefined();
+
+  const accountOnly = buildModelPicker({
+    ...words,
+    agent: hybrid,
+    providers: [hybridAccount],
+    nodeResourceId: "here",
+    value: { provider: "acct-hybrid", model: "acct-m", effort: "" },
+  });
+  expect(accountOnly.canCustomFor("hybrid", "here")).toBe(false);
+
+  const locked = buildModelPicker({
+    ...words,
+    agent: hybrid,
+    providers: [hybridAccount, endpoint],
+    nodeResourceId: "here",
+    accountLocked: true,
+    value: { provider: "acct-hybrid", model: "acct-m", effort: "" },
+  });
+  expect(locked.canCustomFor("hybrid", "here")).toBe(false);
+});

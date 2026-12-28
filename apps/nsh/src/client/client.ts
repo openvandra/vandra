@@ -1965,10 +1965,10 @@ export class NativeClient {
           this.exits.pruneNodes(presentKeys);
           this.sharing.pruneNodes(presentKeys);
         }
-        const present = (network: string, node: string) =>
-          network === networkId && presentKeys.has(node);
-        this.accountSwitches.prune(present);
         if (!initialFallback) {
+          const present = (network: string, node: string) =>
+            network === networkId && presentKeys.has(node);
+          this.accountSwitches.prune(present);
           const removed = new Set(removedKeys);
           // A returning Node reads its own checkpoint when opening its outbox.
           for (const key of interrupted) {
