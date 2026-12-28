@@ -779,4 +779,23 @@ func TestPluginTerminalReconcileArchivedViewers(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("reconcileArchivedPluginTerminals did not disconnect active viewer")
 	}
+
+	// Retiring snapshotted viewer IDs must not cancel a newer viewer added after restore.
+	var track pluginTerminalTrack
+	var oldCanceled, newCanceled atomic.Bool
+	untrackOld, ok := track.add(sidA, func() { oldCanceled.Store(true) })
+	if !ok {
+		t.Fatal("add old viewer failed")
+	}
+	defer untrackOld()
+	snap := track.snapshot()
+	untrackNew, ok := track.add(sidA, func() { newCanceled.Store(true) })
+	if !ok {
+		t.Fatal("add new viewer failed")
+	}
+	defer untrackNew()
+	track.retireIDs(sidA, snap[sidA])
+	if !oldCanceled.Load() || newCanceled.Load() || !track.has(sidA) {
+		t.Fatalf("retireIDs old=%v new=%v has=%v, want true/false/true", oldCanceled.Load(), newCanceled.Load(), track.has(sidA))
+	}
 }

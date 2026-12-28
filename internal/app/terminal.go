@@ -217,14 +217,38 @@ func (t *pluginTerminalTrack) has(sessionID string) bool {
 	return n > 0
 }
 
-func (t *pluginTerminalTrack) sessionIDs() []string {
+func (t *pluginTerminalTrack) snapshot() map[string][]uint64 {
 	t.mu.Lock()
-	ids := make([]string, 0, len(t.viewers))
-	for id := range t.viewers {
-		ids = append(ids, id)
+	snap := make(map[string][]uint64, len(t.viewers))
+	for sessionID, m := range t.viewers {
+		ids := make([]uint64, 0, len(m))
+		for id := range m {
+			ids = append(ids, id)
+		}
+		snap[sessionID] = ids
 	}
 	t.mu.Unlock()
-	return ids
+	return snap
+}
+
+func (t *pluginTerminalTrack) retireIDs(sessionID string, ids []uint64) {
+	var cancels []context.CancelFunc
+	t.mu.Lock()
+	if m := t.viewers[sessionID]; m != nil {
+		for _, id := range ids {
+			if cancel, ok := m[id]; ok {
+				cancels = append(cancels, cancel)
+				delete(m, id)
+			}
+		}
+		if len(m) == 0 {
+			delete(t.viewers, sessionID)
+		}
+	}
+	t.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
 }
 
 const terminalPrompts = "terminal-prompts"
@@ -795,14 +819,14 @@ func (a *App) retireArchivedTerminals(ctx context.Context) {
 }
 
 func (a *App) reconcileArchivedPluginTerminals(ctx context.Context) {
-	for _, id := range a.pluginTerminals.sessionIDs() {
+	for id, viewerIDs := range a.pluginTerminals.snapshot() {
 		row, ok, err := a.srv.Get(ctx, sessions, id)
 		if err != nil {
 			continue
 		}
 		var s apppb.Session
 		if !ok || proto.Unmarshal(row.Data, &s) != nil || s.Unlisted {
-			a.pluginTerminals.retire(id)
+			a.pluginTerminals.retireIDs(id, viewerIDs)
 		}
 	}
 }
