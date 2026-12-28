@@ -52,6 +52,8 @@ export function TerminalSurface({
   maxCols,
   maxRows,
   lockedSize = null,
+  strictLock = false,
+  onUnlockSize,
   onReady,
   onDisplayChange,
 }: {
@@ -59,6 +61,8 @@ export function TerminalSurface({
   maxCols: number;
   maxRows: number;
   lockedSize?: { cols: number; rows: number } | null;
+  strictLock?: boolean;
+  onUnlockSize?: () => void;
   onReady: (
     terminal: Terminal,
     onInput: TerminalInputHandler,
@@ -72,6 +76,10 @@ export function TerminalSurface({
   const pending = useRef(0);
   const lockedRef = useRef(lockedSize);
   lockedRef.current = lockedSize;
+  const strictLockRef = useRef(strictLock);
+  strictLockRef.current = strictLock;
+  const onUnlockSizeRef = useRef(onUnlockSize);
+  onUnlockSizeRef.current = onUnlockSize;
   const onDisplayChangeRef = useRef(onDisplayChange);
   onDisplayChangeRef.current = onDisplayChange;
   const userInputDepth = useRef(0);
@@ -126,6 +134,8 @@ export function TerminalSurface({
     terminal.open(element);
     current.current = terminal;
     const viewport = window.visualViewport;
+    let lastWidth = 0;
+    let lastHeight = 0;
     const resize = () => {
       const visibleBottom =
         viewport && viewport.scale === 1
@@ -137,13 +147,23 @@ export function TerminalSurface({
           ? `${Math.max(0, visibleBottom - bounds.top)}px`
           : "";
       if (!element.clientWidth || !element.clientHeight) return;
+      const containerChanged =
+        lastWidth !== 0 &&
+        (element.clientWidth !== lastWidth || element.clientHeight !== lastHeight);
+      lastWidth = element.clientWidth;
+      lastHeight = element.clientHeight;
       const locked = lockedRef.current;
       if (locked) {
-        const cols = Math.max(1, Math.min(maxCols, locked.cols));
-        const rows = Math.max(1, Math.min(maxRows, locked.rows));
-        if (terminal.cols !== cols || terminal.rows !== rows) terminal.resize(cols, rows);
-        reportDisplay();
-        return;
+        if (!strictLockRef.current && containerChanged) {
+          lockedRef.current = null;
+          onUnlockSizeRef.current?.();
+        } else {
+          const cols = Math.max(1, Math.min(maxCols, locked.cols));
+          const rows = Math.max(1, Math.min(maxRows, locked.rows));
+          if (terminal.cols !== cols || terminal.rows !== rows) terminal.resize(cols, rows);
+          reportDisplay();
+          return;
+        }
       }
       const size = fit.proposeDimensions();
       if (size) terminal.resize(Math.min(maxCols, size.cols), Math.min(maxRows, size.rows));

@@ -22,7 +22,41 @@ const toHexByte = (n: number) =>
     .toString(16)
     .padStart(2, "0");
 
-// Convert a resolved CSS color (#rgb, #rrggbb, rgb/rgba, color(srgb ...)) to #rrggbb.
+function linearToSrgbByte(c: number): string {
+  const clamped = Math.max(0, Math.min(1, c));
+  const srgb = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055;
+  return toHexByte(srgb * 255);
+}
+
+function oklabToHex(L: number, a: number, b: number): string {
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+  return `#${linearToSrgbByte(r)}${linearToSrgbByte(g)}${linearToSrgbByte(bl)}`;
+}
+
+function parseUnitOrPercent(token: string, scale = 1): number {
+  if (token === "none") return 0;
+  return token.endsWith("%") ? (parseFloat(token) / 100) * scale : parseFloat(token);
+}
+
+function parseAngleRad(token: string): number {
+  if (token === "none") return 0;
+  const n = parseFloat(token);
+  if (token.endsWith("rad")) return n;
+  if (token.endsWith("turn")) return n * Math.PI * 2;
+  if (token.endsWith("grad")) return (n * Math.PI) / 200;
+  return (n * Math.PI) / 180;
+}
+
+// Convert a resolved CSS color (#rgb, #rrggbb, rgb/rgba, color(srgb ...),
+// oklch/oklab) to #rrggbb.
 export function cssColorToHex(color: string | undefined | null): string {
   if (!color) return "";
   const s = color.trim().toLowerCase();
@@ -46,6 +80,33 @@ export function cssColorToHex(color: string | undefined | null): string {
     const [, r, g, b, a] = srgb;
     if (!r || !g || !b || (a !== undefined && parseFloat(a) === 0)) return "";
     return `#${toHexByte(parseFloat(r) * 255)}${toHexByte(parseFloat(g) * 255)}${toHexByte(parseFloat(b) * 255)}`;
+  }
+  const oklch =
+    /^oklch\(\s*([0-9.]+%?|none)\s+([0-9.]+%?|none)\s+(-?[0-9.]+(?:deg|rad|grad|turn)?|none)(?:\s*\/\s*([0-9.]+%?))?\s*\)$/.exec(
+      s,
+    );
+  if (oklch) {
+    const [, lTok, cTok, hTok, aTok] = oklch;
+    if (!lTok || !cTok || !hTok || (aTok !== undefined && parseFloat(aTok) === 0)) return "";
+    const L = parseUnitOrPercent(lTok, 1);
+    const C = parseUnitOrPercent(cTok, 0.4);
+    const H = parseAngleRad(hTok);
+    return oklabToHex(L, C * Math.cos(H), C * Math.sin(H));
+  }
+  const oklab =
+    /^oklab\(\s*([0-9.]+%?|none)\s+(-?[0-9.]+%?|none)\s+(-?[0-9.]+%?|none)(?:\s*\/\s*([0-9.]+%?))?\s*\)$/.exec(
+      s,
+    );
+  if (oklab) {
+    const [, lTok, aTok, bTok, alphaTok] = oklab;
+    if (!lTok || !aTok || !bTok || (alphaTok !== undefined && parseFloat(alphaTok) === 0)) {
+      return "";
+    }
+    return oklabToHex(
+      parseUnitOrPercent(lTok, 1),
+      parseUnitOrPercent(aTok, 0.4),
+      parseUnitOrPercent(bTok, 0.4),
+    );
   }
   return "";
 }

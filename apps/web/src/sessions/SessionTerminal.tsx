@@ -67,6 +67,7 @@ export default function SessionTerminal({
       let conn: Connection | undefined;
       let pending = 0;
       let typing = false;
+      let applyingServerSize = false;
       activeTerminal.current = terminal;
       const fail = (e: unknown) => {
         if (!live) return;
@@ -101,9 +102,10 @@ export default function SessionTerminal({
           });
         }
       });
-      const resize = terminal.onResize(({ cols, rows }) =>
-        send({ case: "size", value: { cols, rows, ...(typing ? { typing: true } : {}) } }),
-      );
+      const resize = terminal.onResize(({ cols, rows }) => {
+        if (applyingServerSize) return;
+        send({ case: "size", value: { cols, rows, ...(typing ? { typing: true } : {}) } });
+      });
       const textarea = canObserve && !observe ? terminal.textarea : undefined;
       const onFocus = () => {
         if (touchFirst) {
@@ -148,7 +150,12 @@ export default function SessionTerminal({
                 const cols = Math.min(TERMINAL_MAX_DIMENSION, screen.cols);
                 const rows = Math.min(TERMINAL_MAX_DIMENSION, screen.rows);
                 if (terminal.cols !== cols || terminal.rows !== rows) {
-                  terminal.resize(cols, rows);
+                  applyingServerSize = true;
+                  try {
+                    terminal.resize(cols, rows);
+                  } finally {
+                    applyingServerSize = false;
+                  }
                 }
                 setLockedSize({ cols, rows });
               } else {
@@ -172,7 +179,8 @@ export default function SessionTerminal({
             }
             if (first && screen.running) {
               first = false;
-              if (!observe) {
+              const passiveFollower = opened.resumed || (screen.cols > 0 && !screen.leader);
+              if (!observe && !passiveFollower) {
                 if (
                   !initialSize ||
                   terminal.cols !== opened.cols ||
@@ -250,6 +258,8 @@ export default function SessionTerminal({
             maxCols={native && !keepScrollback ? TERMINAL_NATIVE_MAX_COLS : TERMINAL_MAX_DIMENSION}
             maxRows={native && !keepScrollback ? TERMINAL_NATIVE_MAX_ROWS : TERMINAL_MAX_DIMENSION}
             lockedSize={lockedSize}
+            strictLock={observe}
+            onUnlockSize={() => setLockedSize(null)}
             onReady={attach}
             onDisplayChange={handleDisplayChange}
           />

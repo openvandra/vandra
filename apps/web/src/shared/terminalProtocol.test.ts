@@ -16,6 +16,10 @@ describe("terminalProtocol", () => {
     expect(cssColorToHex("rgba(255, 0, 128, 0.9)")).toBe("#ff0080");
     expect(cssColorToHex("rgba(0, 0, 0, 0)")).toBe("");
     expect(cssColorToHex("color(srgb 1 0.5 0)")).toBe("#ff8000");
+    expect(cssColorToHex("oklch(1 0 0)")).toBe("#ffffff");
+    expect(cssColorToHex("oklch(0.205 0 0)")).toBe("#171717");
+    expect(cssColorToHex("oklch(0.205 0 0 / 0)")).toBe("");
+    expect(cssColorToHex("oklab(0 0 0)")).toBe("#000000");
     expect(cssColorToHex("invalid")).toBe("");
   });
 
