@@ -806,7 +806,7 @@ func (a *Agent) prepareAccountHome(id string, withDarwinWrappers bool) (acctDir,
 	}
 
 	if withDarwinWrappers {
-		wrapperBin, err = a.prepareDarwinWrappers(acctDir)
+		wrapperBin, err = a.prepareDarwinWrappers(acctDir, acctHome)
 		if err != nil {
 			return "", "", "", "", err
 		}
@@ -957,7 +957,10 @@ func (a *Agent) accountEnv(acctHome, wrapperBin string) []string {
 			set(key, target)
 		}
 	}
-	setIfUnsetAndExists("GIT_CONFIG_GLOBAL", filepath.Join(a.realHome, ".gitconfig"))
+	// Hooks may refuse a config override, and the wrapped Git finds the config itself.
+	if _, err := os.Stat(filepath.Join(wrapperBin, "git")); wrapperBin == "" || err != nil {
+		setIfUnsetAndExists("GIT_CONFIG_GLOBAL", filepath.Join(a.realHome, ".gitconfig"))
+	}
 	setIfUnsetAndExists("NPM_CONFIG_USERCONFIG", filepath.Join(a.realHome, ".npmrc"))
 	setIfUnsetAndExists("NPM_CONFIG_CACHE", filepath.Join(a.realHome, ".npm"))
 	setIfUnsetAndExists("GOPATH", filepath.Join(a.realHome, "go"))
@@ -993,7 +996,7 @@ func (a *Agent) accountEnv(acctHome, wrapperBin string) []string {
 	return out
 }
 
-func (a *Agent) prepareDarwinWrappers(acctDir string) (string, error) {
+func (a *Agent) prepareDarwinWrappers(acctDir, acctHome string) (string, error) {
 	binDir, err := ensureRealDirPath(acctDir, "bin")
 	if err != nil {
 		return "", err
@@ -1022,7 +1025,12 @@ func (a *Agent) prepareDarwinWrappers(acctDir string) (string, error) {
 			_ = os.Remove(wrapperPath)
 			continue
 		}
-		script := fmt.Sprintf("#!/bin/sh\nexport HOME=%s\n%sexec %s \"$@\"\n", shellQuote(a.realHome), xdgBlock.String(), shellQuote(realBin))
+		script := fmt.Sprintf(`#!/bin/sh
+if [ "$HOME" = %s ]; then
+export HOME=%s
+%sfi
+exec %s "$@"
+`, shellQuote(acctHome), shellQuote(a.realHome), xdgBlock.String(), shellQuote(realBin))
 		if err := writeExecutableFile(binDir, tool, wrapperPath, []byte(script)); err != nil {
 			return "", err
 		}

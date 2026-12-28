@@ -468,6 +468,7 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 		t.Fatalf("planEnv PATH leaked wrapperBin: %q", envValue(planEnv, "PATH"))
 	}
 
+	customHome := t.TempDir()
 	// Wrapped git and gh restore realHome, restore set XDG vars, unset unset XDG
 	// vars (even if set inside the session), and preserve args with spaces/quotes.
 	for _, tool := range []string{"git", "gh"} {
@@ -487,6 +488,16 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 			!strings.Contains(got, "ARG=<arg with spaces>\n") ||
 			!strings.Contains(got, "ARG=<it's quoted>\n") {
 			t.Fatalf("%s unexpected output:\n%s", tool, got)
+		}
+
+		cmd = exec.Command(filepath.Join(wrapperBin, tool))
+		cmd.Env = append(slices.Clone(acpEnv), "HOME="+customHome, "XDG_CONFIG_HOME="+customHome, "XDG_CACHE_HOME="+customHome)
+		out, err = cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "\nHOME="+customHome+"\n") ||
+			!strings.Contains(string(out), "XDG_CONFIG_HOME="+customHome+"\n") ||
+			!strings.Contains(string(out), "XDG_CACHE_HOME="+customHome+"\n") ||
+			!strings.Contains(string(out), "XDG_DATA_HOME=UNSET\n") {
+			t.Fatalf("%s changed caller environment: %v\n%s", tool, err, out)
 		}
 	}
 
@@ -1997,4 +2008,85 @@ func TestColdDiscoveryProbeStopsProcess(t *testing.T) {
 	if !a.defaultRT.acp.Running() {
 		t.Fatal("default login process was unexpectedly closed")
 	}
+}
+
+func TestWrappedGitFindsItsConfig(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git unavailable")
+	}
+	repo := filepath.Join(home, "work", "repo")
+	writeHomeFile(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
+	for _, dir := range []string{"objects", "refs"} {
+		if err := os.Mkdir(filepath.Join(repo, ".git", dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeHomeFile(t, home, ".gitconfig", `[core]
+	hooksPath = ~/.config/git/hooks
+[includeIf "gitdir:**/work/repo/"]
+	path = ~/.config/git/work
+[includeIf "gitdir:~/work/"]
+	path = ~/.config/git/home
+`)
+	writeHomeFile(t, home, ".config/git/work", "[user]\nname = Example\n")
+	writeHomeFile(t, home, ".config/git/home", "[user]\nemail = work@example.com\n")
+	writeHomeFile(t, home, ".config/git/config", "[init]\ndefaultBranch = main\n")
+	writeHomeFile(t, home, ".config/git/hooks/sentinel", "hook")
+	agent := &Agent{realHome: home, dir: t.TempDir(), baseEnv: []string{"PATH=" + filepath.Dir(git), "GIT_CONFIG_NOSYSTEM=1"}}
+	_, isolated, _, bin, err := agent.prepareAccountHome(uri.NewID().String(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := agent.accountEnv(isolated, bin)
+	if _, present := envLookup(env, "GIT_CONFIG_GLOBAL"); present {
+		t.Fatal("Git hooks would see a config override")
+	}
+	executable := filepath.Join(bin, "git")
+	if err := os.Remove(executable); err != nil {
+		t.Fatal(err)
+	}
+	if got := envValue(agent.accountEnv(isolated, bin), "GIT_CONFIG_GLOBAL"); got != filepath.Join(home, ".gitconfig") {
+		t.Fatalf("without a Git wrapper, GIT_CONFIG_GLOBAL = %q", got)
+	}
+	if _, err := agent.prepareDarwinWrappers(filepath.Dir(bin), isolated); err != nil {
+		t.Fatal(err)
+	}
+	get := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command(executable, append([]string{"config", "--includes"}, args...)...)
+		cmd.Dir, cmd.Env = repo, env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %v: %v: %s", executable, args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if get("--get", "init.defaultBranch") != "main" || get("--get", "user.name") != "Example" {
+		t.Errorf("%s missed XDG config or conditional include", executable)
+	}
+	hooks := get("--path", "--get", "core.hooksPath")
+	if data, err := os.ReadFile(filepath.Join(hooks, "sentinel")); err != nil || string(data) != "hook" {
+		t.Errorf("%s missed hooks: %q, %v", executable, data, err)
+	}
+	if get("--get", "user.email") != "work@example.com" {
+		t.Error("wrapped git missed the home-relative repository condition")
+	}
+}
+
+func writeHomeFile(t *testing.T, home, name, contents string) string {
+	t.Helper()
+	path := filepath.Join(home, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
