@@ -373,10 +373,25 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 		return err
 	}
 	defer func() { _ = stream.Close() }()
-	return followPluginTerminal(viewCtx, stream, opts.Observe, ch, a.stageTerminalPut)
+	var authorize func(context.Context) error
+	if !opts.Observe {
+		authorize = func(checkCtx context.Context) error {
+			return a.srv.Update(checkCtx, func(tx state.Tx) error {
+				s, err := loadSession(tx, id)
+				if err != nil {
+					return err
+				}
+				if s.GetUnlisted() {
+					return invalid("session is archived")
+				}
+				return a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON)
+			})
+		}
+	}
+	return followPluginTerminal(viewCtx, stream, opts.Observe, ch, a.stageTerminalPut, authorize)
 }
 
-func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel, stage func(blob, name string) (File, error)) error {
+func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel, stage func(blob, name string) (File, error), authorize func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ready := make(chan struct{})
@@ -396,6 +411,11 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 			}
 			switch act := in.Action.(type) {
 			case *apppb.TerminalInput_Data:
+				if authorize != nil {
+					if err := authorize(ctx); err != nil {
+						return err
+					}
+				}
 				return stream.Write(ctx, act.Data, false)
 			case *apppb.TerminalInput_Automatic:
 				return stream.Write(ctx, act.Automatic, true)
@@ -408,6 +428,11 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 			case *apppb.TerminalInput_Facts:
 				return stream.UpdateFacts(ctx, terminalFactsFromProto(act.Facts))
 			case *apppb.TerminalInput_Put:
+				if authorize != nil {
+					if err := authorize(ctx); err != nil {
+						return err
+					}
+				}
 				file, err := stage(act.Put.GetBlob(), act.Put.GetName())
 				if err != nil {
 					return err

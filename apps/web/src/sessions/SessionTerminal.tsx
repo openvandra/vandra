@@ -111,6 +111,17 @@ export default function SessionTerminal({
           });
         }
       };
+      const sendAwait = async (action: Parameters<Connection["send"]>[0]) => {
+        if (!live || !conn || observe || terminal.options.disableStdin) return;
+        pending++;
+        try {
+          await conn.send(action);
+        } catch (e) {
+          fail(e);
+        } finally {
+          pending--;
+        }
+      };
       const drainQueue = () => {
         if (drainingQueue) return;
         drainingQueue = true;
@@ -128,7 +139,14 @@ export default function SessionTerminal({
                   merged.set(chunk, offset);
                   offset += chunk.length;
                 }
-                sendDataBytes("data", merged);
+                // Await each frame sequentially so draining queued input respects
+                // backpressure and never trips TERMINAL_MAX_PENDING_INPUTS.
+                for (let i = 0; live && i < merged.length; i += TERMINAL_MAX_INPUT_BYTES) {
+                  await sendAwait({
+                    case: "data",
+                    value: merged.subarray(i, i + TERMINAL_MAX_INPUT_BYTES),
+                  });
+                }
               }
             }
           } finally {
@@ -162,11 +180,17 @@ export default function SessionTerminal({
           const maxQueuedBytes = TERMINAL_MAX_INPUT_BYTES * TERMINAL_MAX_PENDING_INPUTS;
           const tail = inputQueue[inputQueue.length - 1];
           if (tail?.kind === "input") {
-            if (tail.totalBytes + bytes.length <= maxQueuedBytes) {
-              tail.chunks.push(bytes);
-              tail.totalBytes += bytes.length;
+            if (tail.totalBytes + bytes.length > maxQueuedBytes) {
+              fail(t("terminal.inputLimit"));
+              return;
             }
-          } else if (bytes.length <= maxQueuedBytes) {
+            tail.chunks.push(bytes);
+            tail.totalBytes += bytes.length;
+          } else {
+            if (bytes.length > maxQueuedBytes) {
+              fail(t("terminal.inputLimit"));
+              return;
+            }
             inputQueue.push({ kind: "input", chunks: [bytes], totalBytes: bytes.length });
           }
           drainQueue();

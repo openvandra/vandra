@@ -479,7 +479,7 @@ func TestPluginTerminalBoundsAndFallbackClose(t *testing.T) {
 		Running: true,
 		Shell:   strings.Repeat("x", MaxTerminalShellName+1),
 	}}}
-	if err := followPluginTerminal(t.Context(), badStream, false, chBad, nil); err == nil {
+	if err := followPluginTerminal(t.Context(), badStream, false, chBad, nil, nil); err == nil {
 		t.Fatal("expected oversized shell label to fail")
 	}
 
@@ -491,7 +491,7 @@ func TestPluginTerminalBoundsAndFallbackClose(t *testing.T) {
 	}}}
 	done := make(chan error, 1)
 	go func() {
-		done <- followPluginTerminal(t.Context(), endStream, false, chEnd, nil)
+		done <- followPluginTerminal(t.Context(), endStream, false, chEnd, nil, nil)
 	}()
 	var first, fallback apppb.TerminalScreen
 	select {
