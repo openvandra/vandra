@@ -1034,4 +1034,27 @@ func TestPluginTerminalReconcileArchivedViewers(t *testing.T) {
 	if track.setVersion(sidA, raceID, 1) || !raceCanceled.Load() {
 		t.Fatalf("setVersion(1) after pending archive v2 should cancel viewer")
 	}
+
+	// A viewer registered before archive tx that completes authorization after
+	// restore (openSeq > archiveSeq) must survive retireBeforeSeq.
+	var seqTrack pluginTerminalTrack
+	var preAuthCanceled, postRestoreCanceled atomic.Bool
+	preID, untrackPre, ok := seqTrack.add(sidA, func() { preAuthCanceled.Store(true) })
+	if !ok || !seqTrack.bindTxSeq(sidA, preID) {
+		t.Fatal("add/bind pre-archive viewer failed")
+	}
+	defer untrackPre()
+	lateID, untrackLate, ok := seqTrack.add(sidA, func() { postRestoreCanceled.Store(true) })
+	if !ok {
+		t.Fatal("add late-authorizing viewer failed")
+	}
+	defer untrackLate()
+	archiveSeq := seqTrack.nextSeq()
+	if !seqTrack.bindTxSeq(sidA, lateID) {
+		t.Fatal("bindTxSeq after archive failed")
+	}
+	seqTrack.retireBeforeSeq(sidA, archiveSeq)
+	if !preAuthCanceled.Load() || postRestoreCanceled.Load() || !seqTrack.has(sidA) {
+		t.Fatalf("retireBeforeSeq pre=%v late=%v has=%v, want true/false/true", preAuthCanceled.Load(), postRestoreCanceled.Load(), seqTrack.has(sidA))
+	}
 }

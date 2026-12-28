@@ -171,11 +171,13 @@ type pluginTerminalViewer struct {
 	openVersion           uint64
 	pendingArchiveVersion uint64
 	bound                 bool
+	openSeq               uint64
 }
 
 type pluginTerminalTrack struct {
 	mu      sync.Mutex
 	next    uint64
+	seq     uint64
 	viewers map[string]map[uint64]*pluginTerminalViewer
 }
 
@@ -209,9 +211,10 @@ func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) (
 
 // setVersion binds a viewer to the session row version it observed on open.
 // Returns false (and cancels the viewer) if an archive at a newer version
-// already arrived while opening.
+// already arrived while opening or the viewer was already retired.
 func (t *pluginTerminalTrack) setVersion(sessionID string, viewerID, openVersion uint64) bool {
 	var cancel context.CancelFunc
+	bound := false
 	t.mu.Lock()
 	if m := t.viewers[sessionID]; m != nil {
 		if v := m[viewerID]; v != nil {
@@ -224,6 +227,7 @@ func (t *pluginTerminalTrack) setVersion(sessionID string, viewerID, openVersion
 			} else {
 				v.openVersion = openVersion
 				v.bound = true
+				bound = true
 			}
 		}
 	}
@@ -232,7 +236,56 @@ func (t *pluginTerminalTrack) setVersion(sessionID string, viewerID, openVersion
 		cancel()
 		return false
 	}
+	return bound
+}
+
+// nextSeq allocates a monotonic sequence point inside a serialized state tx.
+func (t *pluginTerminalTrack) nextSeq() uint64 {
+	t.mu.Lock()
+	t.seq++
+	s := t.seq
+	t.mu.Unlock()
+	return s
+}
+
+// bindTxSeq records the serialized authorization tx order for an opening viewer.
+func (t *pluginTerminalTrack) bindTxSeq(sessionID string, viewerID uint64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	m := t.viewers[sessionID]
+	if m == nil {
+		return false
+	}
+	v := m[viewerID]
+	if v == nil {
+		return false
+	}
+	t.seq++
+	v.openSeq = t.seq
 	return true
+}
+
+// retireBeforeSeq cancels viewers whose authorization tx ran before archiveSeq,
+// preserving viewers that had not yet authorized (and may authorize post-restore)
+// as well as viewers authorized after archiveSeq.
+func (t *pluginTerminalTrack) retireBeforeSeq(sessionID string, archiveSeq uint64) {
+	var cancels []context.CancelFunc
+	t.mu.Lock()
+	if m := t.viewers[sessionID]; m != nil {
+		for id, v := range m {
+			if v.openSeq > 0 && v.openSeq < archiveSeq {
+				cancels = append(cancels, v.cancel)
+				delete(m, id)
+			}
+		}
+		if len(m) == 0 {
+			delete(t.viewers, sessionID)
+		}
+	}
+	t.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
 }
 
 func (t *pluginTerminalTrack) has(sessionID string) bool {
@@ -254,33 +307,6 @@ func (t *pluginTerminalTrack) snapshot() map[string][]uint64 {
 	}
 	t.mu.Unlock()
 	return snap
-}
-
-func (t *pluginTerminalTrack) snapshotSessions(sessionIDs ...string) map[string][]uint64 {
-	t.mu.Lock()
-	var snap map[string][]uint64
-	for _, sessionID := range sessionIDs {
-		m := t.viewers[sessionID]
-		if len(m) == 0 {
-			continue
-		}
-		if snap == nil {
-			snap = make(map[string][]uint64, len(sessionIDs))
-		}
-		ids := make([]uint64, 0, len(m))
-		for id := range m {
-			ids = append(ids, id)
-		}
-		snap[sessionID] = ids
-	}
-	t.mu.Unlock()
-	return snap
-}
-
-func (t *pluginTerminalTrack) retireAll(snap map[string][]uint64) {
-	for sessionID, ids := range snap {
-		t.retireIDs(sessionID, ids)
-	}
 }
 
 // retireBefore cancels every viewer of sessionID opened before archiveVersion,
@@ -519,6 +545,10 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 			}
 			r.Provider = p
 			l, streamer, sessionRef = acquired, t, r
+			if !a.pluginTerminals.bindTxSeq(id, viewerID) {
+				releaseOpen()
+				return invalid("session is archived")
+			}
 			return nil
 		})
 		if err != nil {

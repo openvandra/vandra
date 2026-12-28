@@ -199,9 +199,11 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 	if err := a.prepareArchives(ctx, listed, plan); err != nil {
 		return nil, err
 	}
-	var archivedViewers map[string][]uint64
+	var archivedIDs []string
+	var archiveSeq uint64
 	err = a.update(ctx, func(tx state.Tx) error {
-		archivedViewers = nil
+		archivedIDs = nil
+		archiveSeq = 0
 		current, audit, err := a.archiveTree(tx, request)
 		if err != nil {
 			return err
@@ -239,22 +241,24 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 		if err := a.unlistAll(tx, current[0], idle); err != nil {
 			return err
 		}
-		// Capture pre-archive plugin terminal viewers inside the serialized archive
-		// tx so even a coalesced archive+restore retires them without touching
-		// viewers opened after restore.
-		archivedIDs := make([]string, 0, 1+len(idle))
+		// Record the serialized tx sequence point so committed archive retires
+		// only viewers authorized before this archive, preserving viewers that
+		// registered earlier but complete authorization after a restore.
+		archivedIDs = make([]string, 0, 1+len(idle))
 		archivedIDs = append(archivedIDs, current[0].Id)
 		for _, child := range idle {
 			archivedIDs = append(archivedIDs, child.Id)
 		}
-		archivedViewers = a.pluginTerminals.snapshotSessions(archivedIDs...)
+		archiveSeq = a.pluginTerminals.nextSeq()
 		if audit != nil {
 			return a.auditEvent(tx, audit)
 		}
 		return nil
 	})
-	if err == nil {
-		a.pluginTerminals.retireAll(archivedViewers)
+	if err == nil && archiveSeq > 0 {
+		for _, id := range archivedIDs {
+			a.pluginTerminals.retireBeforeSeq(id, archiveSeq)
+		}
 	}
 	if err != nil {
 		stopped := 0
