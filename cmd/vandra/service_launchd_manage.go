@@ -287,7 +287,7 @@ func (s *launchdService) start() (string, error) {
 			State:  "crash loop",
 			Dir:    plist.Dir,
 			Listen: plist.Listen,
-			Detail: fmt.Sprintf("cannot read crash-loop state file (%v); run \"vandra service repair\"", stateReadErr),
+			Detail: fmt.Sprintf("cannot read crash-loop state file %s (%v); move it away and start again", statePath, stateReadErr),
 		})
 	}
 
@@ -316,6 +316,10 @@ func (s *launchdService) start() (string, error) {
 	}
 
 	if health, hErr := s.queryHealth(plist.Dir); hErr == nil {
+		// launchd may have started the job itself since it was inspected.
+		if nowLoaded, _, now, _, _ := s.inspectPrint(); nowLoaded && now.pid > 0 && now.pid == health.PID {
+			return s.waitForStart()
+		}
 		return fail(launchdActionResult{
 			Action:  "start",
 			Result:  "refused",

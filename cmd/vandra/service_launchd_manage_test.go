@@ -99,6 +99,33 @@ func TestLaunchdStartIdempotentConfirmationAndGuardrails(t *testing.T) {
 		}
 	})
 
+	t.Run("a job launchd starts by itself meanwhile is not a conflict", func(t *testing.T) {
+		l, _ := makeManagedLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		prints := 0
+		l.command = func(name string, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "print":
+				prints++
+				if prints == 1 {
+					return []byte("state = not running\n"), nil
+				}
+				return []byte("state = running\npid = 4321\n"), nil
+			case "print-disabled":
+				return []byte("disabled services = {\n}\n"), nil
+			default:
+				t.Fatalf("start changed a job that was already running: %v", args)
+				return nil, nil
+			}
+		}
+		l.probeHealth = func(dir string) (node.HealthInfo, error) {
+			return node.HealthInfo{Status: "ok", Runner: node.RunnerService, PID: 4321, Dir: dir}, nil
+		}
+		if out, err := l.start(); err != nil || !strings.Contains(out, "running, pid 4321") {
+			t.Fatalf("start = %q, %v", out, err)
+		}
+	})
+
 	t.Run("bootstrap waits until running and repeated start is idempotent", func(t *testing.T) {
 		l, _ := makeManagedLaunchdTestService(t, dataDir)
 		installFakePlist(t, l)
