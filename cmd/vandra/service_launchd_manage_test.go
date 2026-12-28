@@ -421,6 +421,26 @@ func TestLaunchdStartIdempotentConfirmationAndGuardrails(t *testing.T) {
 		if _, err := l.start(); err == nil || !strings.Contains(err.Error(), "already in use") {
 			t.Fatalf("port conflict start err = %v", err)
 		}
+
+		// 10. The job itself took the port after the health query
+		launched := false
+		l.probePort = func(string) bool { launched = true; return true }
+		l.probeHealth = func(dir string) (node.HealthInfo, error) {
+			if !launched {
+				return node.HealthInfo{}, errors.New("not running")
+			}
+			return node.HealthInfo{Status: "ok", Runner: node.RunnerService, PID: 4321, Dir: dir}, nil
+		}
+		command := l.command
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if launched && args[0] == "print" {
+				return []byte("state = running\npid = 4321\n"), nil
+			}
+			return command(name, args...)
+		}
+		if out, err := l.start(); err != nil || !strings.Contains(out, "started") {
+			t.Fatalf("start while launchd takes the port = %q, %v", out, err)
+		}
 	})
 }
 
@@ -692,6 +712,10 @@ func TestLaunchdRepairStrictOwnershipPermissionsRollbackAndNoAutoStart(t *testin
 			}
 			if _, err := l.repair(); err == nil || bootedOut || !strings.Contains(err.Error(), "vandra service stop") {
 				t.Fatalf("repair (%q): err=%v bootedOut=%v", stateLine, err, bootedOut)
+			}
+			l.expectedDir = "/another user's/data"
+			if _, err := l.repair(); err == nil || !strings.Contains(err.Error(), `vandra service stop --force --dir '/another user'\''s/data'`) {
+				t.Fatalf("repair (%q) with a directory: err=%v", stateLine, err)
 			}
 		}
 	})

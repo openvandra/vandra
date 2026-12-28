@@ -345,6 +345,10 @@ func (s *launchdService) start() (string, error) {
 	}
 
 	if listen != "" && s.probePort != nil && s.probePort(listen) {
+		// The job itself may have taken the port since the health query.
+		if nowLoaded, _, now, _, _ := s.inspectPrint(); nowLoaded && now.pid > 0 {
+			return s.waitForStart()
+		}
 		return fail(launchdActionResult{
 			Action: "start",
 			Result: "refused",
@@ -403,6 +407,15 @@ func (s *launchdService) start() (string, error) {
 	}
 
 	return s.waitForStart()
+}
+
+// stopCommand names the directory the caller gave, so the suggested command
+// still refuses a service that manages another one.
+func (s *launchdService) stopCommand() string {
+	if s.expectedDir == "" {
+		return "vandra service stop --force"
+	}
+	return "vandra service stop --force --dir '" + strings.ReplaceAll(s.expectedDir, "'", `'\''`) + "'"
 }
 
 // isRunningHealthConfirmed needs the data directory too: without a definition
@@ -734,7 +747,7 @@ func (s *launchdService) repair() (string, error) {
 				Result: "refused",
 				State:  "running",
 				PID:    info.pid,
-				Detail: "service is running; run \"vandra service stop --force\" before repairing",
+				Detail: fmt.Sprintf("service is running; run \"%s\" before repairing", s.stopCommand()),
 			})
 		}
 		if info.state == "waiting" {
@@ -742,7 +755,7 @@ func (s *launchdService) repair() (string, error) {
 				Action: "repair",
 				Result: "refused",
 				State:  "stopped",
-				Detail: "service is waiting and launchd may start it at any moment; run \"vandra service stop --force\" before repairing",
+				Detail: fmt.Sprintf("service is waiting and launchd may start it at any moment; run \"%s\" before repairing", s.stopCommand()),
 			})
 		}
 		if !isLaunchdIdleState(info.state) {
@@ -750,7 +763,7 @@ func (s *launchdService) repair() (string, error) {
 				Action: "repair",
 				Result: "refused",
 				State:  "unknown",
-				Detail: "cannot confirm the service is stopped from launchctl print; check \"vandra service status\" or run \"vandra service stop --force\" first",
+				Detail: fmt.Sprintf("cannot confirm the service is stopped from launchctl print; check \"vandra service status\" or run \"%s\" first", s.stopCommand()),
 			})
 		}
 	}
@@ -1036,7 +1049,7 @@ func (s *launchdService) repair() (string, error) {
 		case !reLoaded:
 			detail = "service was unloaded before repair could reload it"
 		default:
-			detail = "service state changed before repair could reload it; run \"vandra service stop --force\" first"
+			detail = fmt.Sprintf("service state changed before repair could reload it; run \"%s\" first", s.stopCommand())
 		}
 		if len(notes) > 0 {
 			detail += " (" + strings.Join(notes, "; ") + ")"
