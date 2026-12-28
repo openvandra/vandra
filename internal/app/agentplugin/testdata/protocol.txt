@@ -734,6 +734,12 @@ message PluginTerminalOutput.restart = 4 optional bool
 message PluginTerminalOutput.rows = 7 optional uint32
 message PluginTerminalOutput.running = 3 optional bool
 message PluginTerminalOutput.shell = 5 optional string
+message PluginTerminalPut
+message PluginTerminalPut.mediaType = 4 optional string
+message PluginTerminalPut.name = 3 optional string
+message PluginTerminalPut.out = 1 optional string
+message PluginTerminalPut.path = 2 optional string
+message PluginTerminalPut.size = 5 optional int64
 message PluginTerminalRelease
 message PluginTerminalRelease.out = 1 optional string
 message PluginTerminalResize
@@ -956,6 +962,7 @@ node-calls terminal-facts cols display out rows
 node-calls terminal-focus focused out
 node-calls terminal-input automatic data out
 node-calls terminal-input data out
+node-calls terminal-put mediaType name out path size
 node-calls terminal-release out
 node-calls terminal-resize cols out rows typing
 node-calls terminal-stop out

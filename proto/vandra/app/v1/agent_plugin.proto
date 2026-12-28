@@ -79,6 +79,7 @@ import "vandra/app/v1/terminal.proto";
 //   terminal-release PluginTerminalRelease, PluginEmpty  capability "terminal_stream"
 //   terminal-focus  PluginTerminalFocus, PluginEmpty     capability "terminal_stream"
 //   terminal-facts  PluginTerminalFacts, PluginEmpty     capability "terminal_stream"
+//   terminal-put    PluginTerminalPut, PluginEmpty       capability "terminal_stream"
 //   terminal-stop   PluginTerminalStop, PluginEmpty      capability "terminal_stream"
 //
 // A plugin answers "initialize", "turn", "transcript", "read", "stream",
@@ -1113,6 +1114,15 @@ message PluginTerminalFacts {
   // Optional preferred grid updated without claiming size control.
   uint32 cols = 3;
   uint32 rows = 4;
+}
+
+message PluginTerminalPut {
+  string out = 1;
+  // Absolute path of the staged file on the Node (at most 8 MiB).
+  string path = 2;
+  string name = 3;
+  string media_type = 4;
+  int64 size = 5;
 }
 
 message PluginTerminalStop {

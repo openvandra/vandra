@@ -42,6 +42,7 @@ func (a *fakeTermAgent) OpenTerminal(_ context.Context, s app.SessionRef, opts a
 		released: make(chan struct{}, 4),
 		focused:  make(chan bool, 4),
 		facts:    make(chan app.TerminalFacts, 4),
+		puts:     make(chan app.File, 4),
 		stopped:  make(chan struct{}),
 		closed:   make(chan struct{}),
 	}
@@ -61,6 +62,7 @@ type fakeTermStream struct {
 	released chan struct{}
 	focused  chan bool
 	facts    chan app.TerminalFacts
+	puts     chan app.File
 	stopped  chan struct{}
 	closed   chan struct{}
 
@@ -140,6 +142,15 @@ func (s *fakeTermStream) Focus(ctx context.Context, focused bool) error {
 func (s *fakeTermStream) UpdateFacts(ctx context.Context, facts app.TerminalFacts) error {
 	select {
 	case s.facts <- facts:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *fakeTermStream) PutFile(ctx context.Context, file app.File) error {
+	select {
+	case s.puts <- file:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -271,6 +282,12 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	if err := stream.UpdateFacts(attachCtx, app.TerminalFacts{Display: app.TerminalDisplay{FG: "bad"}}); err == nil {
 		t.Fatal("invalid color UpdateFacts should fail")
 	}
+	if err := stream.PutFile(attachCtx, app.File{Path: "relative.png", Name: "relative.png", Size: 4}); err == nil {
+		t.Fatal("relative path PutFile should fail")
+	}
+	if err := stream.PutFile(attachCtx, app.File{Path: "/tmp/huge.png", Name: "huge.png", Size: app.MaxTerminalPutBytes + 1}); err == nil {
+		t.Fatal("oversized PutFile should fail")
+	}
 
 	// Working input (human + automatic), typing resize, focus, facts, and release.
 	if err := stream.Resize(attachCtx, 120, 40, true); err != nil {
@@ -289,6 +306,10 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	}
 	if err := stream.UpdateFacts(attachCtx, wantFacts); err != nil {
 		t.Fatalf("UpdateFacts: %v", err)
+	}
+	wantPut := app.File{Path: "/tmp/shot.png", Name: "shot.png", MediaType: "image/png", Size: 12}
+	if err := stream.PutFile(attachCtx, wantPut); err != nil {
+		t.Fatalf("PutFile: %v", err)
 	}
 	if err := stream.Write(attachCtx, []byte("\x1b[?1;2c"), true); err != nil {
 		t.Fatalf("automatic Write: %v", err)
@@ -320,6 +341,9 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	}
 	if gotFacts := <-first.facts; gotFacts != wantFacts {
 		t.Fatalf("Facts = %+v, want %+v", gotFacts, wantFacts)
+	}
+	if gotPut := <-first.puts; gotPut != wantPut {
+		t.Fatalf("PutFile = %+v, want %+v", gotPut, wantPut)
 	}
 	if first.session.ID != "s1" || first.session.Native != "n1" || first.opts != openOpts {
 		t.Fatalf("unexpected open params: session=%+v opts=%+v", first.session, first.opts)
@@ -371,6 +395,9 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	}
 	if err := obsStream.UpdateFacts(obsCtx, wantFacts); err == nil {
 		t.Fatal("UpdateFacts in observe mode should fail")
+	}
+	if err := obsStream.PutFile(obsCtx, wantPut); err == nil {
+		t.Fatal("PutFile in observe mode should fail")
 	}
 	if err := obsStream.Stop(obsCtx); err == nil {
 		t.Fatal("Stop in observe mode should fail")

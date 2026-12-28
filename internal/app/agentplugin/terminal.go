@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 
 	"github.com/openvandra/vandra/internal/app"
@@ -117,6 +118,22 @@ func (t *pluginTerminal) UpdateFacts(ctx context.Context, facts app.TerminalFact
 		Display: terminalDisplayOut(facts.Display),
 		Cols:    uint32(facts.Cols),
 		Rows:    uint32(facts.Rows),
+	}, &apppb.PluginEmpty{})
+}
+
+func (t *pluginTerminal) PutFile(ctx context.Context, file app.File) error {
+	if t.opts.Observe {
+		return errors.New("agentplugin: terminal is in observe mode")
+	}
+	if !filepath.IsAbs(file.Path) || file.Name == "" || file.Size < 0 || file.Size > app.MaxTerminalPutBytes {
+		return errors.New("agentplugin: invalid terminal file")
+	}
+	return t.p.call(ctx, "terminal-put", &apppb.PluginTerminalPut{
+		Out:       t.id,
+		Path:      file.Path,
+		Name:      file.Name,
+		MediaType: file.MediaType,
+		Size:      file.Size,
 	}, &apppb.PluginEmpty{})
 }
 
@@ -324,6 +341,25 @@ func (s *server) serveTerminalFacts(ctx context.Context, in *apppb.PluginTermina
 		return nil, errors.New("agentplugin: terminal is in observe mode")
 	}
 	return &apppb.PluginEmpty{}, st.stream.UpdateFacts(ctx, facts)
+}
+
+func (s *server) serveTerminalPut(ctx context.Context, in *apppb.PluginTerminalPut) (*apppb.PluginEmpty, error) {
+	if !filepath.IsAbs(in.GetPath()) || in.GetName() == "" || in.GetSize() < 0 || in.GetSize() > app.MaxTerminalPutBytes {
+		return nil, errors.New("agentplugin: invalid terminal file")
+	}
+	st, err := s.loadServedTerminal(in.GetOut())
+	if err != nil {
+		return nil, err
+	}
+	if st.observe {
+		return nil, errors.New("agentplugin: terminal is in observe mode")
+	}
+	return &apppb.PluginEmpty{}, st.stream.PutFile(ctx, app.File{
+		Path:      in.GetPath(),
+		Name:      in.GetName(),
+		MediaType: in.GetMediaType(),
+		Size:      in.GetSize(),
+	})
 }
 
 func (s *server) serveTerminalStop(ctx context.Context, in *apppb.PluginTerminalStop) (*apppb.PluginEmpty, error) {

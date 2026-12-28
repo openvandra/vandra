@@ -343,6 +343,60 @@ func (x *TerminalFacts) GetRows() uint32 {
 	return 0
 }
 
+type TerminalPut struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Uploaded blob name ("upload/<sha256>") written via writeBlob.
+	Blob string `protobuf:"bytes,1,opt,name=blob,proto3" json:"blob,omitempty"`
+	// Original filename (1..255 bytes, basename only).
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TerminalPut) Reset() {
+	*x = TerminalPut{}
+	mi := &file_vandra_app_v1_terminal_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminalPut) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminalPut) ProtoMessage() {}
+
+func (x *TerminalPut) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_terminal_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminalPut.ProtoReflect.Descriptor instead.
+func (*TerminalPut) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_terminal_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *TerminalPut) GetBlob() string {
+	if x != nil {
+		return x.Blob
+	}
+	return ""
+}
+
+func (x *TerminalPut) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 type TerminalInput struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Action:
@@ -354,6 +408,7 @@ type TerminalInput struct {
 	//	*TerminalInput_Automatic
 	//	*TerminalInput_Focus
 	//	*TerminalInput_Facts
+	//	*TerminalInput_Put
 	Action        isTerminalInput_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -361,7 +416,7 @@ type TerminalInput struct {
 
 func (x *TerminalInput) Reset() {
 	*x = TerminalInput{}
-	mi := &file_vandra_app_v1_terminal_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_terminal_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -373,7 +428,7 @@ func (x *TerminalInput) String() string {
 func (*TerminalInput) ProtoMessage() {}
 
 func (x *TerminalInput) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_terminal_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_terminal_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -386,7 +441,7 @@ func (x *TerminalInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalInput.ProtoReflect.Descriptor instead.
 func (*TerminalInput) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_terminal_proto_rawDescGZIP(), []int{4}
+	return file_vandra_app_v1_terminal_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *TerminalInput) GetAction() isTerminalInput_Action {
@@ -459,6 +514,15 @@ func (x *TerminalInput) GetFacts() *TerminalFacts {
 	return nil
 }
 
+func (x *TerminalInput) GetPut() *TerminalPut {
+	if x != nil {
+		if x, ok := x.Action.(*TerminalInput_Put); ok {
+			return x.Put
+		}
+	}
+	return nil
+}
+
 type isTerminalInput_Action interface {
 	isTerminalInput_Action()
 }
@@ -495,6 +559,11 @@ type TerminalInput_Facts struct {
 	Facts *TerminalFacts `protobuf:"bytes,7,opt,name=facts,proto3,oneof"`
 }
 
+type TerminalInput_Put struct {
+	// Place an uploaded file beside the terminal and paste its path (e.g. Cmd+V screenshot).
+	Put *TerminalPut `protobuf:"bytes,8,opt,name=put,proto3,oneof"`
+}
+
 func (*TerminalInput_Data) isTerminalInput_Action() {}
 
 func (*TerminalInput_Size) isTerminalInput_Action() {}
@@ -509,6 +578,8 @@ func (*TerminalInput_Focus) isTerminalInput_Action() {}
 
 func (*TerminalInput_Facts) isTerminalInput_Action() {}
 
+func (*TerminalInput_Put) isTerminalInput_Action() {}
+
 type WorkspaceShell struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -519,7 +590,7 @@ type WorkspaceShell struct {
 
 func (x *WorkspaceShell) Reset() {
 	*x = WorkspaceShell{}
-	mi := &file_vandra_app_v1_terminal_proto_msgTypes[5]
+	mi := &file_vandra_app_v1_terminal_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -531,7 +602,7 @@ func (x *WorkspaceShell) String() string {
 func (*WorkspaceShell) ProtoMessage() {}
 
 func (x *WorkspaceShell) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_terminal_proto_msgTypes[5]
+	mi := &file_vandra_app_v1_terminal_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -544,7 +615,7 @@ func (x *WorkspaceShell) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkspaceShell.ProtoReflect.Descriptor instead.
 func (*WorkspaceShell) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_terminal_proto_rawDescGZIP(), []int{5}
+	return file_vandra_app_v1_terminal_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *WorkspaceShell) GetId() string {
@@ -570,7 +641,7 @@ type WorkspaceShellList struct {
 
 func (x *WorkspaceShellList) Reset() {
 	*x = WorkspaceShellList{}
-	mi := &file_vandra_app_v1_terminal_proto_msgTypes[6]
+	mi := &file_vandra_app_v1_terminal_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -582,7 +653,7 @@ func (x *WorkspaceShellList) String() string {
 func (*WorkspaceShellList) ProtoMessage() {}
 
 func (x *WorkspaceShellList) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_terminal_proto_msgTypes[6]
+	mi := &file_vandra_app_v1_terminal_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -595,7 +666,7 @@ func (x *WorkspaceShellList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkspaceShellList.ProtoReflect.Descriptor instead.
 func (*WorkspaceShellList) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_terminal_proto_rawDescGZIP(), []int{6}
+	return file_vandra_app_v1_terminal_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *WorkspaceShellList) GetItems() []*WorkspaceShell {
@@ -628,7 +699,7 @@ type TerminalScreen struct {
 
 func (x *TerminalScreen) Reset() {
 	*x = TerminalScreen{}
-	mi := &file_vandra_app_v1_terminal_proto_msgTypes[7]
+	mi := &file_vandra_app_v1_terminal_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -640,7 +711,7 @@ func (x *TerminalScreen) String() string {
 func (*TerminalScreen) ProtoMessage() {}
 
 func (x *TerminalScreen) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_terminal_proto_msgTypes[7]
+	mi := &file_vandra_app_v1_terminal_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -653,7 +724,7 @@ func (x *TerminalScreen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalScreen.ProtoReflect.Descriptor instead.
 func (*TerminalScreen) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_terminal_proto_rawDescGZIP(), []int{7}
+	return file_vandra_app_v1_terminal_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *TerminalScreen) GetData() []byte {
@@ -765,7 +836,10 @@ const file_vandra_app_v1_terminal_proto_rawDesc = "" +
 	"\rTerminalFacts\x128\n" +
 	"\adisplay\x18\x01 \x01(\v2\x1e.vandra.app.v1.TerminalDisplayR\adisplay\x12\x12\n" +
 	"\x04cols\x18\x02 \x01(\rR\x04cols\x12\x12\n" +
-	"\x04rows\x18\x03 \x01(\rR\x04rows\"\x82\x02\n" +
+	"\x04rows\x18\x03 \x01(\rR\x04rows\"5\n" +
+	"\vTerminalPut\x12\x12\n" +
+	"\x04blob\x18\x01 \x01(\tR\x04blob\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\xb2\x02\n" +
 	"\rTerminalInput\x12\x14\n" +
 	"\x04data\x18\x01 \x01(\fH\x00R\x04data\x121\n" +
 	"\x04size\x18\x02 \x01(\v2\x1b.vandra.app.v1.TerminalSizeH\x00R\x04size\x12\x14\n" +
@@ -773,7 +847,8 @@ const file_vandra_app_v1_terminal_proto_rawDesc = "" +
 	"\arelease\x18\x04 \x01(\bH\x00R\arelease\x12\x1e\n" +
 	"\tautomatic\x18\x05 \x01(\fH\x00R\tautomatic\x12\x16\n" +
 	"\x05focus\x18\x06 \x01(\bH\x00R\x05focus\x124\n" +
-	"\x05facts\x18\a \x01(\v2\x1c.vandra.app.v1.TerminalFactsH\x00R\x05factsB\b\n" +
+	"\x05facts\x18\a \x01(\v2\x1c.vandra.app.v1.TerminalFactsH\x00R\x05facts\x12.\n" +
+	"\x03put\x18\b \x01(\v2\x1a.vandra.app.v1.TerminalPutH\x00R\x03putB\b\n" +
 	"\x06action\"8\n" +
 	"\x0eWorkspaceShell\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
@@ -808,29 +883,31 @@ func file_vandra_app_v1_terminal_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_terminal_proto_rawDescData
 }
 
-var file_vandra_app_v1_terminal_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_vandra_app_v1_terminal_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_vandra_app_v1_terminal_proto_goTypes = []any{
 	(*TerminalDisplay)(nil),    // 0: vandra.app.v1.TerminalDisplay
 	(*TerminalOpen)(nil),       // 1: vandra.app.v1.TerminalOpen
 	(*TerminalSize)(nil),       // 2: vandra.app.v1.TerminalSize
 	(*TerminalFacts)(nil),      // 3: vandra.app.v1.TerminalFacts
-	(*TerminalInput)(nil),      // 4: vandra.app.v1.TerminalInput
-	(*WorkspaceShell)(nil),     // 5: vandra.app.v1.WorkspaceShell
-	(*WorkspaceShellList)(nil), // 6: vandra.app.v1.WorkspaceShellList
-	(*TerminalScreen)(nil),     // 7: vandra.app.v1.TerminalScreen
+	(*TerminalPut)(nil),        // 4: vandra.app.v1.TerminalPut
+	(*TerminalInput)(nil),      // 5: vandra.app.v1.TerminalInput
+	(*WorkspaceShell)(nil),     // 6: vandra.app.v1.WorkspaceShell
+	(*WorkspaceShellList)(nil), // 7: vandra.app.v1.WorkspaceShellList
+	(*TerminalScreen)(nil),     // 8: vandra.app.v1.TerminalScreen
 }
 var file_vandra_app_v1_terminal_proto_depIdxs = []int32{
 	0, // 0: vandra.app.v1.TerminalOpen.display:type_name -> vandra.app.v1.TerminalDisplay
 	0, // 1: vandra.app.v1.TerminalFacts.display:type_name -> vandra.app.v1.TerminalDisplay
 	2, // 2: vandra.app.v1.TerminalInput.size:type_name -> vandra.app.v1.TerminalSize
 	3, // 3: vandra.app.v1.TerminalInput.facts:type_name -> vandra.app.v1.TerminalFacts
-	5, // 4: vandra.app.v1.WorkspaceShellList.items:type_name -> vandra.app.v1.WorkspaceShell
-	6, // 5: vandra.app.v1.TerminalScreen.terminals:type_name -> vandra.app.v1.WorkspaceShellList
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	4, // 4: vandra.app.v1.TerminalInput.put:type_name -> vandra.app.v1.TerminalPut
+	6, // 5: vandra.app.v1.WorkspaceShellList.items:type_name -> vandra.app.v1.WorkspaceShell
+	7, // 6: vandra.app.v1.TerminalScreen.terminals:type_name -> vandra.app.v1.WorkspaceShellList
+	7, // [7:7] is the sub-list for method output_type
+	7, // [7:7] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_terminal_proto_init() }
@@ -838,7 +915,7 @@ func file_vandra_app_v1_terminal_proto_init() {
 	if File_vandra_app_v1_terminal_proto != nil {
 		return
 	}
-	file_vandra_app_v1_terminal_proto_msgTypes[4].OneofWrappers = []any{
+	file_vandra_app_v1_terminal_proto_msgTypes[5].OneofWrappers = []any{
 		(*TerminalInput_Data)(nil),
 		(*TerminalInput_Size)(nil),
 		(*TerminalInput_Stop)(nil),
@@ -846,15 +923,16 @@ func file_vandra_app_v1_terminal_proto_init() {
 		(*TerminalInput_Automatic)(nil),
 		(*TerminalInput_Focus)(nil),
 		(*TerminalInput_Facts)(nil),
+		(*TerminalInput_Put)(nil),
 	}
-	file_vandra_app_v1_terminal_proto_msgTypes[7].OneofWrappers = []any{}
+	file_vandra_app_v1_terminal_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_terminal_proto_rawDesc), len(file_vandra_app_v1_terminal_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

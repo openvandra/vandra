@@ -363,6 +363,7 @@ func nodeCalls(t *testing.T) []string {
 			Cols:    100,
 			Rows:    30,
 		})
+		_ = term.PutFile(ctx, app.File{Path: "/tmp/shot.png", Name: "shot.png", MediaType: "image/png", Size: 4})
 		_ = term.ReleaseSize(ctx)
 		_ = term.Stop(ctx)
 		_ = term.Close()

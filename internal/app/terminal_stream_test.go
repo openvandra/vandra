@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -39,6 +42,7 @@ func (a *liveTerminalTestAgent) OpenTerminal(_ context.Context, s SessionRef, op
 		released: make(chan struct{}, 4),
 		focused:  make(chan bool, 4),
 		facts:    make(chan TerminalFacts, 4),
+		puts:     make(chan File, 4),
 		stopped:  make(chan struct{}),
 		closed:   make(chan struct{}),
 	}
@@ -56,6 +60,7 @@ type liveTestStream struct {
 	released  chan struct{}
 	focused   chan bool
 	facts     chan TerminalFacts
+	puts      chan File
 	stopped   chan struct{}
 	closed    chan struct{}
 	stopOnce  sync.Once
@@ -140,6 +145,15 @@ func (s *liveTestStream) UpdateFacts(ctx context.Context, facts TerminalFacts) e
 	}
 }
 
+func (s *liveTestStream) PutFile(ctx context.Context, file File) error {
+	select {
+	case s.puts <- file:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (s *liveTestStream) Stop(context.Context) error {
 	s.stopCount.Add(1)
 	s.stopOnce.Do(func() { close(s.stopped) })
@@ -163,6 +177,7 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 		return liveAgent
 	}, func(a *App) {
 		a.Devices = devices
+		a.Uploads = filepath.Join(t.TempDir(), "uploads")
 	})
 
 	// Agent row publishes LiveTerminal=true without marking it terminal-only.
@@ -256,6 +271,11 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 	}
 
 	// A second permanent device can attach concurrently in observe mode; mutating frames are rejected.
+	pngBytes := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	shotBlob, err := f.app.keepUpload(f.ctx, pngBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
 	secondMember := peerOf(4, keywire.RoleMember)
 	devices.stand(secondMember.Key.String(), "member")
 	obsReq, _ := proto.Marshal(&apppb.TerminalOpen{Session: sidA, Native: true, Cols: 48, Rows: 20, Observe: true})
@@ -264,6 +284,7 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 		{Action: &apppb.TerminalInput_Automatic{Automatic: []byte("\x1b[?1;2c")}},
 		{Action: &apppb.TerminalInput_Focus{Focus: true}},
 		{Action: &apppb.TerminalInput_Size{Size: &apppb.TerminalSize{Cols: 48, Rows: 20}}},
+		{Action: &apppb.TerminalInput_Put{Put: &apppb.TerminalPut{Blob: shotBlob, Name: "shot.png"}}},
 		{Action: &apppb.TerminalInput_Stop{Stop: true}},
 	} {
 		chObs := newPipeChannel()
@@ -297,6 +318,8 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 		Rows:    35,
 	}}})
 	ch.toServer <- factsFrame
+	putFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Put{Put: &apppb.TerminalPut{Blob: shotBlob, Name: "shot.png"}}})
+	ch.toServer <- putFrame
 	autoFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Automatic{Automatic: []byte("\x1b[?1;2c")}})
 	ch.toServer <- autoFrame
 	if autoEcho := readScreen(ch); string(autoEcho.Data) != "auto:\x1b[?1;2c" {
@@ -340,6 +363,26 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 	}
 	if gotFacts := <-st1.facts; gotFacts != wantFacts {
 		t.Fatalf("facts = %+v, want %+v", gotFacts, wantFacts)
+	}
+	gotPut := <-st1.puts
+	if gotPut.Name != "shot.png" || gotPut.Size != int64(len(pngBytes)) || !strings.HasSuffix(gotPut.Path, string(os.PathSeparator)+"shot.png") {
+		t.Fatalf("put file = %+v", gotPut)
+	}
+	if data, err := os.ReadFile(gotPut.Path); err != nil || string(data) != string(pngBytes) {
+		t.Fatalf("staged put file read = %q err=%v", data, err)
+	}
+	// Oversized file (>8 MiB) rejected at stageTerminalPut boundary.
+	bigBlob, err := f.app.keepUpload(f.ctx, make([]byte, MaxTerminalPutBytes+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.stageTerminalPut(bigBlob, "huge.png"); err == nil {
+		t.Fatal("oversized terminal put should be rejected")
+	} else {
+		var r *state.Rejection
+		if !errors.As(err, &r) || r.Code != "too_large" {
+			t.Fatalf("oversized put err = %v, want too_large", err)
+		}
 	}
 
 	// Closing viewer detaches cleanly without stopping the underlying process.

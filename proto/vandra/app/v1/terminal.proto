@@ -45,6 +45,12 @@ message TerminalFacts {
   uint32 cols = 2;
   uint32 rows = 3;
 }
+message TerminalPut {
+  // Uploaded blob name ("upload/<sha256>") written via writeBlob.
+  string blob = 1;
+  // Original filename (1..255 bytes, basename only).
+  string name = 2;
+}
 message TerminalInput {
   oneof action {
     bytes data = 1;
@@ -58,6 +64,8 @@ message TerminalInput {
     bool focus = 6;
     // Updated viewer display facts (theme colors, cell pixels, optional preferred grid).
     TerminalFacts facts = 7;
+    // Place an uploaded file beside the terminal and paste its path (e.g. Cmd+V screenshot).
+    TerminalPut put = 8;
   }
 }
 message WorkspaceShell {

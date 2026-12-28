@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/terminal.proto.
  */
 export const file_vandra_app_v1_terminal: GenFile = /*@__PURE__*/
-  fileDesc("Chx2YW5kcmEvYXBwL3YxL3Rlcm1pbmFsLnByb3RvEg12YW5kcmEuYXBwLnYxImIKD1Rlcm1pbmFsRGlzcGxheRIKCgJmZxgBIAEoCRIKCgJiZxgCIAEoCRIOCgZjdXJzb3IYAyABKAkSEgoKY2VsbF93aWR0aBgEIAEoDRITCgtjZWxsX2hlaWdodBgFIAEoDSLWAQoMVGVybWluYWxPcGVuEg8KB3Nlc3Npb24YASABKAkSDQoFc3RhcnQYAiABKAgSEAoIdGVybWluYWwYAyABKAkSDgoGbmF0aXZlGAUgASgIEgwKBGNvbHMYBiABKA0SDAoEcm93cxgHIAEoDRIPCgdvYnNlcnZlGAggASgIEg8KB2hpc3RvcnkYCSABKA0SDwoHcmVzdW1lZBgKIAEoCBIvCgdkaXNwbGF5GAsgASgLMh4udmFuZHJhLmFwcC52MS5UZXJtaW5hbERpc3BsYXlKBAgEEAUiOgoMVGVybWluYWxTaXplEgwKBGNvbHMYASABKA0SDAoEcm93cxgCIAEoDRIOCgZ0eXBpbmcYAyABKAgiXAoNVGVybWluYWxGYWN0cxIvCgdkaXNwbGF5GAEgASgLMh4udmFuZHJhLmFwcC52MS5UZXJtaW5hbERpc3BsYXkSDAoEY29scxgCIAEoDRIMCgRyb3dzGAMgASgNIs4BCg1UZXJtaW5hbElucHV0Eg4KBGRhdGEYASABKAxIABIrCgRzaXplGAIgASgLMhsudmFuZHJhLmFwcC52MS5UZXJtaW5hbFNpemVIABIOCgRzdG9wGAMgASgISAASEQoHcmVsZWFzZRgEIAEoCEgAEhMKCWF1dG9tYXRpYxgFIAEoDEgAEg8KBWZvY3VzGAYgASgISAASLQoFZmFjdHMYByABKAsyHC52YW5kcmEuYXBwLnYxLlRlcm1pbmFsRmFjdHNIAEIICgZhY3Rpb24iLAoOV29ya3NwYWNlU2hlbGwSCgoCaWQYASABKAkSDgoGbnVtYmVyGAIgASgNIkIKEldvcmtzcGFjZVNoZWxsTGlzdBIsCgVpdGVtcxgBIAMoCzIdLnZhbmRyYS5hcHAudjEuV29ya3NwYWNlU2hlbGwi+QEKDlRlcm1pbmFsU2NyZWVuEgwKBGRhdGEYASABKAwSDwoHcnVubmluZxgCIAEoCBIPCgdyZXN0YXJ0GAMgASgIEg0KBXNoZWxsGAQgASgJEhAKCHRlcm1pbmFsGAUgASgJEjQKCXRlcm1pbmFscxgGIAEoCzIhLnZhbmRyYS5hcHAudjEuV29ya3NwYWNlU2hlbGxMaXN0EgwKBGNvbHMYByABKA0SDAoEcm93cxgIIAEoDRIOCgZsZWFkZXIYCSABKAgSDgoGcmVhc29uGAogASgJEhYKCWV4aXRfY29kZRgLIAEoBUgAiAEBQgwKCl9leGl0X2NvZGVCLVorZ2l0aHViLmNvbS9vcGVudmFuZHJhL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
+  fileDesc("Chx2YW5kcmEvYXBwL3YxL3Rlcm1pbmFsLnByb3RvEg12YW5kcmEuYXBwLnYxImIKD1Rlcm1pbmFsRGlzcGxheRIKCgJmZxgBIAEoCRIKCgJiZxgCIAEoCRIOCgZjdXJzb3IYAyABKAkSEgoKY2VsbF93aWR0aBgEIAEoDRITCgtjZWxsX2hlaWdodBgFIAEoDSLWAQoMVGVybWluYWxPcGVuEg8KB3Nlc3Npb24YASABKAkSDQoFc3RhcnQYAiABKAgSEAoIdGVybWluYWwYAyABKAkSDgoGbmF0aXZlGAUgASgIEgwKBGNvbHMYBiABKA0SDAoEcm93cxgHIAEoDRIPCgdvYnNlcnZlGAggASgIEg8KB2hpc3RvcnkYCSABKA0SDwoHcmVzdW1lZBgKIAEoCBIvCgdkaXNwbGF5GAsgASgLMh4udmFuZHJhLmFwcC52MS5UZXJtaW5hbERpc3BsYXlKBAgEEAUiOgoMVGVybWluYWxTaXplEgwKBGNvbHMYASABKA0SDAoEcm93cxgCIAEoDRIOCgZ0eXBpbmcYAyABKAgiXAoNVGVybWluYWxGYWN0cxIvCgdkaXNwbGF5GAEgASgLMh4udmFuZHJhLmFwcC52MS5UZXJtaW5hbERpc3BsYXkSDAoEY29scxgCIAEoDRIMCgRyb3dzGAMgASgNIikKC1Rlcm1pbmFsUHV0EgwKBGJsb2IYASABKAkSDAoEbmFtZRgCIAEoCSL5AQoNVGVybWluYWxJbnB1dBIOCgRkYXRhGAEgASgMSAASKwoEc2l6ZRgCIAEoCzIbLnZhbmRyYS5hcHAudjEuVGVybWluYWxTaXplSAASDgoEc3RvcBgDIAEoCEgAEhEKB3JlbGVhc2UYBCABKAhIABITCglhdXRvbWF0aWMYBSABKAxIABIPCgVmb2N1cxgGIAEoCEgAEi0KBWZhY3RzGAcgASgLMhwudmFuZHJhLmFwcC52MS5UZXJtaW5hbEZhY3RzSAASKQoDcHV0GAggASgLMhoudmFuZHJhLmFwcC52MS5UZXJtaW5hbFB1dEgAQggKBmFjdGlvbiIsCg5Xb3Jrc3BhY2VTaGVsbBIKCgJpZBgBIAEoCRIOCgZudW1iZXIYAiABKA0iQgoSV29ya3NwYWNlU2hlbGxMaXN0EiwKBWl0ZW1zGAEgAygLMh0udmFuZHJhLmFwcC52MS5Xb3Jrc3BhY2VTaGVsbCL5AQoOVGVybWluYWxTY3JlZW4SDAoEZGF0YRgBIAEoDBIPCgdydW5uaW5nGAIgASgIEg8KB3Jlc3RhcnQYAyABKAgSDQoFc2hlbGwYBCABKAkSEAoIdGVybWluYWwYBSABKAkSNAoJdGVybWluYWxzGAYgASgLMiEudmFuZHJhLmFwcC52MS5Xb3Jrc3BhY2VTaGVsbExpc3QSDAoEY29scxgHIAEoDRIMCgRyb3dzGAggASgNEg4KBmxlYWRlchgJIAEoCBIOCgZyZWFzb24YCiABKAkSFgoJZXhpdF9jb2RlGAsgASgFSACIAQFCDAoKX2V4aXRfY29kZUItWitnaXRodWIuY29tL29wZW52YW5kcmEvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
 
 /**
  * Display facts reported by a terminal viewer (colors as #rrggbb, cell pixels).
@@ -186,6 +186,32 @@ export const TerminalFactsSchema: GenMessage<TerminalFacts> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_terminal, 3);
 
 /**
+ * @generated from message vandra.app.v1.TerminalPut
+ */
+export type TerminalPut = Message<"vandra.app.v1.TerminalPut"> & {
+  /**
+   * Uploaded blob name ("upload/<sha256>") written via writeBlob.
+   *
+   * @generated from field: string blob = 1;
+   */
+  blob: string;
+
+  /**
+   * Original filename (1..255 bytes, basename only).
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.TerminalPut.
+ * Use `create(TerminalPutSchema)` to create a new message.
+ */
+export const TerminalPutSchema: GenMessage<TerminalPut> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_terminal, 4);
+
+/**
  * @generated from message vandra.app.v1.TerminalInput
  */
 export type TerminalInput = Message<"vandra.app.v1.TerminalInput"> & {
@@ -242,6 +268,14 @@ export type TerminalInput = Message<"vandra.app.v1.TerminalInput"> & {
      */
     value: TerminalFacts;
     case: "facts";
+  } | {
+    /**
+     * Place an uploaded file beside the terminal and paste its path (e.g. Cmd+V screenshot).
+     *
+     * @generated from field: vandra.app.v1.TerminalPut put = 8;
+     */
+    value: TerminalPut;
+    case: "put";
   } | { case: undefined; value?: undefined };
 };
 
@@ -250,7 +284,7 @@ export type TerminalInput = Message<"vandra.app.v1.TerminalInput"> & {
  * Use `create(TerminalInputSchema)` to create a new message.
  */
 export const TerminalInputSchema: GenMessage<TerminalInput> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_terminal, 4);
+  messageDesc(file_vandra_app_v1_terminal, 5);
 
 /**
  * @generated from message vandra.app.v1.WorkspaceShell
@@ -272,7 +306,7 @@ export type WorkspaceShell = Message<"vandra.app.v1.WorkspaceShell"> & {
  * Use `create(WorkspaceShellSchema)` to create a new message.
  */
 export const WorkspaceShellSchema: GenMessage<WorkspaceShell> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_terminal, 5);
+  messageDesc(file_vandra_app_v1_terminal, 6);
 
 /**
  * @generated from message vandra.app.v1.WorkspaceShellList
@@ -289,7 +323,7 @@ export type WorkspaceShellList = Message<"vandra.app.v1.WorkspaceShellList"> & {
  * Use `create(WorkspaceShellListSchema)` to create a new message.
  */
 export const WorkspaceShellListSchema: GenMessage<WorkspaceShellList> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_terminal, 6);
+  messageDesc(file_vandra_app_v1_terminal, 7);
 
 /**
  * @generated from message vandra.app.v1.TerminalScreen
@@ -364,4 +398,4 @@ export type TerminalScreen = Message<"vandra.app.v1.TerminalScreen"> & {
  * Use `create(TerminalScreenSchema)` to create a new message.
  */
 export const TerminalScreenSchema: GenMessage<TerminalScreen> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_terminal, 7);
+  messageDesc(file_vandra_app_v1_terminal, 8);

@@ -4,6 +4,7 @@ import type { openWorkspaceTerminal } from "@vandra/app";
 import type { Terminal } from "@xterm/xterm";
 import { useCallback, useRef, useState } from "react";
 import { StatusMark } from "@/components/status-mark";
+import { toast } from "@/components/ui/toast";
 import { ViewerStatusBar, ViewerStatusButton, ViewerStatusText } from "@/components/viewer";
 import { useTouchFirst } from "@/hooks/use-touch-first";
 import { useMasking } from "../shared/Masked.tsx";
@@ -16,10 +17,13 @@ import {
   TERMINAL_MAX_DIMENSION,
   TERMINAL_MAX_INPUT_BYTES,
   TERMINAL_MAX_PENDING_INPUTS,
+  TERMINAL_MAX_PUT_BYTES,
+  TERMINAL_MAX_PUT_FILES,
   TERMINAL_NATIVE_MAX_COLS,
   TERMINAL_NATIVE_MAX_ROWS,
   type TerminalDisplayFacts,
   terminalExitStatus,
+  terminalPutName,
 } from "../shared/terminalProtocol.ts";
 
 type Connection = Awaited<ReturnType<typeof openWorkspaceTerminal>>;
@@ -59,6 +63,7 @@ export default function SessionTerminal({
   const [shell, setShell] = useState("");
   const [exitReason, setExitReason] = useState("");
   const [exitCode, setExitCode] = useState<number | undefined>(undefined);
+  const activeConn = useRef<Connection | null>(null);
   const activeSend = useRef<((action: Parameters<Connection["send"]>[0]) => void) | null>(null);
   const activeTerminal = useRef<Terminal | null>(null);
   const attach = useCallback(
@@ -139,6 +144,7 @@ export default function SessionTerminal({
           };
           conn = await connect(opened);
           if (!live) return conn.end();
+          activeConn.current = conn;
           let first = true;
           while (live) {
             const screen = await conn.next();
@@ -198,6 +204,7 @@ export default function SessionTerminal({
       })();
       return () => {
         live = false;
+        activeConn.current = null;
         activeSend.current = null;
         activeTerminal.current = null;
         textarea?.removeEventListener("focus", onFocus);
@@ -234,6 +241,36 @@ export default function SessionTerminal({
     },
     [canObserve, observe],
   );
+  const handlePasteFiles = useCallback(
+    (files: File[]) => {
+      if (observe || state !== "running") return;
+      const conn = activeConn.current;
+      if (!conn) return;
+      if (files.length > TERMINAL_MAX_PUT_FILES) {
+        toast.add({ title: t("terminal.tooManyFiles") });
+        return;
+      }
+      void (async () => {
+        for (const file of files) {
+          const name = terminalPutName(file);
+          if (file.size > TERMINAL_MAX_PUT_BYTES) {
+            toast.add({ title: t("terminal.fileTooLarge", { name: privateText(name, hidden) }) });
+            continue;
+          }
+          try {
+            const blob = await conn.upload(file);
+            if (activeConn.current !== conn) return;
+            activeSend.current?.({ case: "put", value: { blob, name } });
+          } catch (e) {
+            toast.add({
+              title: privateText(e instanceof Error ? e.message : String(e), hidden),
+            });
+          }
+        }
+      })();
+    },
+    [observe, state, hidden],
+  );
   const exitStatus = terminalExitStatus(exitReason, exitCode, native);
   const closedLabel =
     exitStatus.key === "terminal.exitedCode"
@@ -262,6 +299,7 @@ export default function SessionTerminal({
             onUnlockSize={() => setLockedSize(null)}
             onReady={attach}
             onDisplayChange={handleDisplayChange}
+            onPasteFiles={observe ? undefined : handlePasteFiles}
           />
         </div>
         {hidden && <div className="absolute inset-0 flex items-center justify-center">***</div>}

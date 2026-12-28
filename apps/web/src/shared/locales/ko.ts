@@ -107,6 +107,8 @@ export const ko = {
   "terminal.killed": "강제 종료됨",
   "terminal.signaled": "시그널로 종료됨",
   "terminal.disconnected": "연결 끊김",
+  "terminal.fileTooLarge": "{name} 파일이 터미널 8 MiB 제한을 초과합니다.",
+  "terminal.tooManyFiles": "한 번에 최대 16개 파일만 붙여넣을 수 있습니다.",
   "terminal.new": "새 터미널",
   "terminal.number": "터미널 {number}",
   "terminal.closed": "셸 종료됨",

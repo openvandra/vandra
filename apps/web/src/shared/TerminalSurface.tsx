@@ -7,6 +7,7 @@ import { fontFamily, symbolsFamily, terminalFont } from "./terminalFont.ts";
 import { modifiedText, terminalKey } from "./terminalKeys.ts";
 import {
   clampCellPixels,
+  clipboardFiles,
   cssColorToHex,
   isTerminalAutoReply,
   type TerminalDisplayFacts,
@@ -56,6 +57,7 @@ export function TerminalSurface({
   onUnlockSize,
   onReady,
   onDisplayChange,
+  onPasteFiles,
 }: {
   scrollback: number;
   maxCols: number;
@@ -69,6 +71,7 @@ export function TerminalSurface({
     getDisplay: () => TerminalDisplayFacts,
   ) => () => void;
   onDisplayChange?: (display: TerminalDisplayFacts) => void;
+  onPasteFiles?: ((files: File[]) => void) | undefined;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -82,6 +85,8 @@ export function TerminalSurface({
   onUnlockSizeRef.current = onUnlockSize;
   const onDisplayChangeRef = useRef(onDisplayChange);
   onDisplayChangeRef.current = onDisplayChange;
+  const onPasteFilesRef = useRef(onPasteFiles);
+  onPasteFilesRef.current = onPasteFiles;
   const userInputDepth = useRef(0);
   const [pressed, setPressed] = useState(0);
   const setModifiers = useCallback((value: number) => {
@@ -194,6 +199,31 @@ export function TerminalSurface({
       element.addEventListener(type, enterUserEvent, true);
       element.addEventListener(type, leaveUserEvent, false);
     }
+    const onPasteCapture = (e: ClipboardEvent) => {
+      const handler = onPasteFilesRef.current;
+      if (!handler) return;
+      const files = clipboardFiles(e.clipboardData);
+      if (files.length === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handler(files);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!onPasteFilesRef.current) return;
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+    };
+    const onDrop = (e: DragEvent) => {
+      const handler = onPasteFilesRef.current;
+      if (!handler) return;
+      const files = clipboardFiles(e.dataTransfer);
+      if (files.length === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handler(files);
+    };
+    frame.addEventListener("paste", onPasteCapture, true);
+    frame.addEventListener("dragover", onDragOver);
+    frame.addEventListener("drop", onDrop);
     // A font is used once it has loaded, so that xterm measures its cells
     // in it, and in place, the shell staying attached; the icons' font as
     // well, once (it downloads only for a terminal). The newest choice wins.
@@ -246,6 +276,9 @@ export function TerminalSurface({
     );
     return () => {
       current.current = null;
+      frame.removeEventListener("paste", onPasteCapture, true);
+      frame.removeEventListener("dragover", onDragOver);
+      frame.removeEventListener("drop", onDrop);
       for (const type of userEvents) {
         element.removeEventListener(type, enterUserEvent, true);
         element.removeEventListener(type, leaveUserEvent, false);

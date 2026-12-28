@@ -40,6 +40,12 @@ const (
 	// MaxTerminalViewers bounds concurrent terminal viewers per Node
 	// (matches herdr's 32 parked hold cap).
 	MaxTerminalViewers = 32
+	// MaxTerminalPutBytes bounds one file placed into a terminal via Cmd+V / drop
+	// (matches herdr-core's 8 MiB put limit).
+	MaxTerminalPutBytes = 8 << 20
+	// MaxTerminalPutFiles bounds files pasted or dropped into a terminal at once
+	// (matches Vandra's maxAttachments and herdr-core's 16 concurrent transfers).
+	MaxTerminalPutFiles = maxAttachments
 	// terminalInputWireSlack covers protobuf envelope overhead beyond MaxTerminalInput.
 	terminalInputWireSlack = 64
 )
@@ -147,6 +153,7 @@ type TerminalStream interface {
 	ReleaseSize(ctx context.Context) error
 	Focus(ctx context.Context, focused bool) error
 	UpdateFacts(ctx context.Context, facts TerminalFacts) error
+	PutFile(ctx context.Context, file File) error
 	Stop(ctx context.Context) error
 	Close() error
 }
@@ -237,7 +244,38 @@ func (a *App) openAgentTerminal(ctx context.Context, id string, opts TerminalOpe
 	if titles != nil {
 		defer titles.detached.Store(true)
 	}
-	return followTerminal(ctx, h, ch, titles)
+	return followTerminal(ctx, h, ch, titles, a.stageTerminalPut)
+}
+
+func (a *App) stageTerminalPut(blob, name string) (File, error) {
+	if a.Uploads == "" {
+		return File{}, &state.Rejection{Code: "unavailable", Message: "this Node keeps no files"}
+	}
+	atts, err := a.up().attach("", []*apppb.Attachment{{Blob: blob, Name: name}})
+	if err != nil {
+		return File{}, err
+	}
+	if atts[0].GetSize() > MaxTerminalPutBytes {
+		return File{}, &state.Rejection{Code: "too_large", Message: "file exceeds 8 MiB terminal limit"}
+	}
+	files, err := a.up().files("", atts)
+	if err != nil {
+		return File{}, err
+	}
+	return files[0], nil
+}
+
+func shellQuoteTerminalPath(p string) string {
+	safe := len(p) > 0
+	for i := 0; i < len(p) && safe; i++ {
+		c := p[i]
+		safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '/' || c == '@' || c == ':' || c == '+' || c == '-'
+	}
+	if safe {
+		return p + " "
+	}
+	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "' "
 }
 
 func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOpenOptions, ch state.Channel) error {
@@ -292,10 +330,10 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 		return err
 	}
 	defer func() { _ = stream.Close() }()
-	return followPluginTerminal(viewCtx, stream, opts.Observe, ch)
+	return followPluginTerminal(viewCtx, stream, opts.Observe, ch, a.stageTerminalPut)
 }
 
-func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel) error {
+func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel, stage func(blob, name string) (File, error)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ready := make(chan struct{})
@@ -326,6 +364,12 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 				return stream.Focus(ctx, act.Focus)
 			case *apppb.TerminalInput_Facts:
 				return stream.UpdateFacts(ctx, terminalFactsFromProto(act.Facts))
+			case *apppb.TerminalInput_Put:
+				file, err := stage(act.Put.GetBlob(), act.Put.GetName())
+				if err != nil {
+					return err
+				}
+				return stream.PutFile(ctx, file)
 			case *apppb.TerminalInput_Stop:
 				return stream.Stop(ctx)
 			}
@@ -626,7 +670,7 @@ func (a *App) retireArchivedTerminal(ctx context.Context, id string) {
 	a.stopTerminalSocket(name)
 }
 
-func followTerminal(ctx context.Context, h *agentprocess.Held, ch state.Channel, titles *terminalTitleWatch) error {
+func followTerminal(ctx context.Context, h *agentprocess.Held, ch state.Channel, titles *terminalTitleWatch, stage func(blob, name string) (File, error)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	input := make(chan error, 1)
@@ -637,6 +681,12 @@ func followTerminal(ctx context.Context, h *agentprocess.Held, ch state.Channel,
 				return h.WriteContext(ctx, act.Data)
 			case *apppb.TerminalInput_Size:
 				return h.Resize(int(act.Size.Cols), int(act.Size.Rows))
+			case *apppb.TerminalInput_Put:
+				file, err := stage(act.Put.GetBlob(), act.Put.GetName())
+				if err != nil {
+					return err
+				}
+				return h.WriteContext(ctx, []byte(shellQuoteTerminalPath(file.Path)))
 			case *apppb.TerminalInput_Stop:
 				h.Kill()
 			}

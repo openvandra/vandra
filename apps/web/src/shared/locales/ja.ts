@@ -108,6 +108,8 @@ export const ja = {
   "terminal.killed": "強制終了",
   "terminal.signaled": "シグナル終了",
   "terminal.disconnected": "切断されました",
+  "terminal.fileTooLarge": "{name} はターミナルの 8 MiB 上限を超えています。",
+  "terminal.tooManyFiles": "一度に貼り付けられるファイルは最大 16 件です。",
   "terminal.new": "新しいターミナル",
   "terminal.number": "ターミナル {number}",
   "terminal.closed": "シェル終了",

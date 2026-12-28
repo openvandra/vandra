@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
@@ -81,7 +82,7 @@ func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byt
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	received := make(chan error, 1)
-	go func() { received <- s.receive(ctx, ch) }()
+	go func() { received <- s.receiveWithStage(ctx, ch, a.stageTerminalPut) }()
 	var at int64 = -1
 	list, listChanged := a.terminals.list(q.Session)
 	for {
@@ -123,6 +124,10 @@ func sendScreen(ctx context.Context, ch state.Channel, msg *apppb.TerminalScreen
 }
 
 func (s *shell) receive(ctx context.Context, ch state.Channel) error {
+	return s.receiveWithStage(ctx, ch, nil)
+}
+
+func (s *shell) receiveWithStage(ctx context.Context, ch state.Channel, stage func(blob, name string) (File, error)) error {
 	return receiveTerminal(ctx, ch, func(in *apppb.TerminalInput) error {
 		if s == nil {
 			return invalid("no terminal selected")
@@ -141,6 +146,20 @@ func (s *shell) receive(ctx context.Context, ch state.Channel) error {
 
 			if err := s.pty.Resize(int(cols), int(rows)); err != nil {
 				return err
+			}
+		case *apppb.TerminalInput_Put:
+			if stage == nil {
+				return &state.Rejection{Code: "unavailable", Message: "this Node keeps no files"}
+			}
+			file, err := stage(act.Put.GetBlob(), act.Put.GetName())
+			if err != nil {
+				return err
+			}
+			select {
+			case s.input <- []byte(shellQuoteTerminalPath(file.Path)):
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-s.done:
 			}
 		case *apppb.TerminalInput_Stop:
 			s.stop()
@@ -176,6 +195,11 @@ func receiveTerminal(ctx context.Context, ch state.Channel, handle func(*apppb.T
 		case *apppb.TerminalInput_Facts:
 			if err := ValidateTerminalFacts(terminalFactsFromProto(act.Facts)); err != nil {
 				return err
+			}
+		case *apppb.TerminalInput_Put:
+			id, ok := strings.CutPrefix(act.Put.GetBlob(), uploadPrefix)
+			if !ok || !validUpload(id) || !validFileName(act.Put.GetName()) {
+				return invalid("invalid terminal file upload")
 			}
 		case *apppb.TerminalInput_Stop, *apppb.TerminalInput_Release, *apppb.TerminalInput_Focus:
 		default:

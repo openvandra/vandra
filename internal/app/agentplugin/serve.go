@@ -205,6 +205,12 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.serveTerminalFacts(ctx, &in)
+	case "terminal-put":
+		var in apppb.PluginTerminalPut
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalPut(ctx, &in)
 	case "terminal-stop":
 		var in apppb.PluginTerminalStop
 		if err := decode(params, &in); err != nil {

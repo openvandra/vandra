@@ -226,6 +226,22 @@ func (c *check) terminalStream(ctx context.Context, s app.SessionRef) {
 		c.r.fail("terminal_stream", "facts failed: %v", err)
 		return
 	}
+	putDir, err := os.MkdirTemp("", "vandra-plugincheck-put-")
+	if err == nil {
+		defer func() { _ = os.RemoveAll(putDir) }()
+		putPath := filepath.Join(putDir, "shot.png")
+		if os.WriteFile(putPath, []byte("test"), 0o600) == nil {
+			if err := stream.PutFile(streamCtx, app.File{
+				Path:      putPath,
+				Name:      "shot.png",
+				MediaType: "image/png",
+				Size:      4,
+			}); err != nil {
+				c.r.fail("terminal_stream", "put failed: %v", err)
+				return
+			}
+		}
+	}
 	if err := stream.ReleaseSize(streamCtx); err != nil {
 		c.r.fail("terminal_stream", "release failed: %v", err)
 		return

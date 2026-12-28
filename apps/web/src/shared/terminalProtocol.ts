@@ -6,6 +6,9 @@ export const TERMINAL_MAX_INPUT_BYTES = 16 * 1024;
 export const TERMINAL_MAX_DIMENSION = 1000;
 export const TERMINAL_MAX_CELL_PIXELS = 1000;
 export const TERMINAL_MAX_PENDING_INPUTS = 32;
+export const TERMINAL_MAX_PUT_BYTES = 8 * 1024 * 1024;
+export const TERMINAL_MAX_PUT_FILES = 16;
+export const TERMINAL_MAX_FILE_NAME = 255;
 export const TERMINAL_NATIVE_MAX_COLS = 320;
 export const TERMINAL_NATIVE_MAX_ROWS = 120;
 
@@ -192,4 +195,73 @@ export function terminalExitStatus(
     default:
       return { key: native ? "command.exited" : "terminal.closed" };
   }
+}
+
+const MIME_EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/svg+xml": "svg",
+  "image/avif": "avif",
+  "application/pdf": "pdf",
+  "text/plain": "txt",
+};
+
+const utf8Encoder = new TextEncoder();
+
+function trimToUtf8Bytes(text: string, maxBytes: number): string {
+  if (utf8Encoder.encode(text).length <= maxBytes) return text;
+  let out = "";
+  let used = 0;
+  for (const ch of text) {
+    const n = utf8Encoder.encode(ch).length;
+    if (used + n > maxBytes) break;
+    out += ch;
+    used += n;
+  }
+  return out;
+}
+
+// Produce a safe basename (1..255 UTF-8 bytes) for a pasted/dropped file.
+export function terminalPutName(file: { name?: string; type?: string }): string {
+  const raw = (file.name ?? "").split(/[/\\]/).pop() ?? "";
+  let cleaned = "";
+  for (const ch of raw) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) continue;
+    cleaned += ch;
+  }
+  cleaned = cleaned.trim().replace(/^\.+/, "");
+  if (!cleaned) {
+    const ext = MIME_EXTENSIONS[(file.type ?? "").toLowerCase()] ?? "bin";
+    return `paste.${ext}`;
+  }
+  if (utf8Encoder.encode(cleaned).length <= TERMINAL_MAX_FILE_NAME) return cleaned;
+  const dot = cleaned.lastIndexOf(".");
+  if (dot > 0 && dot < cleaned.length - 1) {
+    const ext = cleaned.slice(dot);
+    const extBytes = utf8Encoder.encode(ext).length;
+    if (extBytes < TERMINAL_MAX_FILE_NAME) {
+      const stem = trimToUtf8Bytes(cleaned.slice(0, dot), TERMINAL_MAX_FILE_NAME - extBytes);
+      if (stem) return stem + ext;
+    }
+  }
+  return trimToUtf8Bytes(cleaned, TERMINAL_MAX_FILE_NAME) || "paste.bin";
+}
+
+// Extract files from a paste or drop DataTransfer without duplicating entries
+// that browsers expose in both DataTransfer.files and DataTransfer.items.
+export function clipboardFiles(data: DataTransfer | null | undefined): File[] {
+  if (!data) return [];
+  if (data.files && data.files.length > 0) return Array.from(data.files);
+  const out: File[] = [];
+  if (data.items) {
+    for (const item of Array.from(data.items)) {
+      if (item.kind !== "file") continue;
+      const f = item.getAsFile();
+      if (f) out.push(f);
+    }
+  }
+  return out;
 }

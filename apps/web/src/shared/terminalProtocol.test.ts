@@ -5,7 +5,9 @@ import {
   isFocusReport,
   isTerminalAutoReply,
   TERMINAL_MAX_CELL_PIXELS,
+  TERMINAL_MAX_FILE_NAME,
   terminalExitStatus,
+  terminalPutName,
 } from "./terminalProtocol.ts";
 
 describe("terminalProtocol", () => {
@@ -81,5 +83,17 @@ describe("terminalProtocol", () => {
       key: "terminal.disconnected",
     });
     expect(terminalExitStatus("", undefined, false)).toEqual({ key: "terminal.closed" });
+  });
+
+  it("sanitizes pasted and dropped file names safely", () => {
+    expect(terminalPutName({ name: "screenshot.png", type: "image/png" })).toBe("screenshot.png");
+    expect(terminalPutName({ name: "", type: "image/png" })).toBe("paste.png");
+    expect(terminalPutName({ name: "../../.hidden.png", type: "image/png" })).toBe("hidden.png");
+    expect(terminalPutName({ name: "bad\x00name\n.jpg", type: "image/jpeg" })).toBe("badname.jpg");
+    expect(terminalPutName({ name: "...", type: "image/webp" })).toBe("paste.webp");
+    const longName = `${"a".repeat(300)}.png`;
+    const trimmed = terminalPutName({ name: longName, type: "image/png" });
+    expect(new TextEncoder().encode(trimmed).length).toBeLessThanOrEqual(TERMINAL_MAX_FILE_NAME);
+    expect(trimmed.endsWith(".png")).toBe(true);
   });
 });

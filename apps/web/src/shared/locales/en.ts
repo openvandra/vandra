@@ -109,6 +109,8 @@ export const en = {
   "terminal.killed": "Killed",
   "terminal.signaled": "Signaled",
   "terminal.disconnected": "Disconnected",
+  "terminal.fileTooLarge": "{name} exceeds the 8 MiB terminal limit.",
+  "terminal.tooManyFiles": "You can paste at most 16 files at once.",
   "terminal.new": "New terminal",
   "terminal.number": "Terminal {number}",
   "terminal.closed": "Shell closed",
