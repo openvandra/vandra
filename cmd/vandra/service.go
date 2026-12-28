@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,11 +12,15 @@ import (
 	"strconv"
 )
 
-// serviceBackend is the service manager that runs the Node: launchd or systemd.
+// serviceBackend is the service manager that runs the Node: launchd, systemd
+// or Windows Task Scheduler.
 type serviceBackend interface {
 	install() error
 	uninstall() error
 	status() (string, error)
+	start() (string, error)
+	stop() (string, error)
+	repair() (string, error)
 	installHint() string
 }
 
@@ -76,7 +81,7 @@ func serviceEnv(getenv func(string) string) [][2]string {
 
 func runService(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vandra service install|uninstall|status [flags]")
+		return errors.New("usage: vandra service install|uninstall|status|start|stop|repair [flags]")
 	}
 	// What the scheduled task runs: the Node, kept running.
 	if args[0] == "run" {
@@ -85,6 +90,13 @@ func runService(args []string) error {
 	s, err := newService()
 	if err != nil {
 		return err
+	}
+	return runServiceWith(s, args, os.Stdout)
+}
+
+func runServiceWith(s *service, args []string, stdout io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("usage: vandra service install|uninstall|status|start|stop|repair [flags]")
 	}
 	switch args[0] {
 	case "install":
@@ -98,7 +110,7 @@ func runService(args []string) error {
 		if err := s.backend.install(); err != nil {
 			return err
 		}
-		fmt.Print(s.installMessage(node))
+		_, _ = fmt.Fprint(stdout, s.installMessage(node))
 		return nil
 	case "uninstall":
 		return s.backend.uninstall()
@@ -118,10 +130,65 @@ func runService(args []string) error {
 			l.asJSON = *asJSON
 		}
 		out, err := s.backend.status()
-		fmt.Println(out)
+		_, _ = fmt.Fprintln(stdout, out)
+		return err
+	case "start", "stop", "repair":
+		if l, ok := s.backend.(*launchdService); ok {
+			if err := parseLaunchdActionFlags(l, args[0], args[1:]); err != nil {
+				return err
+			}
+		}
+		var out string
+		var err error
+		switch args[0] {
+		case "start":
+			out, err = s.backend.start()
+		case "stop":
+			out, err = s.backend.stop()
+		case "repair":
+			out, err = s.backend.repair()
+		}
+		if out != "" {
+			_, _ = fmt.Fprintln(stdout, out)
+		}
 		return err
 	}
 	return fmt.Errorf("unknown service command %q", args[0])
+}
+
+func parseLaunchdActionFlags(l *launchdService, action string, args []string) error {
+	fl := flag.NewFlagSet("service "+action, flag.ContinueOnError)
+	fl.SetOutput(io.Discard)
+	dir := fl.String("dir", "", "expected directory of the Node service")
+	asJSON := fl.Bool("json", false, "print result as JSON")
+	var force *bool
+	if action == "stop" {
+		force = fl.Bool("force", false, "stop even if tasks are running or task status cannot be confirmed")
+	}
+	usage := fmt.Sprintf("usage: vandra service %s [--dir DIR] [--json]", action)
+	if action == "stop" {
+		usage = "usage: vandra service stop [--dir DIR] [--force] [--json]"
+	}
+	if err := fl.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return &exitError{status: 2, err: errors.New(usage)}
+		}
+		return &exitError{status: 2, err: err}
+	}
+	if fl.NArg() != 0 {
+		return &exitError{status: 2, err: errors.New(usage)}
+	}
+	l.expectedDir = ""
+	if *dir != "" {
+		abs, err := filepath.Abs(*dir)
+		if err != nil {
+			return err
+		}
+		l.expectedDir = abs
+	}
+	l.asJSON = *asJSON
+	l.force = force != nil && *force
+	return nil
 }
 
 func (s *service) installMessage(opts nodeOptions) string {

@@ -22,12 +22,15 @@ const serviceLabel = "vandra.node"
 
 type launchdService struct {
 	*service
-	plist       string // where the job is defined
-	domain      string // the user's launchd domain, gui/<uid>
-	expectedDir string // optional --dir passed to `service status`
-	asJSON      bool   // optional --json passed to `service status`
-	probeHealth func(dir string) (node.HealthInfo, error)
-	probePort   func(addr string) bool
+	plist         string // where the job is defined
+	domain        string // the user's launchd domain, gui/<uid>
+	expectedDir   string // optional --dir passed to service commands
+	asJSON        bool   // optional --json passed to service commands
+	force         bool   // optional --force passed to `service stop`
+	probeHealth   func(dir string) (node.HealthInfo, error)
+	probeActivity func(dir string) (node.ActivityInfo, error)
+	probePort     func(addr string) bool
+	checkExe      func(path string) error
 }
 
 type launchdStatus struct {
@@ -44,11 +47,13 @@ type launchdStatus struct {
 func newLaunchdService(s *service, home string) *launchdService {
 	s.logs = filepath.Join(home, "Library", "Logs", "Vandra")
 	return &launchdService{
-		service:     s,
-		plist:       filepath.Join(home, "Library", "LaunchAgents", serviceLabel+".plist"),
-		domain:      "gui/" + strconv.Itoa(os.Getuid()),
-		probeHealth: node.Health,
-		probePort:   tcpPortInUse,
+		service:       s,
+		plist:         filepath.Join(home, "Library", "LaunchAgents", serviceLabel+".plist"),
+		domain:        "gui/" + strconv.Itoa(os.Getuid()),
+		probeHealth:   node.Health,
+		probeActivity: node.Activity,
+		probePort:     tcpPortInUse,
+		checkExe:      checkServiceExe,
 	}
 }
 

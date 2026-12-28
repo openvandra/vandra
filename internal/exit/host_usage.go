@@ -117,6 +117,18 @@ func (h *Host) StopTurns() {
 	h.runs.Wait()
 }
 
+// ActiveRuns reports how many hosted runs are currently in flight without
+// changing admission state.
+func (h *Host) ActiveRuns() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	total := 0
+	for _, live := range h.turns {
+		total += len(live)
+	}
+	return total
+}
+
 // Drain refuses new runs from now, as busy, and says how many are still
 // running; Resume takes runs again.
 func (h *Host) Drain() int {

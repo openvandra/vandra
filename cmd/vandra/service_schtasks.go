@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -38,6 +39,18 @@ func newSchtasksService(s *service, home string, getenv func(string) string) *sc
 }
 
 func (s *schtasksService) installHint() string { return "" }
+
+func (s *schtasksService) start() (string, error) {
+	return "", fmt.Errorf("vandra service start is not implemented on Windows (Task Scheduler); run \"schtasks /Run /TN %s\"", serviceTask)
+}
+
+func (s *schtasksService) stop() (string, error) {
+	return "", fmt.Errorf("vandra service stop is not implemented on Windows (Task Scheduler); run \"schtasks /End /TN %s\"", serviceTask)
+}
+
+func (s *schtasksService) repair() (string, error) {
+	return "", errors.New("vandra service repair is not implemented on Windows (Task Scheduler); re-run \"vandra service install\" to recreate the task")
+}
 
 func (s *schtasksService) install() error {
 	if err := os.MkdirAll(s.logs, 0o700); err != nil {

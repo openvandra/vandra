@@ -170,6 +170,76 @@ Vandra and agents**, and shows their count. With automatic checks on, a required
 release can install even while agents work. If a foreground Node asks you
 to restart it, stop it and run your previous start command again.
 
+## Run a Node in the background
+
+You can install the Node as a per-user background service so it starts at
+login and keeps running after you close the desktop app or terminal.
+Installing or updating Vandra does **not** switch an existing desktop app
+setup to a background service automatically; existing installations keep
+their current behavior unless you install the service yourself.
+
+Only one Node can own a data directory at a time. Run `vandra health`
+(or `vandra health --dir DIR --json`) to check whether a Node is running in
+a directory and whether it was started by a `service`, the desktop `app`,
+or a `manual` command.
+
+### macOS (`launchd`)
+
+On macOS, the service runs as a per-user LaunchAgent (`vandra.node`) while
+you are signed in to your desktop session. It does not run before login,
+while signed out, or while the Mac is asleep.
+
+```bash
+vandra service install --agents auto
+vandra service status
+vandra service start
+vandra service stop
+vandra service repair
+vandra service uninstall
+```
+
+- `vandra service install [flags]` installs the LaunchAgent using the same
+  flags as `vandra node` (such as `--dir`, `--listen` and `--agents`) and
+  starts it.
+- `vandra service status [--dir DIR] [--json]` reports whether the service
+  is `running`, `stopped`, `not installed`, `disabled`, in a `crash loop`,
+  hitting a `port conflict`, or pointing at a `wrong directory`.
+- `vandra service start [--dir DIR] [--json]` starts an installed service
+  and succeeds cleanly if it is already running.
+- `vandra service stop [--dir DIR] [--force] [--json]` stops and unloads
+  the service for the current session so macOS will not immediately restart
+  it, while keeping the LaunchAgent installed for your next login. Before
+  stopping, it checks for running work (active turns, background tasks,
+  agent installs or updates, open terminals, hosted Exit runs and Node
+  updates) and refuses if work is running or task status cannot be
+  confirmed. Pass `--force` to stop anyway.
+- `vandra service repair [--dir DIR] [--json]` fixes a damaged or outdated
+  Vandra LaunchAgent definition (such as a moved `vandra` executable path)
+  and resets the crash-loop counter after repeated failures. It does not
+  modify Node data and refuses to overwrite unrecognized plist files.
+- `vandra service uninstall` stops and removes the LaunchAgent definition
+  while leaving your Node data directory and logs intact.
+
+When the macOS desktop app detects a Vandra LaunchAgent managing the same
+data directory, it connects to that background service instead of starting
+or stopping its own Node. If the service is stopped or disabled in
+**System Settings → Login Items**, the app reports that the service is
+unavailable rather than launching a second Node.
+
+### Linux and Windows
+
+On Linux (`systemd --user`, `vandra.service`) and Windows (Task Scheduler,
+`\Vandra\Node`), `vandra service install [flags]`, `vandra service status`,
+and `vandra service uninstall` are supported. On Linux, run
+`loginctl enable-linger <user>` if you want the user service to keep
+running without an active login session.
+
+`vandra service start`, `stop` and `repair` are currently implemented only
+on macOS. On Linux, use `systemctl --user start|stop vandra.service` (or
+re-run `vandra service install` to rewrite the unit). On Windows, use
+`schtasks /Run /TN \Vandra\Node` or `schtasks /End /TN \Vandra\Node` (or
+re-run `vandra service install` to recreate the task).
+
 ## What to check first
 
 | Symptom                        | First check                                                                                                                  |
