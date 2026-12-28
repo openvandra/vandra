@@ -1595,6 +1595,9 @@ export const en = {
   "queue.deferred":
     "Compaction order is protected. This item remains at position {position} in the queue.",
   "queue.compact": "Compact conversation",
+  "compact.instructionsHint": "[instructions]",
+  "compact.noInstructions": "Compact conversation · {agent} doesn't support custom instructions",
+  "compact.noInstructionsGeneric": "Compact conversation · Custom instructions aren't supported",
   "queue.file": "1 file",
   "queue.files": "{n} files",
   "queue.image": "1 image",

@@ -402,7 +402,7 @@ function SessionComposerBox({
             {
               submit: t("session.send"),
               queue: t("composer.queue"),
-              steer: t("composer.steer"),
+              steer: canSteer ? t("composer.steer") : t("composer.queue"),
               followUpHint: (mode, modifier) =>
                 canSteer
                   ? t(mode === "queue" ? "composer.queueHint" : "composer.steerHint", { modifier })
