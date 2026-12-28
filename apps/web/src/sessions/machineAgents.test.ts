@@ -15,6 +15,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   addable,
+  agentCapabilities,
   argLines,
   customAgentId,
   type MachineAgentsInput,
@@ -231,5 +232,28 @@ describe("argLines", () => {
       "'quoted'",
     ]);
     expect(argLines("")).toEqual([]);
+  });
+});
+
+describe("agentCapabilities", () => {
+  it("reflects per-Node capability flags and omits terminal-only agents", () => {
+    expect(agentCapabilities(undefined)).toEqual([]);
+    expect(agentCapabilities(create(AgentSchema, { terminal: true, steer: true }))).toEqual([]);
+    const caps = agentCapabilities(
+      create(AgentSchema, {
+        steer: true,
+        fork: false,
+        compact: true,
+        compactInstructions: false,
+        livePermission: true,
+      }),
+    );
+    expect(Object.fromEntries(caps.map((c) => [c.id, c.supported]))).toMatchObject({
+      steer: true,
+      fork: false,
+      compact: true,
+      compactInstructions: false,
+      livePermission: true,
+    });
   });
 });

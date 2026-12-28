@@ -899,6 +899,8 @@ export function SessionView({
         </>
       }
       status={composerStatus(session)}
+      canSteer={agent?.steer ?? false}
+      agentName={agent?.name ?? session.agent}
       canSend={(text, files) =>
         !switchingAccount && !ownModelUnavailable && canSend(session, text, files)
       }
@@ -948,6 +950,7 @@ export function SessionView({
             onChoiceChange={(c) => void setModel(c)}
             level={session.permission}
             onLevelChange={(level) => void setPermission(level)}
+            running={session.state === SessionState.RUNNING}
             context={{ usage, session, onCompact: () => void compact() }}
           />
           {router.picker}
@@ -1462,7 +1465,9 @@ export function SessionView({
                 )}
                 <QueuedMessages
                   client={client}
-                  canSteer={queue.entries.some((entry) => !entry.flowStep)}
+                  canSteer={!!agent?.steer && queue.entries.some((entry) => !entry.flowStep)}
+                  agentSupportsSteer={agent?.steer ?? false}
+                  agentName={agent?.name ?? session.agent}
                   session={session}
                   queue={queue.entries}
                   commands={commands}

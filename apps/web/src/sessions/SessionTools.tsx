@@ -39,6 +39,7 @@ export function SessionTools({
   onChoiceChange,
   level,
   onLevelChange,
+  running = false,
   context,
   modelOpen,
   onModelOpenChange,
@@ -58,6 +59,7 @@ export function SessionTools({
   onChoiceChange: (choice: ModelChange) => void;
   level: string;
   onLevelChange: (level: string) => void;
+  running?: boolean;
   // context is a session's usage, shown with a way to compact it.
   context?: { usage: Usage | undefined; session: Session; onCompact: () => void };
 }) {
@@ -142,6 +144,7 @@ export function SessionTools({
           agent={agent}
           value={level}
           onValueChange={onLevelChange}
+          running={running}
           {...opener("level")}
         />
       </Fold>

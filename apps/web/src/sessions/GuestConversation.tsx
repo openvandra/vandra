@@ -437,6 +437,7 @@ function GuestContent({
   });
   const last = shown.at(-1);
   const ready = snapshot.state === "connected" && !!snapshot.view;
+  const agentSupportsSteer = view.steer || (view.agent?.steer ?? false);
   const composerState = useComposerState(uploader(commands));
   // composerBox is the message box: under the conversation (main), or
   // under an image over it, the same draft in both.
@@ -447,9 +448,11 @@ function GuestContent({
       state={composerState}
       history={composerHistory}
       status={view.running && stoppable ? "running" : "ready"}
+      canSteer={stoppable && agentSupportsSteer}
+      agentName={view.agent?.name ?? session.agent}
       canSend={(text, files) => ready && canSend(session, text, files)}
       onSend={(text, attachments, steer) =>
-        commands.send(session.id, text, attachments, steer && stoppable)
+        commands.send(session.id, text, attachments, steer && stoppable && agentSupportsSteer)
       }
       upload={uploader(commands)}
       inlineFiles={view.agent?.inlineFiles ?? false}
@@ -478,6 +481,7 @@ function GuestContent({
                 agent={view.agent}
                 providers={view.providers}
                 canSwitchAccount={false}
+                running={view.running}
                 choice={{
                   provider: session.provider,
                   model: session.model,
@@ -724,7 +728,9 @@ function GuestContent({
                   }
                   commands={commands}
                   canReorder={false}
-                  canSteer={stoppable}
+                  canSteer={stoppable && agentSupportsSteer}
+                  agentSupportsSteer={agentSupportsSteer}
+                  agentName={view.agent?.name ?? session.agent}
                   onLoad={(text, attachments) => composer.current?.load(text, attachments)}
                 />
                 {composerBox(true)}

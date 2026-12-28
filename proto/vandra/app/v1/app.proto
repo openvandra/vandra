@@ -555,6 +555,20 @@ message Agent {
   // agent_account_switch says an idle started session can switch between
   // local accounts of this agent on this Node.
   bool agent_account_switch = 32;
+  // steer says a message sent with steer while a turn runs is given to the
+  // running turn rather than queued behind it.
+  bool steer = 33;
+  // compact_instructions says "session.compact" accepts custom instructions.
+  bool compact_instructions = 34;
+  // live_permission says permission level changes apply to a running turn
+  // rather than waiting for the next one.
+  bool live_permission = 35;
+  // reattach says running turns survive a Node or plugin restart.
+  bool reattach = 36;
+  // plan_limits says the agent reports account plan limit windows.
+  bool plan_limits = 37;
+  // usage says the agent reports token usage and cost for its turns.
+  bool usage = 38;
 }
 
 // AgentOwnProvider associates an opaque provider id and display name with
@@ -4027,6 +4041,9 @@ message SharedSession {
   TranslationSettings translation = 15;
   repeated TranslationCopy translations = 16;
   repeated ResolveTranslation translation_failures = 17;
+  // steer is set for guests that may message when the session's agent
+  // supports mid-turn steering.
+  bool steer = 18;
 }
 
 // ProviderLimits, in collection "limits", holds the latest observed plan

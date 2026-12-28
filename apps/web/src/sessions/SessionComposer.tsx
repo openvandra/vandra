@@ -197,11 +197,15 @@ function SessionComposerBox({
   voice,
   editing,
   history,
+  canSteer = true,
+  agentName,
 }: {
   state: ComposerState;
   ref?: Ref<SessionComposerHandle>;
   focusOnOpen?: boolean;
   status: ComposerStatus;
+  canSteer?: boolean;
+  agentName?: string | undefined;
   // canSend says whether text, with files files, can be sent.
   canSend: (text: string, files: number) => boolean;
   // steer gives this message to the running turn, which takes it between its
@@ -309,7 +313,7 @@ function SessionComposerBox({
     const taken = files.take(message);
     // Handed over at once, so that it is kept even before those sent ahead
     // of it are answered; their answers are heard in order.
-    const steer = options.followUp === "steer";
+    const steer = canSteer && options.followUp === "steer";
     const answer = onSendFiles
       ? onSendFiles(sent, messageFiles(message, files.uploads), steer)
       : onSend(sent, attachments, steer);
@@ -398,9 +402,11 @@ function SessionComposerBox({
             {
               submit: t("session.send"),
               queue: t("composer.queue"),
-              steer: t("composer.steer"),
+              steer: canSteer ? t("composer.steer") : t("composer.queue"),
               followUpHint: (mode, modifier) =>
-                t(mode === "queue" ? "composer.queueHint" : "composer.steerHint", { modifier }),
+                canSteer
+                  ? t(mode === "queue" ? "composer.queueHint" : "composer.steerHint", { modifier })
+                  : t("composer.queueOnlyHint", { agent: agentName || t("agents.title") }),
               more: (n) => (n === 1 ? t("files.moreOne") : t("files.more", { n })),
               stop: t("session.stop"),
               attach: t("files.attach"),

@@ -27,6 +27,18 @@ func (a *App) ViewRows(ctx context.Context, peer keywire.Peer, name string, afte
 			if g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE {
 				view.Session = guestSessionCopy(session)
 			}
+			if g.GetLevel() >= apppb.ShareLevel_SHARE_LEVEL_MESSAGE {
+				if b, ok, err := tx.Get(agents, session.GetAgent()); err != nil {
+					return err
+				} else if ok {
+					ag := &apppb.Agent{}
+					if proto.Unmarshal(b, ag) == nil {
+						view.Steer = ag.GetSteer()
+					}
+				} else if _, ok := as[Steerer](a.agent(session.GetAgent())); ok {
+					view.Steer = true
+				}
+			}
 			if g.GetScope().GetSnapshot() == "" {
 				view.Running = session.GetState() != apppb.SessionState_SESSION_STATE_IDLE
 				for _, t := range session.GetBackground() {

@@ -1333,7 +1333,13 @@ func (a *App) publishAgents(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			_, steer := as[Steerer](o.Agent)
 			_, compact := as[Compactor](o.Agent)
+			_, compactInstructions := as[InstructedCompactor](o.Agent)
+			_, livePermission := as[PermissionChanger](o.Agent)
+			_, reattach := as[Reattacher](o.Agent)
+			_, planLimits := as[PlanReader](o.Agent)
+			_, usage := as[Metered](o.Agent)
 			_, ownProvidersSupported := as[ModelCataloger](o.Agent)
 			_, signIn := as[SignIner](gen.Agent)
 			inline, _ := as[Interleaving](o.Agent)
@@ -1353,7 +1359,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 				shownModels = visibleOwnModels(shownModels, ownProviders[o.ID], hidden)
 			}
 			b, err = proto.Marshal(&apppb.Agent{Id: o.ID, Name: o.Name, Permissions: levelsOf(o.Agent), Models: shownModels,
-				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), AgentAccounts: a.supportsAgentAccounts(o.ID), AgentAccountSwitch: a.supportsAgentAccountSwitch(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
+				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), AgentAccounts: a.supportsAgentAccounts(o.ID), AgentAccountSwitch: a.supportsAgentAccountSwitch(o.ID), Resume: a.resume(o.ID), Compact: compact, CompactInstructions: compactInstructions, Steer: steer, LivePermission: livePermission, Reattach: reattach, PlanLimits: planLimits, Usage: usage, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, OwnHiddenProviders: ownHiddenProviders,
 				OwnProvidersSupported: ownProvidersSupported, OwnProviders: ownProviders[o.ID], InlineFiles: inline != nil && inline.Interleaves(),
 				NewWorkDisabled: antigravityOff(o.ID, usesACP(mode)), Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: terminal != nil, SessionCapabilities: capabilitiesFor(o.ID, o.Agent)})

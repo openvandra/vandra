@@ -13,7 +13,20 @@ export function commandsFor(
 ): Command[] {
   const list = session?.commands ?? agent?.commands ?? [];
   if (!compacts || list.some((c) => c.name === "compact")) return list;
-  return [create(CommandSchema, { name: "compact", description: t("queue.compact") }), ...list];
+  const label = agent?.name || agent?.id;
+  const supportsInstructions = agent?.compactInstructions === true;
+  return [
+    create(CommandSchema, {
+      name: "compact",
+      description: supportsInstructions
+        ? t("queue.compact")
+        : label
+          ? t("compact.noInstructions", { agent: label })
+          : t("compact.noInstructionsGeneric"),
+      argumentHint: supportsInstructions ? t("compact.instructionsHint") : "",
+    }),
+    ...list,
+  ];
 }
 
 // commandSuggestions are the commands whose names hold query, those that
