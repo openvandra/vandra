@@ -2048,6 +2048,15 @@ func TestWrappedGitFindsItsConfig(t *testing.T) {
 		t.Fatal("Git hooks would see a config override")
 	}
 	executable := filepath.Join(bin, "git")
+	if err := os.Remove(executable); err != nil {
+		t.Fatal(err)
+	}
+	if got := envValue(agent.accountEnv(isolated, bin), "GIT_CONFIG_GLOBAL"); got != filepath.Join(home, ".gitconfig") {
+		t.Fatalf("without a Git wrapper, GIT_CONFIG_GLOBAL = %q", got)
+	}
+	if _, err := agent.prepareDarwinWrappers(filepath.Dir(bin), isolated); err != nil {
+		t.Fatal(err)
+	}
 	get := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(executable, append([]string{"config", "--includes"}, args...)...)

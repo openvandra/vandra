@@ -958,7 +958,7 @@ func (a *Agent) accountEnv(acctHome, wrapperBin string) []string {
 		}
 	}
 	// Hooks may refuse a config override, and the wrapped Git finds the config itself.
-	if wrapperBin == "" {
+	if _, err := os.Stat(filepath.Join(wrapperBin, "git")); wrapperBin == "" || err != nil {
 		setIfUnsetAndExists("GIT_CONFIG_GLOBAL", filepath.Join(a.realHome, ".gitconfig"))
 	}
 	setIfUnsetAndExists("NPM_CONFIG_USERCONFIG", filepath.Join(a.realHome, ".npmrc"))
