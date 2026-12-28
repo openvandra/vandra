@@ -2138,7 +2138,7 @@ export const en = {
   "skills.syncSection": "Agent sync",
   "skills.syncToAgents": "Sync enabled skills into local agent directories",
   "skills.syncToAgentsHint":
-    "Each Node mirrors enabled Vandra skills into ~/.claude/skills, ~/.codex/skills, ~/.agents/skills, ~/.pi/agent/skills, and ~/.gemini/antigravity-cli/skills using an ownership manifest without touching user-installed skills.",
+    "Each Node mirrors enabled Vandra skills into local agent directories (~/.claude/skills, ~/.codex/skills, ~/.omp/agent/skills, ~/.agents/skills, ~/.pi/agent/skills, ~/.gemini/antigravity-cli/skills) using an ownership manifest without touching user-installed skills. Turning this off removes managed links; only Claude Code still receives skills per session.",
   "skills.managedSection": "Managed skills",
   "skills.description":
     "Skills defined here sync across the Network and materialize on every Node for matching agents.",

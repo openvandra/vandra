@@ -194,7 +194,9 @@ message SearchedSkillRegistry {
 message SkillSettings {
   // sync_to_agents controls whether each Node symlinks enabled Vandra skills
   // into local agent skills directories using a manifest-tracked mirror.
-  // Defaults to true when unset.
+  // Defaults to true when unset. When disabled, local agent symlinks are
+  // removed and only agents with per-session bundle delivery (Claude Code)
+  // continue receiving managed skills.
   optional bool sync_to_agents = 1;
   int64 changed_ms = 2;
 }
@@ -222,8 +224,14 @@ message SetProjectSkillOverrides {
   ProjectSkillOverrides overrides = 2;
 }
 
-message ListProjectSkillOverrides {}
+message ListProjectSkillOverrides {
+  // cursor continues listing after the last project directory path from a
+  // previous page; empty starts from the first project.
+  string cursor = 1;
+}
 
 message ListedProjectSkillOverrides {
   map<string, ProjectSkillOverrides> overrides = 1;
+  // next_cursor is non-empty when more project overrides remain past this page.
+  string next_cursor = 2;
 }

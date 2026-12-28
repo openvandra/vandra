@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -25,6 +27,12 @@ const (
 	maxGitScannedSkills  = 2000
 	maxGitSearchDepth    = 4
 )
+
+// maxGitCloneBytes bounds the total on-disk size of a cloned repository
+// during skill import; variable for tests.
+var maxGitCloneBytes int64 = 64 << 20
+
+var errGitCloneTooLarge = errors.New("repository exceeds maximum import size")
 
 var githubSlugRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
@@ -103,8 +111,35 @@ func parseGitSkillSource(rawRepo, rawRef, rawSubpath string) (parsedGitSource, e
 	}, nil
 }
 
+// dirSizeExceeds reports whether the sum of regular file sizes under root
+// exceeds limit bytes, stopping early once the bound is crossed.
+func dirSizeExceeds(root string, limit int64) bool {
+	if limit <= 0 {
+		return false
+	}
+	var total int64
+	over := false
+	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			return nil
+		}
+		total += info.Size()
+		if total > limit {
+			over = true
+			return errGitCloneTooLarge
+		}
+		return nil
+	})
+	return over
+}
+
 // defaultCloneGitSkillRepo clones cloneURL shallowly into dest with hardened
-// git options so repository config or hooks can never execute code.
+// git options so repository config or hooks can never execute code, enforcing
+// an on-disk storage limit during and after checkout.
 func defaultCloneGitSkillRepo(ctx context.Context, cloneURL, ref, dest string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, skillGitTimeout)
 	defer cancel()
@@ -120,9 +155,38 @@ func defaultCloneGitSkillRepo(ctx context.Context, cloneURL, ref, dest string) (
 	args = append(args, "--", cloneURL, dest)
 	cmd := exec.CommandContext(cctx, "git", args...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
-	out, err := cmd.CombinedOutput()
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Start(); err != nil {
+		return "", errors.New("git clone failed: " + err.Error())
+	}
+	var tooLarge atomic.Bool
+	limit := maxGitCloneBytes
+	done := make(chan struct{})
+	go func() {
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				if dirSizeExceeds(dest, limit) {
+					tooLarge.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	err := cmd.Wait()
+	close(done)
+	if tooLarge.Load() || dirSizeExceeds(dest, limit) {
+		return "", invalid("repository exceeds maximum import size")
+	}
 	if err != nil {
-		msg := strings.TrimSpace(string(out))
+		msg := strings.TrimSpace(out.String())
 		if msg == "" {
 			msg = err.Error()
 		}

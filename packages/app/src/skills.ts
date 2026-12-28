@@ -136,6 +136,13 @@ export async function setProjectSkillOverrides(
 export async function listProjectSkillOverrides(
   client: Pick<Remote, "query">,
 ): Promise<Record<string, ProjectSkillOverrides>> {
-  const out = await query(client, API.projectListSkillOverrides, {});
-  return out.overrides;
+  const merged: Record<string, ProjectSkillOverrides> = {};
+  let cursor = "";
+  for (let page = 0; page < 64; page++) {
+    const out = await query(client, API.projectListSkillOverrides, cursor ? { cursor } : {});
+    Object.assign(merged, out.overrides);
+    if (!out.nextCursor || out.nextCursor === cursor) break;
+    cursor = out.nextCursor;
+  }
+  return merged;
 }

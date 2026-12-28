@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"time"
 
@@ -54,6 +55,59 @@ func clearSkillTombstone(tx state.Tx, id string) error {
 	return saveIDs(tx, skillDeletedCol, slices.DeleteFunc(all, func(x string) bool { return x == id }))
 }
 
+// skillSyncDigest hashes every synchronized field of s (content hash plus
+// metadata/settings such as name, description, enabled, agents, note, and
+// source) so concurrent updates with the same millisecond timestamp never miss
+// metadata-only changes.
+func skillSyncDigest(s *apppb.Skill) string {
+	d := sha256.New()
+	writeField := func(v string) {
+		d.Write([]byte(v))
+		d.Write([]byte{0})
+	}
+	writeField(s.GetContentHash())
+	writeField(s.GetName())
+	writeField(s.GetDescription())
+	if s.GetEnabled() {
+		writeField("1")
+	} else {
+		writeField("0")
+	}
+	writeField(s.GetNote())
+	for _, a := range s.GetAgents() {
+		writeField(a)
+	}
+	d.Write([]byte{1})
+	if src := s.GetSource(); src != nil {
+		writeField(src.GetKind())
+		writeField(src.GetRepo())
+		writeField(src.GetRef())
+		writeField(src.GetSubpath())
+		writeField(src.GetCommit())
+	}
+	return hex.EncodeToString(d.Sum(nil))
+}
+
+func skillStampOf(s *apppb.Skill) *apppb.SkillStamp {
+	return &apppb.SkillStamp{
+		Id:          s.GetId(),
+		UpdatedMs:   s.GetUpdatedMs(),
+		ContentHash: skillSyncDigest(s),
+	}
+}
+
+// skillNameWins defines a deterministic total order between two distinct
+// shared skills that independently claimed the same skill name on peer Nodes.
+func skillNameWins(candidate, existing *apppb.Skill) bool {
+	if candidate.GetUpdatedMs() != existing.GetUpdatedMs() {
+		return candidate.GetUpdatedMs() > existing.GetUpdatedMs()
+	}
+	if cd, ed := skillSyncDigest(candidate), skillSyncDigest(existing); cd != ed {
+		return cd > ed
+	}
+	return candidate.GetId() > existing.GetId()
+}
+
 func skillStampMap(tx state.Tx) (map[string]*apppb.SkillStamp, error) {
 	out := map[string]*apppb.SkillStamp{}
 	all, err := listAllSkills(tx)
@@ -64,11 +118,7 @@ func skillStampMap(tx state.Tx) (map[string]*apppb.SkillStamp, error) {
 		if s.GetLocal() {
 			continue
 		}
-		out[s.GetId()] = &apppb.SkillStamp{
-			Id:          s.GetId(),
-			UpdatedMs:   s.GetUpdatedMs(),
-			ContentHash: s.GetContentHash(),
-		}
+		out[s.GetId()] = skillStampOf(s)
 	}
 	delIDs, err := ids(tx, skillDeletedCol)
 	if err != nil {
@@ -298,6 +348,12 @@ func (a *App) pullAllSkills(ctx context.Context) {
 							return err
 						}
 					}
+					byName := map[string]*apppb.Skill{}
+					if existingSkills, err := listAllSkills(tx); err == nil {
+						for _, cur := range existingSkills {
+							byName[cur.GetName()] = cur
+						}
+					}
 					for _, s := range pulled.GetSkills() {
 						if s == nil || !validID(s.GetId()) || s.GetLocal() || !validSkillName(s.GetName()) {
 							continue
@@ -305,7 +361,7 @@ func (a *App) pullAllSkills(ctx context.Context) {
 						if cur, ok, _ := loadSkill(tx, s.GetId()); ok && cur.GetLocal() {
 							continue
 						}
-						st := &apppb.SkillStamp{Id: s.GetId(), UpdatedMs: s.GetUpdatedMs(), ContentHash: s.GetContentHash()}
+						st := skillStampOf(s)
 						if !skillStampNewer(st, ours[s.GetId()]) {
 							continue
 						}
@@ -315,6 +371,30 @@ func (a *App) pullAllSkills(ctx context.Context) {
 						if _, err := cleanSkillFiles(s.GetFiles(), len(s.GetContent())); err != nil {
 							continue
 						}
+						// Resolve independent name collisions across Nodes deterministically.
+						if conflict := byName[s.GetName()]; conflict != nil && conflict.GetId() != s.GetId() {
+							if conflict.GetLocal() {
+								continue
+							}
+							tombMs := max(s.GetUpdatedMs(), conflict.GetUpdatedMs())
+							if !skillNameWins(s, conflict) {
+								if err := putSkillTombstone(tx, s.GetId(), tombMs); err != nil {
+									return err
+								}
+								ours[s.GetId()] = &apppb.SkillStamp{Id: s.GetId(), UpdatedMs: tombMs, Deleted: true}
+								changed = true
+								continue
+							}
+							if err := tx.Delete(skillsCol, conflict.GetId()); err != nil {
+								return err
+							}
+							allIDs = slices.DeleteFunc(allIDs, func(x string) bool { return x == conflict.GetId() })
+							if err := putSkillTombstone(tx, conflict.GetId(), tombMs); err != nil {
+								return err
+							}
+							ours[conflict.GetId()] = &apppb.SkillStamp{Id: conflict.GetId(), UpdatedMs: tombMs, Deleted: true}
+							delete(byName, conflict.GetName())
+						}
 						if err := putMessage(tx, skillsCol, s.GetId(), s); err != nil {
 							return err
 						}
@@ -323,6 +403,7 @@ func (a *App) pullAllSkills(ctx context.Context) {
 						}
 						_ = clearSkillTombstone(tx, s.GetId())
 						ours[s.GetId()] = st
+						byName[s.GetName()] = s
 						changed = true
 					}
 				}

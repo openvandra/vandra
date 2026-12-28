@@ -2091,7 +2091,7 @@ export const zhHans = {
   "skills.syncSection": "Agent 同步",
   "skills.syncToAgents": "同步已启用的 Skill 到本机 Agent 目录",
   "skills.syncToAgentsHint":
-    "每个节点会通过所有权清单将已启用的 Vandra Skill 软链到 ~/.claude/skills、~/.codex/skills、~/.agents/skills、~/.pi/agent/skills 与 ~/.gemini/antigravity-cli/skills，绝不覆盖用户自装的 Skill。",
+    "每个节点会通过所有权清单将已启用的 Vandra Skill 软链到 ~/.claude/skills、~/.codex/skills、~/.omp/agent/skills、~/.agents/skills、~/.pi/agent/skills 与 ~/.gemini/antigravity-cli/skills，绝不覆盖用户自装的 Skill。关闭后会移除托管链接，仅 Claude Code 仍按会话挂载 Skill。",
   "skills.managedSection": "托管的 Skills",
   "skills.description": "在此配置的 Skill 会自动同步到网络内所有节点，并按 Agent 规则物化生效。",
   "skills.empty": "尚未配置任何 Vandra 托管 Skill。",

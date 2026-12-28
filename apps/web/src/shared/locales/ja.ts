@@ -2158,7 +2158,7 @@ export const ja = {
   "skills.syncSection": "エージェント同期",
   "skills.syncToAgents": "有効なスキルをローカルエージェントディレクトリに同期",
   "skills.syncToAgentsHint":
-    "各ノードは所有マニフェストを用いて有効な Vandra スキルを ~/.claude/skills、~/.codex/skills、~/.agents/skills、~/.pi/agent/skills、~/.gemini/antigravity-cli/skills にミラーします。手動インストール済みのスキルは変更しません。",
+    "各ノードは所有マニフェストを用いて有効な Vandra スキルを ~/.claude/skills、~/.codex/skills、~/.omp/agent/skills、~/.agents/skills、~/.pi/agent/skills、~/.gemini/antigravity-cli/skills にミラーします。手動インストール済みのスキルは変更しません。オフにすると管理下のリンクが削除され、セッション単位の配信は Claude Code のみ継続されます。",
   "skills.managedSection": "管理下のスキル",
   "skills.description":
     "ここで設定したスキルはネットワーク全体に同期され、各ノードで対象エージェント向けに展開されます。",

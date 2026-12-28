@@ -2987,7 +2987,12 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
-                "properties": {},
+                "properties": {
+                  "cursor": {
+                    "description": "cursor continues listing after the last project directory path from a previous page; empty starts from the first project.",
+                    "type": "string"
+                  }
+                },
                 "type": "object"
               }
             }
@@ -3001,6 +3006,10 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "nextCursor": {
+                      "description": "next_cursor is non-empty when more project overrides remain past this page.",
+                      "type": "string"
+                    },
                     "overrides": {
                       "additionalProperties": {
                         "additionalProperties": false,
@@ -5809,7 +5818,7 @@
                       "type": "string"
                     },
                     "syncToAgents": {
-                      "description": "sync_to_agents controls whether each Node symlinks enabled Vandra skills into local agent skills directories using a manifest-tracked mirror. Defaults to true when unset.",
+                      "description": "sync_to_agents controls whether each Node symlinks enabled Vandra skills into local agent skills directories using a manifest-tracked mirror. Defaults to true when unset. When disabled, local agent symlinks are removed and only agents with per-session bundle delivery (Claude Code) continue receiving managed skills.",
                       "type": "boolean"
                     }
                   },
@@ -5844,7 +5853,7 @@
                         "type": "integer"
                       },
                       "syncToAgents": {
-                        "description": "sync_to_agents controls whether each Node symlinks enabled Vandra skills into local agent skills directories using a manifest-tracked mirror. Defaults to true when unset.",
+                        "description": "sync_to_agents controls whether each Node symlinks enabled Vandra skills into local agent skills directories using a manifest-tracked mirror. Defaults to true when unset. When disabled, local agent symlinks are removed and only agents with per-session bundle delivery (Claude Code) continue receiving managed skills.",
                         "type": "boolean"
                       }
                     },

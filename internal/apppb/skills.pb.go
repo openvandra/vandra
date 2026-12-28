@@ -1589,7 +1589,9 @@ type SkillSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// sync_to_agents controls whether each Node symlinks enabled Vandra skills
 	// into local agent skills directories using a manifest-tracked mirror.
-	// Defaults to true when unset.
+	// Defaults to true when unset. When disabled, local agent symlinks are
+	// removed and only agents with per-session bundle delivery (Claude Code)
+	// continue receiving managed skills.
 	SyncToAgents  *bool `protobuf:"varint,1,opt,name=sync_to_agents,json=syncToAgents,proto3,oneof" json:"sync_to_agents,omitempty"`
 	ChangedMs     int64 `protobuf:"varint,2,opt,name=changed_ms,json=changedMs,proto3" json:"changed_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1905,7 +1907,10 @@ func (x *SetProjectSkillOverrides) GetOverrides() *ProjectSkillOverrides {
 }
 
 type ListProjectSkillOverrides struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// cursor continues listing after the last project directory path from a
+	// previous page; empty starts from the first project.
+	Cursor        string `protobuf:"bytes,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1940,9 +1945,18 @@ func (*ListProjectSkillOverrides) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_skills_proto_rawDescGZIP(), []int{32}
 }
 
+func (x *ListProjectSkillOverrides) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
 type ListedProjectSkillOverrides struct {
-	state         protoimpl.MessageState            `protogen:"open.v1"`
-	Overrides     map[string]*ProjectSkillOverrides `protobuf:"bytes,1,rep,name=overrides,proto3" json:"overrides,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	state     protoimpl.MessageState            `protogen:"open.v1"`
+	Overrides map[string]*ProjectSkillOverrides `protobuf:"bytes,1,rep,name=overrides,proto3" json:"overrides,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// next_cursor is non-empty when more project overrides remain past this page.
+	NextCursor    string `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1982,6 +1996,13 @@ func (x *ListedProjectSkillOverrides) GetOverrides() map[string]*ProjectSkillOve
 		return x.Overrides
 	}
 	return nil
+}
+
+func (x *ListedProjectSkillOverrides) GetNextCursor() string {
+	if x != nil {
+		return x.NextCursor
+	}
+	return ""
 }
 
 var File_vandra_app_v1_skills_proto protoreflect.FileDescriptor
@@ -2123,10 +2144,13 @@ const file_vandra_app_v1_skills_proto_rawDesc = "" +
 	"changed_ms\x18\x03 \x01(\x03R\tchangedMs\"r\n" +
 	"\x18SetProjectSkillOverrides\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12B\n" +
-	"\toverrides\x18\x02 \x01(\v2$.vandra.app.v1.ProjectSkillOverridesR\toverrides\"\x1b\n" +
-	"\x19ListProjectSkillOverrides\"\xda\x01\n" +
+	"\toverrides\x18\x02 \x01(\v2$.vandra.app.v1.ProjectSkillOverridesR\toverrides\"3\n" +
+	"\x19ListProjectSkillOverrides\x12\x16\n" +
+	"\x06cursor\x18\x01 \x01(\tR\x06cursor\"\xfb\x01\n" +
 	"\x1bListedProjectSkillOverrides\x12W\n" +
-	"\toverrides\x18\x01 \x03(\v29.vandra.app.v1.ListedProjectSkillOverrides.OverridesEntryR\toverrides\x1ab\n" +
+	"\toverrides\x18\x01 \x03(\v29.vandra.app.v1.ListedProjectSkillOverrides.OverridesEntryR\toverrides\x12\x1f\n" +
+	"\vnext_cursor\x18\x02 \x01(\tR\n" +
+	"nextCursor\x1ab\n" +
 	"\x0eOverridesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12:\n" +
 	"\x05value\x18\x02 \x01(\v2$.vandra.app.v1.ProjectSkillOverridesR\x05value:\x028\x01B-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"

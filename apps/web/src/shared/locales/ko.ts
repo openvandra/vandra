@@ -2134,7 +2134,7 @@ export const ko = {
   "skills.syncSection": "에이전트 동기화",
   "skills.syncToAgents": "활성화된 스킬을 로컬 에이전트 디렉터리에 동기화",
   "skills.syncToAgentsHint":
-    "각 노드는 소유권 매니페스트를 통해 활성화된 Vandra 스킬을 ~/.claude/skills, ~/.codex/skills, ~/.agents/skills, ~/.pi/agent/skills, ~/.gemini/antigravity-cli/skills에 미러링하며 사용자가 직접 설치한 스킬은 건드리지 않습니다.",
+    "각 노드는 소유권 매니페스트를 통해 활성화된 Vandra 스킬을 ~/.claude/skills, ~/.codex/skills, ~/.omp/agent/skills, ~/.agents/skills, ~/.pi/agent/skills, ~/.gemini/antigravity-cli/skills에 미러링하며 사용자가 직접 설치한 스킬은 건드리지 않습니다. 끄면 관리 링크가 제거되며 세션별 전달은 Claude Code에서만 유지됩니다.",
   "skills.managedSection": "관리 중인 스킬",
   "skills.description":
     "여기에 구성한 스킬은 네트워크 전체에 동기화되며 각 노드에서 대상 에이전트에 적용됩니다.",

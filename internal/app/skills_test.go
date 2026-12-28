@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -354,17 +355,20 @@ func TestSkillProjectDisableDoesNotRemoveNonClaudeGlobalSkills(t *testing.T) {
 		t.Fatalf("claude global symlink should be withheld: %v", err)
 	}
 	// Codex has no per-session bundle delivery, so disabling in project A must
-	// not remove globally enabled skills from ~/.codex/skills or ~/.agents/skills
-	// where unrelated project B relies on them.
+	// not remove globally enabled skills from ~/.codex/skills (or shared skills
+	// from ~/.agents/skills) where unrelated project B relies on them.
+	// Agent-filtered codex-only must NOT leak into the shared ~/.agents/skills root.
 	for _, link := range []string{
 		filepath.Join(homeDir, ".codex", "skills", "codex-only"),
 		filepath.Join(homeDir, ".codex", "skills", "shared-skill"),
-		filepath.Join(homeDir, ".agents", "skills", "codex-only"),
 		filepath.Join(homeDir, ".agents", "skills", "shared-skill"),
 	} {
 		if _, err := os.Lstat(link); err != nil {
 			t.Fatalf("non-Claude global symlink %s was unexpectedly removed: %v", link, err)
 		}
+	}
+	if _, err := os.Lstat(filepath.Join(homeDir, ".agents", "skills", "codex-only")); !os.IsNotExist(err) {
+		t.Fatalf("agent-filtered codex-only leaked into shared ~/.agents/skills: %v", err)
 	}
 
 	if err := f.app.srv.Update(f.ctx, func(tx state.Tx) error {
@@ -922,5 +926,249 @@ func TestSkillSizeLimitsAndPagedSyncAndList(t *testing.T) {
 	}
 	if !slices.Equal(listed, []string{"large-1", "large-2", "large-3"}) {
 		t.Fatalf("listed skills = %v, want [large-1 large-2 large-3]", listed)
+	}
+}
+
+func TestSkillYAMLFrontmatterManifestSyncAndPathConflicts(t *testing.T) {
+	f := newFixture(t)
+
+	// YAML block scalar description (>) and capitalized name normalized & synced into manifest.
+	id := uri.NewID().String()
+	f.must(skillSaveCommand, &apppb.SaveSkill{
+		Id: id,
+		Content: "---\n" +
+			"name: Code Review\n" +
+			"description: >\n" +
+			"  Review pull requests carefully\n" +
+			"  for correctness and edge cases.\n" +
+			"metadata:\n" +
+			"  name: nested-ignored\n" +
+			"---\nBody.\n",
+		Enabled: true,
+	})
+	saved := f.storedSkill(id)
+	if saved == nil {
+		t.Fatal("saved skill missing")
+	}
+	if saved.GetName() != "code-review" {
+		t.Fatalf("name = %q, want code-review", saved.GetName())
+	}
+	if saved.GetDescription() != "Review pull requests carefully for correctness and edge cases." {
+		t.Fatalf("description = %q", saved.GetDescription())
+	}
+	if fmName, _ := parseSkillFrontmatter(saved.GetContent()); fmName != "code-review" {
+		t.Fatalf("manifest frontmatter name = %q, want code-review (content=%q)", fmName, saved.GetContent())
+	}
+
+	// Conflicting file/directory paths ("scripts" and "scripts/run.sh") must be rejected.
+	f.reject("invalid", skillSaveCommand, &apppb.SaveSkill{
+		Name:    "conflict-paths",
+		Content: "---\nname: conflict-paths\n---\nBody.\n",
+		Files: []*apppb.SkillFile{
+			{Path: "scripts", Content: "file"},
+			{Path: "scripts/run.sh", Content: "#!/bin/sh\n"},
+		},
+		Enabled: true,
+	})
+}
+
+func TestSkillSyncMetadataTieBreakerAndDuplicateNameResolution(t *testing.T) {
+	one, two, _ := newSharingNodes(t)
+
+	// Same millisecond timestamp and same content hash, different Enabled/Note:
+	// stamp must differ so metadata-only updates still synchronize.
+	idSame := uri.NewID().String()
+	base := &apppb.Skill{
+		Id:          idSame,
+		Name:        "same-ms",
+		Content:     "---\nname: same-ms\n---\nSame.\n",
+		ContentHash: computeSkillHash("---\nname: same-ms\n---\nSame.\n", nil),
+		Enabled:     false,
+		UpdatedMs:   1000,
+	}
+	edited := proto.CloneOf(base)
+	edited.Enabled = true
+	edited.Note = "updated note"
+	if skillStampOf(base).GetContentHash() == skillStampOf(edited).GetContentHash() {
+		t.Fatal("skillStampOf did not change when metadata fields changed")
+	}
+
+	// Independent nodes create two different IDs with the same skill name;
+	// syncing must converge both nodes deterministically to one winner with no duplicates.
+	idA := uri.NewID().String()
+	idB := uri.NewID().String()
+	putDirect := func(fx *fixture, s *apppb.Skill) {
+		t.Helper()
+		if err := fx.app.srv.Update(fx.ctx, func(tx state.Tx) error {
+			all, err := ids(tx, skillsCol)
+			if err != nil {
+				return err
+			}
+			all = append(all, s.GetId())
+			if err := putMessage(tx, skillsCol, s.GetId(), s); err != nil {
+				return err
+			}
+			return saveIDs(tx, skillsCol, all)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	older := &apppb.Skill{
+		Id:          idA,
+		Name:        "collide",
+		Content:     "---\nname: collide\n---\nOlder.\n",
+		ContentHash: computeSkillHash("---\nname: collide\n---\nOlder.\n", nil),
+		Enabled:     true,
+		UpdatedMs:   1000,
+	}
+	newer := &apppb.Skill{
+		Id:          idB,
+		Name:        "collide",
+		Content:     "---\nname: collide\n---\nNewer.\n",
+		ContentHash: computeSkillHash("---\nname: collide\n---\nNewer.\n", nil),
+		Enabled:     true,
+		UpdatedMs:   2000,
+	}
+	putDirect(one, older)
+	putDirect(two, newer)
+	signal(one.app.skillsPull)
+	signal(two.app.skillsPull)
+
+	one.eventually("one converges to winning skill without duplicate names", func() bool {
+		return one.storedSkill(idB) != nil && one.storedSkill(idA) == nil
+	})
+	two.eventually("two keeps only winning skill without accepting losing duplicate", func() bool {
+		return two.storedSkill(idB) != nil && two.storedSkill(idA) == nil
+	})
+}
+
+func TestSkillProjectOverridesPaginationAndBundleCleanup(t *testing.T) {
+	dataDir := t.TempDir()
+	homeDir := t.TempDir()
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
+		a.DataDir = dataDir
+		a.Home = homeDir
+	})
+
+	// Pagination for project.listSkillOverrides under a tight byte budget.
+	wasBudget := projectSkillOverridesBudget
+	projectSkillOverridesBudget = 200
+	t.Cleanup(func() { projectSkillOverridesBudget = wasBudget })
+
+	sk1 := uri.NewID().String()
+	f.must(skillSaveCommand, &apppb.SaveSkill{
+		Id:      sk1,
+		Name:    "bundle-skill",
+		Content: "---\nname: bundle-skill\n---\nVersion 1.\n",
+		Enabled: false,
+	})
+	root := t.TempDir()
+	var dirs []string
+	for i := range 5 {
+		d := filepath.Join(root, fmt.Sprintf("proj-%02d", i))
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		rd := realDir(d)
+		dirs = append(dirs, rd)
+		f.must(projectSetSkillOverridesCmd, &apppb.SetProjectSkillOverrides{
+			Path:      rd,
+			Overrides: &apppb.ProjectSkillOverrides{EnableSkills: []string{sk1}},
+		})
+	}
+	gotDirs := map[string]bool{}
+	cursor := ""
+	pages := 0
+	for {
+		pages++
+		if pages > 10 {
+			t.Fatal("project.listSkillOverrides cursor did not terminate")
+		}
+		raw, err := projectSkillOverridesLister{f.app}.Query(
+			f.ctx,
+			keywire.Peer{Role: keywire.RoleMember},
+			mustMarshal(&apppb.ListProjectSkillOverrides{Cursor: cursor}),
+		)
+		if err != nil {
+			t.Fatalf("page %d: %v", pages, err)
+		}
+		var page apppb.ListedProjectSkillOverrides
+		if err := proto.Unmarshal(raw, &page); err != nil {
+			t.Fatal(err)
+		}
+		for dir := range page.GetOverrides() {
+			gotDirs[dir] = true
+		}
+		if page.GetNextCursor() == "" {
+			break
+		}
+		cursor = page.GetNextCursor()
+	}
+	if pages < 2 || len(gotDirs) != len(dirs) {
+		t.Fatalf("paginated overrides: pages=%d count=%d want >=2 pages and %d dirs", pages, len(gotDirs), len(dirs))
+	}
+
+	// Bundle cleanup removes stale bundles when skill content changes and enforces maxSkillBundles.
+	wasMaxBundles := maxSkillBundles
+	maxSkillBundles = 2
+	t.Cleanup(func() { maxSkillBundles = wasMaxBundles })
+
+	var firstBundle string
+	if err := f.app.srv.Update(f.ctx, func(tx state.Tx) error {
+		for _, d := range dirs[:4] {
+			b := f.app.sessionSkillDirs(tx, "claude", d)
+			if firstBundle == "" && len(b) > 0 {
+				firstBundle = b[0]
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Join(dataDir, "skills", "bundles"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) > maxSkillBundles {
+		t.Fatalf("bundles on disk = %d, want <= %d", len(entries), maxSkillBundles)
+	}
+
+	// Editing the skill invalidates and prunes old bundles on reconcile.
+	f.must(skillSaveCommand, &apppb.SaveSkill{
+		Id:      sk1,
+		Name:    "bundle-skill",
+		Content: "---\nname: bundle-skill\n---\nVersion 2.\n",
+		Enabled: false,
+	})
+	f.app.reconcileSkills(f.ctx)
+	entries, err = os.ReadDir(filepath.Join(dataDir, "skills", "bundles"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected stale bundles pruned after edit, got %d remaining", len(entries))
+	}
+}
+
+func TestSkillGitCloneEnforcesStorageLimit(t *testing.T) {
+	repo := t.TempDir()
+	runWorktreeGit(t, repo, "init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repo, "SKILL.md"), []byte("---\nname: big-repo\n---\nHi\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "blob.bin"), bytes.Repeat([]byte("x"), 64*1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runWorktreeGit(t, repo, "add", ".")
+	runWorktreeGit(t, repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+		"-c", "commit.gpgsign=false", "commit", "-m", "init")
+
+	wasLimit := maxGitCloneBytes
+	maxGitCloneBytes = 16 * 1024
+	t.Cleanup(func() { maxGitCloneBytes = wasLimit })
+
+	dest := filepath.Join(t.TempDir(), "clone")
+	if _, err := defaultCloneGitSkillRepo(t.Context(), repo, "", dest); err == nil {
+		t.Fatal("expected oversized git clone to fail, got nil")
 	}
 }

@@ -428,6 +428,7 @@ type App struct {
 	skillSettingsChanged      chan struct{}
 	skillSettingsPull         chan struct{}
 	skillsMatMu               sync.Mutex
+	skillBundles              map[string]string
 	gitCloneSkillRepo         func(ctx context.Context, cloneURL, ref, dest string) (string, error)
 	skillRegistryURL          string
 	terminals                 terminals

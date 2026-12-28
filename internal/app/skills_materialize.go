@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -109,6 +110,10 @@ type agentSkillRoot struct {
 	dir   string
 }
 
+// maxSkillBundles bounds cached per-session skill bundle directories on disk;
+// variable for tests.
+var maxSkillBundles = 32
+
 func (a *App) userAgentSkillRoots() []agentSkillRoot {
 	if a.Home == "" {
 		return nil
@@ -116,6 +121,7 @@ func (a *App) userAgentSkillRoots() []agentSkillRoot {
 	return []agentSkillRoot{
 		{agent: "claude", dir: filepath.Join(a.Home, ".claude", "skills")},
 		{agent: "codex", dir: filepath.Join(a.Home, ".codex", "skills")},
+		{agent: "omp", dir: filepath.Join(a.Home, ".omp", "agent", "skills")},
 		{agent: "agents", dir: filepath.Join(a.Home, ".agents", "skills")},
 		{agent: "pi", dir: filepath.Join(a.Home, ".pi", "agent", "skills")},
 		{agent: "agy", dir: filepath.Join(a.Home, ".gemini", "antigravity-cli", "skills")},
@@ -126,13 +132,9 @@ func skillAppliesToRoot(s *apppb.Skill, rootAgent string) bool {
 	if len(s.GetAgents()) == 0 {
 		return true
 	}
+	// ~/.agents/skills is shared across multiple agents (codex, omp, agy), so
+	// agent-filtered skills must only materialize into agent-specific roots.
 	if rootAgent == "agents" {
-		// ~/.agents/skills is shared across standard agents (omp, codex, agy, etc.).
-		for _, id := range s.GetAgents() {
-			if id == "omp" || id == "codex" || id == "agy" || id == "agy-acp" {
-				return true
-			}
-		}
 		return false
 	}
 	if rootAgent == "agy" {
@@ -214,8 +216,10 @@ func (a *App) reconcileSkills(ctx context.Context) {
 
 	// 1. Write/update canonical skill directories in <DataDir>/skills/store/<id>.
 	keepIDs := map[string]bool{}
+	currentHashes := make(map[string]string, len(all))
 	for _, s := range all {
 		keepIDs[s.GetId()] = true
+		currentHashes[s.GetId()] = s.GetContentHash()
 		if err := materializeSkillDir(filepath.Join(storeDir, s.GetId()), s); err != nil {
 			slog.Warn("skills: materializing skill failed", "skill", s.GetName(), "err", err)
 		}
@@ -227,6 +231,7 @@ func (a *App) reconcileSkills(ctx context.Context) {
 			}
 		}
 	}
+	a.pruneSkillBundlesLocked(currentHashes)
 
 	// 2. Reconcile manifest-tracked symlinks in local agent global directories.
 	// Skills disabled in any project override are withheld only from roots
@@ -390,17 +395,133 @@ func (a *App) sessionSkillDirs(tx state.Tx, agentID, cwd string) []string {
 	bundleKey := hex.EncodeToString(d.Sum(nil)[:12])
 	bundleDir := filepath.Join(a.skillsRoot(), "bundles", bundleKey)
 	skillsDir := filepath.Join(bundleDir, ".claude", "skills")
+
+	a.skillsMatMu.Lock()
+	defer a.skillsMatMu.Unlock()
+
 	if err := os.MkdirAll(skillsDir, 0o700); err != nil {
 		return nil
 	}
+	var spec strings.Builder
 	for _, s := range extra {
 		srcDir := filepath.Join(storeDir, s.GetId())
 		_ = materializeSkillDir(srcDir, s)
 		linkPath := filepath.Join(skillsDir, s.GetName())
 		_ = os.Remove(linkPath)
 		_ = os.Symlink(srcDir, linkPath)
+		spec.WriteString(s.GetId())
+		spec.WriteByte(':')
+		spec.WriteString(s.GetContentHash())
+		spec.WriteByte('\n')
 	}
+	_ = os.WriteFile(filepath.Join(bundleDir, ".vandra-spec"), []byte(spec.String()), 0o600)
+	now := time.Now()
+	_ = os.Chtimes(bundleDir, now, now)
+	if a.skillBundles == nil {
+		a.skillBundles = map[string]string{}
+	}
+	scopeKey := agentID + "\x00" + cwd
+	if prevKey := a.skillBundles[scopeKey]; prevKey != "" && prevKey != bundleKey {
+		a.skillBundles[scopeKey] = bundleKey
+		if !a.bundlePinnedLocked(prevKey) {
+			_ = os.RemoveAll(filepath.Join(a.skillsRoot(), "bundles", prevKey))
+		}
+	} else {
+		a.skillBundles[scopeKey] = bundleKey
+	}
+	a.pruneSkillBundlesLocked(nil)
 	return []string{bundleDir}
+}
+
+func (a *App) bundlePinnedLocked(key string) bool {
+	for _, v := range a.skillBundles {
+		if v == key {
+			return true
+		}
+	}
+	return false
+}
+
+// pruneSkillBundlesLocked removes obsolete per-session skill bundles whose
+// referenced skills were deleted or edited (when currentHashes is provided)
+// and enforces the maxSkillBundles ceiling by evicting oldest bundles.
+func (a *App) pruneSkillBundlesLocked(currentHashes map[string]string) {
+	bundlesDir := filepath.Join(a.skillsRoot(), "bundles")
+	entries, err := os.ReadDir(bundlesDir)
+	if err != nil {
+		return
+	}
+	type keptBundle struct {
+		key   string
+		path  string
+		mtime time.Time
+	}
+	var kept []keptBundle
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		key := e.Name()
+		p := filepath.Join(bundlesDir, key)
+		if currentHashes != nil && bundleStale(p, currentHashes) {
+			_ = os.RemoveAll(p)
+			for scopeKey, pinned := range a.skillBundles {
+				if pinned == key {
+					delete(a.skillBundles, scopeKey)
+				}
+			}
+			continue
+		}
+		var mt time.Time
+		if info, err := e.Info(); err == nil {
+			mt = info.ModTime()
+		}
+		kept = append(kept, keptBundle{key: key, path: p, mtime: mt})
+	}
+	if len(kept) <= maxSkillBundles {
+		return
+	}
+	slices.SortFunc(kept, func(x, y keptBundle) int {
+		if c := x.mtime.Compare(y.mtime); c != 0 {
+			return c
+		}
+		return cmp.Compare(x.key, y.key)
+	})
+	drop := len(kept) - maxSkillBundles
+	for _, b := range kept {
+		if drop <= 0 {
+			break
+		}
+		_ = os.RemoveAll(b.path)
+		for scopeKey, pinned := range a.skillBundles {
+			if pinned == b.key {
+				delete(a.skillBundles, scopeKey)
+			}
+		}
+		drop--
+	}
+}
+
+func bundleStale(bundleDir string, currentHashes map[string]string) bool {
+	b, err := os.ReadFile(filepath.Join(bundleDir, ".vandra-spec"))
+	if err != nil {
+		return true
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) == 0 || (len(lines) == 1 && lines[0] == "") {
+		return true
+	}
+	for _, line := range lines {
+		id, hash, ok := strings.Cut(line, ":")
+		if !ok || id == "" {
+			return true
+		}
+		cur, exists := currentHashes[id]
+		if !exists || cur != hash {
+			return true
+		}
+	}
+	return false
 }
 
 // --- Host discovery & adoption ---
@@ -417,8 +538,8 @@ func scanSkillRoot(rootDir, scope, agent string, manifest skillManifest) []*appp
 		}
 		dir := filepath.Join(rootDir, e.Name())
 		skillFile := filepath.Join(dir, "SKILL.md")
-		b, err := os.ReadFile(skillFile)
-		if err != nil || len(b) > maxSkillContentBytes {
+		b, truncated, err := readRegularBounded(skillFile, maxSkillContentBytes)
+		if err != nil || truncated {
 			continue
 		}
 		fmName, fmDesc := parseSkillFrontmatter(string(b))
