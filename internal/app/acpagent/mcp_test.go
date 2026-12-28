@@ -274,12 +274,17 @@ func TestBridgeMCPConcurrentAndCancellable(t *testing.T) {
 		t.Fatal("slow call was not cancelled by notifications/cancelled")
 	}
 
-	// A refused request (400/500) must return a JSON-RPC error without killing BridgeMCP.
+	// A malformed JSON line must return a JSON-RPC parse error with id:null without killing BridgeMCP.
 	writeReq(`not-json`)
 	select {
 	case line := <-replies:
-		if !strings.Contains(line, `"error"`) {
-			t.Fatalf("expected parse error reply, got %s", line)
+		var parsed map[string]any
+		if err := json.Unmarshal([]byte(line), &parsed); err != nil {
+			t.Fatalf("unmarshal parse error reply %q: %v", line, err)
+		}
+		idVal, hasID := parsed["id"]
+		if !hasID || idVal != nil || parsed["error"] == nil {
+			t.Fatalf("expected parse error with id:null, got %s", line)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("missing error reply for malformed input")
@@ -777,5 +782,120 @@ func TestPostMCPDoesNotReplayDispatchedToolCallAcrossDetach(t *testing.T) {
 				t.Fatalf("reply text = %+v, want substring %q", rpc.Result.Content, tc.wantText)
 			}
 		})
+	}
+}
+
+// When all maxMCPCalls slots are busy, releasing the slot before writing a
+// response ensures an immediate follow-up request is accepted rather than
+// prematurely rejected with -32000, while overflowing concurrent requests are
+// still bounded.
+func TestBridgeMCPReleasesSlotBeforeReply(t *testing.T) {
+	entered := make(chan struct{}, maxMCPCalls+2)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/changes" {
+			http.Error(w, "nope", http.StatusNotFound)
+			return
+		}
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad", http.StatusBadRequest)
+			return
+		}
+		if req.Method == "hold" {
+			entered <- struct{}{}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"ok":true}}`, string(req.ID))
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	t.Setenv("VANDRA_ACP_MCP_ADDRESS", srv.URL)
+	t.Setenv("VANDRA_ACP_MCP_TOKEN", "tok")
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	bridgeCtx, stopBridge := context.WithCancel(ctx(t))
+	done := make(chan error, 1)
+	go func() {
+		done <- BridgeMCP(bridgeCtx, inR, outW)
+		_ = outW.Close()
+	}()
+	t.Cleanup(func() {
+		stopBridge()
+		_ = inW.Close()
+		_ = outR.Close()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Errorf("bridge exited with %v", err)
+		}
+	})
+
+	replies := make(chan string, 32)
+	go func() {
+		sc := bufio.NewScanner(outR)
+		for sc.Scan() {
+			replies <- sc.Text()
+		}
+		close(replies)
+	}()
+
+	writeReq := func(id int, method string) {
+		t.Helper()
+		if _, err := fmt.Fprintf(inW, `{"jsonrpc":"2.0","id":%d,"method":%q}`+"\n", id, method); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Occupy maxMCPCalls - 1 slots with held requests.
+	for i := 1; i < maxMCPCalls; i++ {
+		writeReq(i, "hold")
+	}
+	for i := 1; i < maxMCPCalls; i++ {
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("held request %d did not reach server", i)
+		}
+	}
+
+	// Repeatedly saturate the final slot and immediately issue the next
+	// request upon reading each reply.
+	for i := 0; i < 20; i++ {
+		id := 100 + i
+		writeReq(id, "ping")
+		select {
+		case line := <-replies:
+			if strings.Contains(line, `"error"`) || !strings.Contains(line, fmt.Sprintf(`"id":%d`, id)) {
+				t.Fatalf("iteration %d: unexpected reply %s", i, line)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("iteration %d: timed out waiting for reply", i)
+		}
+	}
+
+	// Filling the final slot with a held request must still reject an overflow.
+	writeReq(maxMCPCalls, "hold")
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("final held request did not reach server")
+	}
+	writeReq(999, "ping")
+	select {
+	case line := <-replies:
+		if !strings.Contains(line, `"id":999`) || !strings.Contains(line, `-32000`) {
+			t.Fatalf("expected -32000 overflow error, got %s", line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for overflow rejection")
 	}
 }

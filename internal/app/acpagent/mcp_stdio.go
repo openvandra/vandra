@@ -74,8 +74,11 @@ func BridgeMCP(ctx context.Context, in io.Reader, out io.Writer) error {
 		writeErrMu.Unlock()
 		cancel()
 	}
-	writeLine := func(b []byte) error {
+	writeLineWith := func(b []byte, beforeWrite func()) error {
 		writes.Lock()
+		if beforeWrite != nil {
+			beforeWrite()
+		}
 		_, err := out.Write(append(b, '\n'))
 		writes.Unlock()
 		if err != nil {
@@ -83,8 +86,8 @@ func BridgeMCP(ctx context.Context, in io.Reader, out io.Writer) error {
 		}
 		return err
 	}
-	writeError := func(id json.RawMessage, code int, msg string) error {
-		reply := map[string]any{"jsonrpc": "2.0", "error": map[string]any{"code": code, "message": msg}}
+	writeErrorWith := func(id json.RawMessage, code int, msg string, beforeWrite func()) error {
+		reply := map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": code, "message": msg}}
 		if len(id) > 0 {
 			reply["id"] = id
 		}
@@ -92,7 +95,10 @@ func BridgeMCP(ctx context.Context, in io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		return writeLine(b)
+		return writeLineWith(b, beforeWrite)
+	}
+	writeError := func(id json.RawMessage, code int, msg string) error {
+		return writeErrorWith(id, code, msg, nil)
 	}
 
 	var notifications sync.WaitGroup
@@ -201,31 +207,35 @@ func BridgeMCP(ctx context.Context, in io.Reader, out io.Writer) error {
 
 		calls.Add(1)
 		go func(id json.RawMessage, key string, entry *inflightCall, body []byte) {
-			defer calls.Done()
-			defer func() { <-slots }()
-			defer reqCancel()
-			defer func() {
+			var releaseOnce sync.Once
+			releaseSlot := func() { releaseOnce.Do(func() { <-slots }) }
+			clearInflight := func() {
 				inflightMu.Lock()
 				if inflight[key] == entry {
 					delete(inflight, key)
 				}
 				inflightMu.Unlock()
-			}()
+			}
+			defer calls.Done()
+			defer releaseSlot()
+			defer reqCancel()
+			defer clearInflight()
 
 			callCtx, callCancel := context.WithTimeout(reqCtx, mcpRequestTimeout)
 			defer callCancel()
 			b, status, err := postMCP(callCtx, client, baseURL, token, body, retryable)
+			clearInflight()
 			if err != nil {
 				if reqCtx.Err() != nil {
 					return
 				}
-				_ = writeError(id, -32603, err.Error())
+				_ = writeErrorWith(id, -32603, err.Error(), releaseSlot)
 				return
 			}
 			if status == http.StatusNoContent {
 				return
 			}
-			_ = writeLine(b)
+			_ = writeLineWith(b, releaseSlot)
 		}(msg.ID, key, entry, line)
 	}
 }
