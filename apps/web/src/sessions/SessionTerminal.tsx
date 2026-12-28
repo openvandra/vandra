@@ -152,21 +152,17 @@ export default function SessionTerminal({
             onScreen?.(screen);
             // Apply authoritative PTY grid in-band before consuming subsequent bytes.
             if (canObserve && screen.cols > 0 && screen.rows > 0) {
-              if (observe || !screen.leader) {
-                const cols = Math.min(TERMINAL_MAX_DIMENSION, screen.cols);
-                const rows = Math.min(TERMINAL_MAX_DIMENSION, screen.rows);
-                if (terminal.cols !== cols || terminal.rows !== rows) {
-                  applyingServerSize = true;
-                  try {
-                    terminal.resize(cols, rows);
-                  } finally {
-                    applyingServerSize = false;
-                  }
+              const cols = Math.min(TERMINAL_MAX_DIMENSION, screen.cols);
+              const rows = Math.min(TERMINAL_MAX_DIMENSION, screen.rows);
+              if (terminal.cols !== cols || terminal.rows !== rows) {
+                applyingServerSize = true;
+                try {
+                  terminal.resize(cols, rows);
+                } finally {
+                  applyingServerSize = false;
                 }
-                setLockedSize({ cols, rows });
-              } else {
-                setLockedSize(null);
               }
+              setLockedSize(observe || !screen.leader ? { cols, rows } : null);
             }
             if (screen.restart) terminal.reset();
             if (screen.data.length)
@@ -230,16 +226,19 @@ export default function SessionTerminal({
     (display: TerminalDisplayFacts) => {
       if (!canObserve || observe) return;
       const terminal = activeTerminal.current;
+      // While mirroring another leader's grid, update display facts without
+      // overwriting this viewer's preferred grid on the server.
+      const sendGrid = lockedSize === null && terminal !== null;
       activeSend.current?.({
         case: "facts",
         value: {
           display,
-          cols: terminal?.cols ?? 0,
-          rows: terminal?.rows ?? 0,
+          cols: sendGrid ? terminal.cols : 0,
+          rows: sendGrid ? terminal.rows : 0,
         },
       });
     },
-    [canObserve, observe],
+    [canObserve, observe, lockedSize],
   );
   const handlePasteFiles = useCallback(
     (files: File[]) => {
