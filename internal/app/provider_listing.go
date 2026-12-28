@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Bowl42/modelwire/neutral"
@@ -262,25 +263,47 @@ func (q providerModelsRefresher) Query(ctx context.Context, _ keywire.Peer, args
 	}
 
 	results := make([]*apppb.ProviderModelRefresh, len(targets))
-	sem := make(chan struct{}, maxRefreshParallel)
+	if len(targets) == 0 {
+		return proto.Marshal(&apppb.RefreshedProviderModels{Results: results})
+	}
+	sem := q.a.refreshSem
+	if sem == nil {
+		sem = make(chan struct{}, maxRefreshParallel)
+	}
+	var next atomic.Int64
+	workers := min(maxRefreshParallel, len(targets))
 	var wg sync.WaitGroup
-	for i, p := range targets {
+	for range workers {
 		wg.Add(1)
-		go func(idx int, prov *apppb.Provider) {
+		go func() {
 			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				results[idx] = &apppb.ProviderModelRefresh{
-					Id:     prov.GetId(),
-					Name:   prov.GetName(),
-					Errors: map[string]string{"context": ctx.Err().Error()},
+			for {
+				idx := int(next.Add(1) - 1)
+				if idx >= len(targets) {
+					return
 				}
-				return
+				prov := targets[idx]
+				if err := ctx.Err(); err != nil {
+					results[idx] = &apppb.ProviderModelRefresh{
+						Id:     prov.GetId(),
+						Name:   prov.GetName(),
+						Errors: map[string]string{"context": err.Error()},
+					}
+					continue
+				}
+				select {
+				case sem <- struct{}{}:
+					results[idx], _ = q.a.listEndpointResult(ctx, prov)
+					<-sem
+				case <-ctx.Done():
+					results[idx] = &apppb.ProviderModelRefresh{
+						Id:     prov.GetId(),
+						Name:   prov.GetName(),
+						Errors: map[string]string{"context": ctx.Err().Error()},
+					}
+				}
 			}
-			results[idx], _ = q.a.listEndpointResult(ctx, prov)
-		}(i, p)
+		}()
 	}
 	wg.Wait()
 	return proto.Marshal(&apppb.RefreshedProviderModels{Results: results})

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -380,4 +381,91 @@ func TestProviderModelModeAndPatternsSyncAcrossNodes(t *testing.T) {
 			p.GetModelMode() == apppb.ProviderModelMode_PROVIDER_MODEL_MODE_PICKED &&
 			slices.Equal(p.GetModelPatterns(), []string{"*claude*", "re:^gpt-5"})
 	})
+}
+
+func TestMergeModelInfoPreservesPricingFromLaterDialect(t *testing.T) {
+	cat, err := modelCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "custom/paid-free-name:free"
+	cw := 64000
+	merged := mergeModelInfo(
+		neutral.ModelInfo{ID: id},
+		neutral.ModelInfo{
+			ID:            id,
+			DisplayName:   "Paid Free Name",
+			ContextWindow: &cw,
+			Prices:        map[string]string{"text_in": "0.000001", "text_out": "0.000003"},
+		},
+	)
+	meta := buildModelMeta([]string{id}, nil, map[string]neutral.ModelInfo{id: merged}, "", cat, prices.New(nil))
+	got := meta[id]
+	if got == nil || got.GetFree() || !got.GetObservedPrice() || got.GetPrice() != "$1 / $3" || got.GetContextWindow() != 64000 {
+		t.Fatalf("merged meta = %v, want paid ($1 / $3) with observed pricing", got)
+	}
+}
+
+func TestProviderRefreshModelsBoundsConcurrentRequests(t *testing.T) {
+	var inFlight, peak atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cur := inFlight.Add(1)
+		for {
+			prev := peak.Load()
+			if cur <= prev || peak.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		time.Sleep(30 * time.Millisecond)
+		inFlight.Add(-1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"claude-a"}]}`))
+	}))
+	defer srv.Close()
+
+	f := newProvidedFixture(t)
+	ids := []string{
+		"sessionaaaaaaaaaaaaaaaaaaa",
+		"sessionbaaaaaaaaaaaaaaaaaa",
+		"sessioncaaaaaaaaaaaaaaaaaa",
+		"sessiondaaaaaaaaaaaaaaaaaa",
+		"sessioneaaaaaaaaaaaaaaaaaa",
+		"sessionfaaaaaaaaaaaaaaaaaa",
+	}
+	for _, id := range ids {
+		saved := endpoint()
+		saved.Id = id
+		saved.Name = "EP-" + id[:4]
+		saved.Target = rootOf(srv, "")
+		saved.Dialects = []string{dMessages}
+		f.must("provider.save", saved)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 3)
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := (providerModelsRefresher{f.app}).Query(
+				f.ctx,
+				keywire.Peer{Role: keywire.RoleMember},
+				mustMarshal(&apppb.RefreshProviderModels{}),
+			)
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent refresh error: %v", err)
+		}
+	}
+	if got := peak.Load(); got > maxRefreshParallel {
+		t.Fatalf("peak concurrent upstream requests = %d, want <= %d", got, maxRefreshParallel)
+	}
+	if got := peak.Load(); got < 2 {
+		t.Fatalf("expected concurrent refreshes to overlap, peak = %d", got)
+	}
 }

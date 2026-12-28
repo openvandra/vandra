@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -160,13 +161,61 @@ func listDialects(ctx context.Context, u *upstream.Upstream, dialects []string, 
 		} else {
 			listed[d] = got.ids
 			for id, mi := range got.info {
-				if _, seen := observed[id]; !seen {
+				if prev, seen := observed[id]; seen {
+					observed[id] = mergeModelInfo(prev, mi)
+				} else {
 					observed[id] = mi
 				}
 			}
 		}
 	}
 	return listed, observed, failed
+}
+
+// mergeModelInfo combines two upstream ModelInfo observations for the same
+// model id so pricing and metadata reported by one dialect are never discarded
+// when another dialect lists the same id with fewer fields.
+func mergeModelInfo(dst, src neutral.ModelInfo) neutral.ModelInfo {
+	if strings.TrimSpace(dst.DisplayName) == "" && strings.TrimSpace(src.DisplayName) != "" {
+		dst.DisplayName = src.DisplayName
+	}
+	if strings.TrimSpace(dst.OwnedBy) == "" && strings.TrimSpace(src.OwnedBy) != "" {
+		dst.OwnedBy = src.OwnedBy
+	}
+	if dst.Created <= 0 && src.Created > 0 {
+		dst.Created = src.Created
+	}
+	if (dst.ContextWindow == nil || *dst.ContextWindow <= 0) && src.ContextWindow != nil && *src.ContextWindow > 0 {
+		dst.ContextWindow = src.ContextWindow
+	}
+	if (dst.InputTokenLimit == nil || *dst.InputTokenLimit <= 0) && src.InputTokenLimit != nil && *src.InputTokenLimit > 0 {
+		dst.InputTokenLimit = src.InputTokenLimit
+	}
+	if dst.Thinking == nil && src.Thinking != nil {
+		dst.Thinking = src.Thinking
+	}
+	if dst.Lifecycle == "" && src.Lifecycle != "" {
+		dst.Lifecycle = src.Lifecycle
+	}
+	if dst.DeprecatedAt == "" && src.DeprecatedAt != "" {
+		dst.DeprecatedAt = src.DeprecatedAt
+	}
+	if dst.RetiresAt == "" && src.RetiresAt != "" {
+		dst.RetiresAt = src.RetiresAt
+	}
+	if len(src.Prices) > 0 {
+		merged := maps.Clone(dst.Prices)
+		if merged == nil {
+			merged = make(map[string]string, len(src.Prices))
+		}
+		for k, v := range src.Prices {
+			if strings.TrimSpace(merged[k]) == "" && strings.TrimSpace(v) != "" {
+				merged[k] = v
+			}
+		}
+		dst.Prices = merged
+	}
+	return dst
 }
 
 // Some catalog endpoints serve a compatible API without a separate
@@ -242,7 +291,14 @@ func listModels(ctx context.Context, ml upstream.ModelList, key string) ([]strin
 			return nil, nil, err
 		}
 		for _, m := range list.Models {
-			if validModel(m.ID) && !slices.Contains(ids, m.ID) && len(ids) < maxListedModels {
+			if !validModel(m.ID) {
+				continue
+			}
+			if prev, seen := info[m.ID]; seen {
+				info[m.ID] = mergeModelInfo(prev, m)
+				continue
+			}
+			if len(ids) < maxListedModels {
 				ids = append(ids, m.ID)
 				info[m.ID] = m
 			}
