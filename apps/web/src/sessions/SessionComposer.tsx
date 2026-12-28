@@ -66,9 +66,11 @@ export type ComposerStatus = "ready" | "running" | "stopping";
 // Files yet uploaded come too, as data, and are uploaded again.
 export type SessionComposerHandle = {
   load: (text: string, attachments: SentFile[], waiting?: { name: string; data: Blob }[]) => void;
-  // edit puts a sent message in the box in the draft's place, kept to be
-  // put back if the edit is cancelled (editing).
+  // edit puts a sent or queued message in the box in the draft's place, kept
+  // to be put back if the edit is cancelled (editing).
   edit: (text: string, attachments: SentFile[]) => void;
+  // cancelEdit restores the draft that edit set aside.
+  cancelEdit: () => void;
 };
 
 // ComposerState is a message box's draft, its files, and its sending:
@@ -97,30 +99,78 @@ export function useComposerState(
   const files = useUploads(upload ?? noUpload, failed, uploadScope, kept?.uploads);
   const uploads = useRef(files.uploads);
   uploads.current = files.uploads;
-  useEffect(() => {
-    if (!keep) return;
-    const save = (edit = false) => {
+  // Shared across every composer box viewing this session (main + image overlay)
+  // so editing a message never loses the pre-edit draft or its uploads.
+  const beforeEdit = useRef<ComposerValue>([]);
+  const editToken = useRef(0);
+  const editingActive = useRef(false);
+  const persistNow = useCallback(
+    (value: ComposerValue, edit: boolean) => {
+      if (!keep) return;
       generation.current = keepDraft(
         keep,
-        { value: draft.get(), uploads: uploads.current },
+        { value, uploads: uploads.current },
         generation.current!,
         edit,
       );
+    },
+    [keep],
+  );
+  // releaseEdit ends edit mode when the edited queued message leaves the queue,
+  // keeping both any pre-edit draft/uploads and the visible text as a normal
+  // draft while invalidating any pending save completion.
+  const releaseEdit = useCallback(() => {
+    const next = releaseEditTransition({
+      editing: editingActive.current,
+      token: editToken.current,
+      current: draft.get(),
+      savedDraft: beforeEdit.current,
+    });
+    if (!next) return;
+    editToken.current = next.token;
+    beforeEdit.current = next.savedDraft;
+    editingActive.current = next.editing;
+    draft.set(next.current);
+    files.keep(next.current);
+    persistNow(next.current, true);
+  }, [draft, files, persistNow]);
+  useEffect(() => {
+    if (!keep) return;
+    const save = (edit = false) => {
+      if (editingActive.current) return;
+      persistNow(draft.get(), edit);
     };
     const unsubscribe = draft.subscribe(() => save(true));
     return () => {
       unsubscribe();
-      save();
+      persistNow(
+        draftValueToPersist(editingActive.current, draft.get(), beforeEdit.current),
+        false,
+      );
     };
-  }, [keep, draft]);
+  }, [keep, draft, persistNow]);
   // A file uploaded meanwhile is kept with it, by its blob.
   useEffect(() => {
-    if (keep) keepDraft(keep, { value: draft.get(), uploads: files.uploads }, generation.current!);
+    if (keep && !editingActive.current) {
+      keepDraft(keep, { value: draft.get(), uploads: files.uploads }, generation.current!);
+    }
   }, [keep, draft, files.uploads]);
   // Each message waits for the one before to be accepted, so that the
   // Node queues them in the order they were sent.
   const sending = useRef<Promise<unknown>>(Promise.resolve());
-  return { draft, setDraft: draft.set, failure, setFailure, files, sending, machine };
+  return {
+    draft,
+    setDraft: draft.set,
+    failure,
+    setFailure,
+    files,
+    sending,
+    machine,
+    beforeEdit,
+    editToken,
+    editingActive,
+    releaseEdit,
+  };
 }
 
 type Draft = ReturnType<typeof newDraft>;
@@ -241,12 +291,27 @@ function SessionComposerBox({
   inlineFiles?: boolean;
   // voice is the Node words are dictated to, where it has an engine.
   voice?: Remote;
-  // editing, given, says a sent message is being edited, put in the box by
-  // edit; onCancel is told when the edit is let go.
-  editing?: { onCancel: () => void };
+  // editing, given, says a sent or queued message is being edited, put in the
+  // box by edit; onCancel is told when the edit is let go. With onSave, submit
+  // updates the queued message in place rather than sending a new one.
+  editing?: {
+    mode?: "sent" | "queued";
+    onCancel: () => void;
+    onSave?: (text: string) => Promise<CommandOutcome>;
+  };
   history?: readonly string[];
 }) {
-  const { setDraft, failure, setFailure, files, sending, machine } = state;
+  const {
+    setDraft,
+    failure,
+    setFailure,
+    files,
+    sending,
+    machine,
+    beforeEdit,
+    editToken,
+    editingActive,
+  } = state;
   const error =
     failure &&
     (failure.code === uncertainCode
@@ -266,14 +331,24 @@ function SessionComposerBox({
   useEffect(() => {
     focusOnMount();
   }, []);
-  // The draft an edit took the place of.
-  const beforeEdit = useRef<ComposerValue>([]);
   useImperativeHandle(ref, () => ({
     edit(text, attachments) {
+      editToken.current++;
+      const wasEditing = editingActive.current;
+      editingActive.current = true;
       setDraft((current) => {
-        if (!editing) beforeEdit.current = current;
+        if (!wasEditing) beforeEdit.current = current;
         return placeFiles(text, attachments, files.load(attachments));
       });
+      actions.current?.focus();
+    },
+    cancelEdit() {
+      editToken.current++;
+      const restored = beforeEdit.current;
+      beforeEdit.current = [];
+      editingActive.current = false;
+      setDraft(restored);
+      files.keep(restored);
     },
     load(text, attachments, waiting = []) {
       const value: ComposerValue = [
@@ -282,6 +357,10 @@ function SessionComposerBox({
           ? files.add(waiting.map(({ name, data }) => new File([data], name, { type: data.type })))
           : []),
       ];
+      if (editingActive.current && editing?.mode === "queued") {
+        beforeEdit.current = appendDraft(beforeEdit.current, value);
+        return;
+      }
       setDraft((current) => appendDraft(current, value));
     },
   }));
@@ -301,11 +380,37 @@ function SessionComposerBox({
   ) => {
     if (!sendable(message)) return;
     const sent = said(message);
+    if (editing?.onSave) {
+      const previous = beforeEdit.current;
+      const onSave = editing.onSave;
+      const token = editToken.current;
+      if (!options.talk) setDraft([]);
+      const answer = onSave(sent);
+      sending.current = sending.current.then(async () => {
+        const out = await answer;
+        const stillCurrent = editToken.current === token;
+        if (stillCurrent && out.accepted) {
+          beforeEdit.current = [];
+          editingActive.current = false;
+        }
+        setDraft((current) => {
+          const next = settleEditSave(stillCurrent, current, message, previous, out.accepted);
+          if (stillCurrent && out.accepted) files.keep(next);
+          return next;
+        });
+        if (stillCurrent) setFailure(out.accepted ? undefined : out);
+      });
+      return;
+    }
     const attachments = attachmentsOf(message, files.uploads);
     // Sending is when the reader may want to hear back.
     askToNotify();
     // Words talked are sent alone; the draft stays in the box.
-    if (!options.talk) setDraft([]);
+    if (!options.talk) {
+      beforeEdit.current = [];
+      editingActive.current = false;
+      setDraft([]);
+    }
     const taken = files.take(message);
     // Handed over at once, so that it is kept even before those sent ahead
     // of it are answered; their answers are heard in order.
@@ -358,16 +463,20 @@ function SessionComposerBox({
           value={draft}
           onValueChange={(v) => {
             setDraft(v);
-            files.keep(v);
+            files.keep(uploadsToKeep(v, beforeEdit.current));
           }}
           {...(!editing && historyValues ? { history: historyValues } : {})}
           onSubmit={submit}
           {...(editing
             ? {
-                editing: true,
+                editing: editing.mode === "queued" ? ("queued" as const) : true,
                 onCancelEdit: () => {
-                  setDraft(beforeEdit.current);
+                  editToken.current++;
+                  const restored = beforeEdit.current;
                   beforeEdit.current = [];
+                  editingActive.current = false;
+                  setDraft(restored);
+                  files.keep(restored);
                   editing.onCancel();
                 },
               }
@@ -385,7 +494,9 @@ function SessionComposerBox({
           // An empty box the composer knows itself; this says the
           // message can't go, e.g. the queue is full or files still upload.
           submitDisabled={!empty(draft) && !sendable(draft)}
-          {...(upload ? { onAddFiles: (accepted: File[]) => files.add(accepted) } : {})}
+          {...(upload && editing?.mode !== "queued"
+            ? { onAddFiles: (accepted: File[]) => files.add(accepted) }
+            : {})}
           attachmentState={(a) => {
             const u = files.uploads.get(a.id);
             return u?.state === "uploading"
@@ -487,5 +598,62 @@ export const appendDraft = (draft: ComposerValue, value: ComposerValue): Compose
   ...(draft.length && value.length ? ["\n\n"] : []),
   ...value,
 ];
+
+// restoreDraftAfterEdit returns the draft set aside before editing, unless
+// the user already started typing a new one while the edit was saving.
+export const restoreDraftAfterEdit = (
+  current: ComposerValue,
+  previous: ComposerValue,
+): ComposerValue => (current.length ? current : previous);
+
+// uploadsToKeep retains uploads referenced by either the active composer value
+// or the pre-edit draft set aside while editing another message.
+export const uploadsToKeep = (current: ComposerValue, savedDraft: ComposerValue): ComposerValue =>
+  savedDraft.length ? [...current, ...savedDraft] : current;
+
+// draftValueToPersist keeps the pre-edit draft in storage while editing a sent
+// or queued message so switching sessions never overwrites it with the edited text.
+export const draftValueToPersist = (
+  editing: boolean,
+  current: ComposerValue,
+  savedDraft: ComposerValue,
+): ComposerValue => (editing ? savedDraft : current);
+
+export type ComposerEditSnapshot = {
+  editing: boolean;
+  token: number;
+  current: ComposerValue;
+  savedDraft: ComposerValue;
+};
+
+// releaseEditTransition converts an active queued edit into a normal draft
+// when the queued message leaves the queue: it clears edit mode, preserves both
+// any set-aside draft (with its attachments) and the text being edited, and
+// bumps the edit token so any in-flight save completion becomes a no-op.
+export function releaseEditTransition(
+  state: ComposerEditSnapshot,
+): ComposerEditSnapshot | undefined {
+  if (!state.editing) return undefined;
+  return {
+    editing: false,
+    token: state.token + 1,
+    current: appendDraft(state.savedDraft, state.current),
+    savedDraft: [],
+  };
+}
+
+// settleEditSave decides the next composer draft when a queued edit save
+// settles; stale responses from a superseded edit never overwrite the active
+// composer content.
+export function settleEditSave(
+  stillCurrent: boolean,
+  current: ComposerValue,
+  submitted: ComposerValue,
+  previous: ComposerValue,
+  accepted: boolean,
+): ComposerValue {
+  if (!stillCurrent) return current;
+  return accepted ? restoreDraftAfterEdit(current, previous) : appendDraft(submitted, current);
+}
 
 const noUpload = () => Promise.reject(new Error("no uploads"));

@@ -17,6 +17,7 @@ export function UnsentMessages({
   session,
   machine,
   unsent,
+  canEdit = true,
   onSend,
   onRemove,
   onLoad,
@@ -25,6 +26,8 @@ export function UnsentMessages({
   // machine names where the messages go.
   machine: string;
   unsent: Unsent[];
+  // canEdit prevents removing an unsent message into an active queued edit.
+  canEdit?: boolean;
   onSend: (id: string) => void;
   onRemove: (id: string) => void;
   onLoad: (text: string, attachments: SentFile[], waiting: Unsent["waiting"]) => void;
@@ -54,12 +57,16 @@ export function UnsentMessages({
       onRemove={(ids) => {
         for (const id of ids) onRemove(id);
       }}
-      onEdit={(id) => {
-        const u = shown.find((x) => x.id === id);
-        if (!u) return;
-        onRemove(id);
-        onLoad(u.text, u.attachments, u.waiting);
-      }}
+      {...(canEdit
+        ? {
+            onEdit: (id: string) => {
+              const u = shown.find((x) => x.id === id);
+              if (!u) return;
+              onRemove(id);
+              onLoad(u.text, u.attachments, u.waiting);
+            },
+          }
+        : {})}
       labels={{
         ...queueLabels(),
         paused: t("unsent.title"),

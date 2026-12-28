@@ -139,7 +139,7 @@ import type { PlanLimits } from "./planLimits.ts";
 import { useOpenPages, usePanelPlaces, useShow, useUpdatePage } from "./preview.tsx";
 import { sessionTitle } from "./projects.ts";
 import { QuestionsRequest } from "./QuestionsRequest.tsx";
-import { QueuedMessages } from "./QueuedMessages.tsx";
+import { createQueuedEditGuard, QueuedMessages } from "./QueuedMessages.tsx";
 import { RequestWaiting, requestsStatus, shownFirst, UnknownRequest } from "./Requests.tsx";
 import { ReviewRequest, ReviewWaiting } from "./ReviewRequest.tsx";
 import { useSessionRouter } from "./RouterSettings.tsx";
@@ -472,9 +472,13 @@ export function SessionView({
   const forkRef = useRef(forkNow);
   forkRef.current = forkNow;
   const fork = useCallback((at: string) => forkRef.current(at), []);
-  // editing is the sent message being edited: where the conversation is
-  // taken back to once the edit is sent.
-  const [editing, setEditing] = useState<{ at: string; turn: string }>();
+  // editing is the sent or queued message being edited in the composer.
+  const [editing, setEditing] = useState<
+    { kind: "sent"; at: string; turn: string } | { kind: "queued"; id: bigint }
+  >();
+  const queuedEditRef = useRef<ReturnType<typeof createQueuedEditGuard> | null>(null);
+  queuedEditRef.current ??= createQueuedEditGuard();
+  const queuedEdit = queuedEditRef.current;
   const [compactError, setCompactError] = useState<string>();
   const compact = async () => {
     const out = await commands.compact(session.id);
@@ -718,13 +722,14 @@ export function SessionView({
     [rewindable, shown, base],
   );
   const editNow = (id: string) => {
+    if (!queuedEdit.canStart()) return;
     const i = shown.findIndex((r) => r.kind === "user" && r.entry.id === id);
     const point = rewindPoint(shown, i, base);
     const row = shown[i];
     if (!point || row?.kind !== "user") return;
     const sent = records.find((r) => r.id === point.turn)?.attachments ?? [];
     const original = outgoingCopy(queue.translations, row.entry.text, row.turn);
-    setEditing(point);
+    setEditing({ kind: "sent", ...point });
     composer.current?.edit(
       original?.text ?? row.entry.text,
       sent.map(({ blob, name, at }, i) => ({ blob, name, at: original?.positions[i] ?? at })),
@@ -735,7 +740,7 @@ export function SessionView({
   const edit = useCallback((id: string) => editRef.current(id), []);
   // rewound takes the conversation back for the edit being sent, if one is.
   const rewound = async (): Promise<CommandOutcome | undefined> => {
-    if (!editing) return undefined;
+    if (editing?.kind !== "sent") return undefined;
     const out = await commands.rewind(session.id, editing.at, editing.turn);
     if (out.accepted) setEditing(undefined);
     return out.accepted ? undefined : out;
@@ -766,6 +771,15 @@ export function SessionView({
     machineName,
     nodeKey && `${nodeKey}/${session.id}`,
   );
+  // If a queued message leaves the queue while it is being edited, promote the
+  // edit into the shared composer draft so persistence and uploads stay intact.
+  const { releaseEdit } = composerState;
+  useEffect(() => {
+    if (editing?.kind === "queued" && !queue.entries.some((q) => q.id === editing.id)) {
+      releaseEdit();
+      setEditing(undefined);
+    }
+  }, [editing, queue.entries, releaseEdit]);
   const ownModelUnavailable =
     !!agent?.ownOff && session.provider === "" && !session.elsewhere && !session.removed;
   const processRow = processRows?.find((r) => r.id === session.id);
@@ -917,7 +931,23 @@ export function SessionView({
           return kept.sendMessage(session.id, text, files, steer);
         },
       })}
-      {...(editing ? { editing: { onCancel: () => setEditing(undefined) } } : {})}
+      {...(editing
+        ? {
+            editing:
+              editing.kind === "queued"
+                ? {
+                    mode: "queued" as const,
+                    onCancel: () => setEditing(undefined),
+                    onSave: (text: string) =>
+                      queuedEdit.save(commands, session.id, editing.id, text, (savedId) =>
+                        setEditing((cur) =>
+                          cur?.kind === "queued" && cur.id === savedId ? undefined : cur,
+                        ),
+                      ),
+                  }
+                : { onCancel: () => setEditing(undefined) },
+          }
+        : {})}
       upload={uploader(commands)}
       inlineFiles={agent?.inlineFiles ?? false}
       voice={client}
@@ -1441,6 +1471,7 @@ export function SessionView({
                     session={session.id}
                     machine={machineName}
                     unsent={unsent}
+                    canEdit={editing?.kind !== "queued"}
                     onSend={(id) => kept.send(id)}
                     onRemove={(id) => kept.remove(id)}
                     onLoad={(text, attachments, waiting) =>
@@ -1466,6 +1497,7 @@ export function SessionView({
                   session={session}
                   queue={queue.entries}
                   commands={commands}
+                  editing={editing?.kind === "queued" ? String(editing.id) : null}
                   {...(earlier
                     ? {
                         waitingFor: stillOn
@@ -1473,7 +1505,16 @@ export function SessionView({
                           : t("queue.waitingEarlier"),
                       }
                     : {})}
-                  onLoad={(text, attachments) => composer.current?.load(text, attachments)}
+                  onEdit={(message) => {
+                    if (!queuedEdit.canStart()) return;
+                    setEditing({ kind: "queued", id: message.id });
+                    composer.current?.edit(message.text, []);
+                  }}
+                  onCancelEdit={() => {
+                    if (!queuedEdit.canStart()) return;
+                    composer.current?.cancelEdit();
+                    setEditing(undefined);
+                  }}
                 />
                 {!agent?.terminal && composerBox(true)}
               </AgentAppDock>

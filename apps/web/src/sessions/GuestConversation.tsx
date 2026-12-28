@@ -93,7 +93,7 @@ import {
 } from "./pendingTurnSettings.ts";
 import { usePanelPlaces } from "./preview.tsx";
 import { QuestionsRequest } from "./QuestionsRequest.tsx";
-import { QueuedMessages } from "./QueuedMessages.tsx";
+import { createQueuedEditGuard, QueuedMessages } from "./QueuedMessages.tsx";
 import { RenameDialog } from "./RenameDialog.tsx";
 import { RequestWaiting, requestsStatus, shownFirst, UnknownRequest } from "./Requests.tsx";
 import { useChangesPage } from "./SessionChanges.tsx";
@@ -331,7 +331,19 @@ function GuestContent({
   };
   const [renaming, setRenaming] = useState(false);
   const [aside, setAside] = useState("");
+  const [editingQueued, setEditingQueued] = useState<bigint>();
+  const queuedEditRef = useRef<ReturnType<typeof createQueuedEditGuard> | null>(null);
+  queuedEditRef.current ??= createQueuedEditGuard();
+  const queuedEdit = queuedEditRef.current;
   const composer = useRef<SessionComposerHandle>(null);
+  const composerState = useComposerState(uploader(commands));
+  const { releaseEdit } = composerState;
+  useEffect(() => {
+    if (editingQueued !== undefined && !view.queued.some((q) => q.id === editingQueued)) {
+      releaseEdit();
+      setEditingQueued(undefined);
+    }
+  }, [editingQueued, view.queued, releaseEdit]);
   const { page: changes, open: openChanges } = useChangesPage(queries, session);
   usePanelPlaces(useMemo(() => [changes], [changes]));
   const act = async (result: ReturnType<typeof commands.cancel>) => {
@@ -437,7 +449,6 @@ function GuestContent({
   });
   const last = shown.at(-1);
   const ready = snapshot.state === "connected" && !!snapshot.view;
-  const composerState = useComposerState(uploader(commands));
   // composerBox is the message box: under the conversation (main), or
   // under an image over it, the same draft in both.
   const composerBox = (main: boolean) => (
@@ -451,6 +462,18 @@ function GuestContent({
       onSend={(text, attachments, steer) =>
         commands.send(session.id, text, attachments, steer && stoppable)
       }
+      {...(editingQueued !== undefined
+        ? {
+            editing: {
+              mode: "queued" as const,
+              onCancel: () => setEditingQueued(undefined),
+              onSave: (text: string) =>
+                queuedEdit.save(commands, session.id, editingQueued, text, (savedId) =>
+                  setEditingQueued((cur) => (cur === savedId ? undefined : cur)),
+                ),
+            },
+          }
+        : {})}
       upload={uploader(commands)}
       inlineFiles={view.agent?.inlineFiles ?? false}
       {...(stoppable ? { onStop: () => void act(commands.cancel(session.id)) } : {})}
@@ -723,9 +746,19 @@ function GuestContent({
                       : view.queued
                   }
                   commands={commands}
+                  editing={editingQueued !== undefined ? String(editingQueued) : null}
                   canReorder={false}
                   canSteer={stoppable}
-                  onLoad={(text, attachments) => composer.current?.load(text, attachments)}
+                  onEdit={(message) => {
+                    if (!queuedEdit.canStart()) return;
+                    setEditingQueued(message.id);
+                    composer.current?.edit(message.text, []);
+                  }}
+                  onCancelEdit={() => {
+                    if (!queuedEdit.canStart()) return;
+                    composer.current?.cancelEdit();
+                    setEditingQueued(undefined);
+                  }}
                 />
                 {composerBox(true)}
               </AgentAppDock>

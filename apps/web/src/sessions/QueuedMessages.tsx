@@ -1,6 +1,6 @@
 import { ArrowShrink02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Failure, type Remote } from "@openvandra/keywire/state";
+import { type CommandOutcome, Failure, type Remote } from "@openvandra/keywire/state";
 import {
   API,
   type AppCommands,
@@ -27,16 +27,19 @@ import { queuedRefs } from "./queuedRefs.ts";
 import { canSendOriginal, needsOriginalChoice } from "./translation.ts";
 
 // QueuedMessages shows what was sent during a turn and waits for it to end,
-// to edit in place or back in the composer, reorder, drop, or send now:
-// into the running turn, with canSteer, or as the next turn once nothing
-// runs. A turn that did not complete leaves the queue waiting for the user.
+// to edit in place (in the composer or the queue dialog), reorder, drop, or
+// send now: into the running turn, with canSteer, or as the next turn once
+// nothing runs. A turn that did not complete leaves the queue waiting for
+// the user.
 export function QueuedMessages({
   client,
   session,
   queue,
   commands,
-  onLoad,
   own,
+  editing = null,
+  onEdit,
+  onCancelEdit,
   canReorder = true,
   canSteer = true,
   waitingFor,
@@ -51,7 +54,9 @@ export function QueuedMessages({
   session: Session;
   queue: QueuedMessage[];
   commands: AppCommands;
-  onLoad: (text: string, attachments: SentFile[]) => void;
+  editing?: string | null;
+  onEdit: (message: QueuedMessage) => void;
+  onCancelEdit?: () => void;
 }) {
   const [error, setError] = useState("");
   const srcs = useImageSources(queuedImages(queue.flatMap((q) => q.attachments)));
@@ -92,11 +97,10 @@ export function QueuedMessages({
     const out = await commands.editQueued(session.id, BigInt(id), queuedRefs(was).restore(text));
     setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
   };
-  const edit = async (id: string) => {
+  const edit = (id: string) => {
     const message = queue.find((q) => String(q.id) === id);
     if (!message) return;
-    const out = await unqueueForEdit(commands, session.id, message, onLoad);
-    setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+    onEdit(message);
   };
   const reorder = async (ids: string[]) => {
     const out = await commands.reorderQueue(session.id, ids.map(BigInt));
@@ -167,10 +171,12 @@ export function QueuedMessages({
         paused={idle}
         {...(idle ? { pausedReason: waitingFor ?? t("queue.waiting") } : {})}
         {...(idle || canSteer ? { onSendNow: (id: string) => void act(id, true) } : {})}
+        editing={editing}
         onRemove={(ids) => {
           for (const id of ids) void act(id, false);
         }}
-        onEdit={(id) => void edit(id)}
+        onEdit={edit}
+        {...(onCancelEdit ? { onCancelEdit } : {})}
         onSaveEdit={(id, text) => void save(id, text)}
         {...(canReorder ? { onReorder: (ids: string[]) => void reorder(ids) } : {})}
         labels={queueLabels()}
@@ -210,6 +216,58 @@ export async function unqueueForEdit(
     );
   }
   return out;
+}
+
+// saveQueuedEdit updates a queued message in place, clearing the edit only
+// once the Node accepts it and the edit is still the active one.
+export async function saveQueuedEdit(
+  commands: Pick<AppCommands, "editQueued">,
+  sessionId: string,
+  id: bigint,
+  text: string,
+  onSaved: () => void,
+  isCurrent: () => boolean = () => true,
+) {
+  const out = await commands.editQueued(sessionId, id, text);
+  if (out.accepted && isCurrent()) onSaved();
+  return out;
+}
+
+// createQueuedEditGuard prevents starting or switching queued edits while a
+// queued edit save is still in flight, and ties completion to the specific id.
+export function createQueuedEditGuard() {
+  let savingId: bigint | undefined;
+  return {
+    isSaving: () => savingId !== undefined,
+    canStart: () => savingId === undefined,
+    save: async (
+      commands: Pick<AppCommands, "editQueued">,
+      sessionId: string,
+      id: bigint,
+      text: string,
+      onSaved: (savedId: bigint) => void,
+    ): Promise<CommandOutcome> => {
+      if (savingId !== undefined) {
+        return { accepted: false, code: "busy", message: "A queued edit is already saving" };
+      }
+      savingId = id;
+      try {
+        return await saveQueuedEdit(
+          commands,
+          sessionId,
+          id,
+          text,
+          () => onSaved(id),
+          () => savingId === id,
+        );
+      } finally {
+        if (savingId === id) savingId = undefined;
+      }
+    },
+    reset: () => {
+      savingId = undefined;
+    },
+  };
 }
 
 // queueLabels are a queue's words.
