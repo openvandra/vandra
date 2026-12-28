@@ -10,13 +10,8 @@ import (
 	"github.com/openvandra/vandra/internal/apppb"
 )
 
-const (
-	maxTerminalDimension = 1000
-	maxTerminalShellName = 256
-)
-
 func (p *Plugin) OpenTerminal(_ context.Context, s app.SessionRef, cols, rows int) (app.TerminalStream, error) {
-	if cols < 0 || rows < 0 || cols > maxTerminalDimension || rows > maxTerminalDimension {
+	if cols < 0 || rows < 0 || cols > app.MaxTerminalDimension || rows > app.MaxTerminalDimension {
 		return nil, errors.New("agentplugin: invalid terminal size")
 	}
 	id := strconv.FormatInt(p.nextOut.Add(1), 10)
@@ -64,7 +59,7 @@ func (t *pluginTerminal) Write(ctx context.Context, data []byte) error {
 }
 
 func (t *pluginTerminal) Resize(ctx context.Context, cols, rows int) error {
-	if cols < 1 || rows < 1 || cols > maxTerminalDimension || rows > maxTerminalDimension {
+	if cols < 1 || rows < 1 || cols > app.MaxTerminalDimension || rows > app.MaxTerminalDimension {
 		return errors.New("agentplugin: invalid terminal size")
 	}
 	return t.p.call(ctx, "terminal-resize", &apppb.PluginTerminalResize{Out: t.id, Cols: uint32(cols), Rows: uint32(rows)}, &apppb.PluginEmpty{})
@@ -82,7 +77,7 @@ func (s *server) serveTerminalAttach(ctx context.Context, a app.Agent, in *apppb
 		return nil, fmt.Errorf("%w: terminal-attach", errNotFound)
 	}
 	out := in.GetOut()
-	if out == "" || in.GetCols() > maxTerminalDimension || in.GetRows() > maxTerminalDimension {
+	if out == "" || in.GetCols() > app.MaxTerminalDimension || in.GetRows() > app.MaxTerminalDimension {
 		return nil, errors.New("agentplugin: invalid terminal attach request")
 	}
 	stream, err := ts.OpenTerminal(ctx, sessionIn(in.GetSession()), int(in.GetCols()), int(in.GetRows()))
@@ -99,8 +94,8 @@ func (s *server) serveTerminalAttach(ctx context.Context, a app.Agent, in *apppb
 	}()
 	err = stream.Stream(ctx, func(sc app.TerminalScreen) error {
 		shell := sc.Shell
-		if len(shell) > maxTerminalShellName {
-			shell = shell[:maxTerminalShellName]
+		if len(shell) > app.MaxTerminalShellName {
+			shell = shell[:app.MaxTerminalShellName]
 		}
 		if len(sc.Data) <= app.MaxTerminalOutput {
 			return s.c.call(ctx, "output/terminal", &apppb.PluginTerminalOutput{
@@ -144,7 +139,7 @@ func (s *server) serveTerminalInput(ctx context.Context, in *apppb.PluginTermina
 
 func (s *server) serveTerminalResize(ctx context.Context, in *apppb.PluginTerminalResize) (*apppb.PluginEmpty, error) {
 	cols, rows := in.GetCols(), in.GetRows()
-	if cols < 1 || rows < 1 || cols > maxTerminalDimension || rows > maxTerminalDimension {
+	if cols < 1 || rows < 1 || cols > app.MaxTerminalDimension || rows > app.MaxTerminalDimension {
 		return nil, errors.New("agentplugin: invalid terminal size")
 	}
 	v, ok := s.terminals.Load(in.GetOut())

@@ -25,6 +25,10 @@ const (
 	MaxTerminalInput = 16 << 10
 	// MaxTerminalOutput bounds one screen update pushed from a plugin terminal.
 	MaxTerminalOutput = 64 << 10
+	// MaxTerminalDimension bounds terminal columns and rows (matching herdr's 1000 cap).
+	MaxTerminalDimension = 1000
+	// MaxTerminalShellName bounds the shell/program label reported by a terminal screen.
+	MaxTerminalShellName = 256
 )
 
 // TerminalAgent runs only in its interactive CLI, in a project's session PTY.
@@ -68,11 +72,7 @@ func terminalAvailable(t TerminalAgent) bool {
 	return (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && t != nil && filepath.IsAbs(t.TerminalProgram())
 }
 
-func (a *App) openAgentTerminal(ctx context.Context, id string, ch state.Channel) error {
-	if _, busy := a.terminalViewers.LoadOrStore(id, false); busy {
-		return &state.Rejection{Code: "busy", Message: "another device is using this terminal"}
-	}
-	defer a.terminalViewers.Delete(id)
+func (a *App) openAgentTerminal(ctx context.Context, id string, cols, rows int, ch state.Channel) error {
 	var native bool
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
@@ -86,8 +86,12 @@ func (a *App) openAgentTerminal(ctx context.Context, id string, ch state.Channel
 		return err
 	}
 	if !native {
-		return a.openPluginTerminal(ctx, id, ch)
+		return a.openPluginTerminal(ctx, id, cols, rows, ch)
 	}
+	if _, busy := a.terminalViewers.LoadOrStore(id, false); busy {
+		return &state.Rejection{Code: "busy", Message: "another device is using this terminal"}
+	}
+	defer a.terminalViewers.Delete(id)
 	h, titles, err := a.startAgentTerminal(ctx, id)
 	if err != nil {
 		return err
@@ -99,7 +103,7 @@ func (a *App) openAgentTerminal(ctx context.Context, id string, ch state.Channel
 	return followTerminal(ctx, h, ch, titles)
 }
 
-func (a *App) openPluginTerminal(ctx context.Context, id string, ch state.Channel) error {
+func (a *App) openPluginTerminal(ctx context.Context, id string, cols, rows int, ch state.Channel) error {
 	var sessionRef SessionRef
 	var l *lease
 	var streamer TerminalStreamer
@@ -138,12 +142,11 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, ch state.Channe
 		return err
 	}
 	defer l.release()
-	stream, err := streamer.OpenTerminal(ctx, sessionRef, 0, 0)
+	stream, err := streamer.OpenTerminal(ctx, sessionRef, cols, rows)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stream.Close() }()
-	a.terminalViewers.CompareAndSwap(id, false, true)
 	return followPluginTerminal(ctx, stream, ch)
 }
 

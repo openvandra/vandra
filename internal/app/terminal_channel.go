@@ -30,6 +30,9 @@ func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byt
 	if (q.Terminal != "" || q.Start) && !validID(q.Terminal) {
 		return invalid("invalid terminal ID")
 	}
+	if q.Cols > MaxTerminalDimension || q.Rows > MaxTerminalDimension || (q.Cols == 0) != (q.Rows == 0) {
+		return invalid("invalid terminal size")
+	}
 	if a.terminals.viewers.Add(1) > 32 {
 		a.terminals.viewers.Add(-1)
 		return &state.Rejection{Code: "busy", Message: "too many terminal viewers"}
@@ -39,7 +42,7 @@ func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byt
 		if q.Terminal != "" || q.Start {
 			return invalid("invalid native terminal request")
 		}
-		return a.openAgentTerminal(ctx, q.Session, ch)
+		return a.openAgentTerminal(ctx, q.Session, int(q.Cols), int(q.Rows), ch)
 	}
 	var name string
 	if q.GetStart() {
@@ -142,17 +145,17 @@ func receiveTerminal(ctx context.Context, ch state.Channel, handle func(*apppb.T
 			return err
 		}
 		var in apppb.TerminalInput
-		if len(b) > (16<<10)+8 || proto.Unmarshal(b, &in) != nil {
+		if len(b) > MaxTerminalInput+8 || proto.Unmarshal(b, &in) != nil {
 			return invalid("invalid terminal input")
 		}
 		switch act := in.Action.(type) {
 		case *apppb.TerminalInput_Data:
-			if len(act.Data) > 16<<10 {
+			if len(act.Data) > MaxTerminalInput {
 				return invalid("terminal input too large")
 			}
 		case *apppb.TerminalInput_Size:
 			cols, rows := act.Size.GetCols(), act.Size.GetRows()
-			if cols < 1 || rows < 1 || cols > 1000 || rows > 1000 {
+			if cols < 1 || rows < 1 || cols > MaxTerminalDimension || rows > MaxTerminalDimension {
 				return invalid("invalid terminal size")
 			}
 		case *apppb.TerminalInput_Stop:

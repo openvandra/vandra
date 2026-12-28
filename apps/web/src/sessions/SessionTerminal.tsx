@@ -12,13 +12,24 @@ import { TerminalSurface } from "../shared/TerminalSurface.tsx";
 
 type Connection = Awaited<ReturnType<typeof openWorkspaceTerminal>>;
 
+type TerminalSize = { cols: number; rows: number };
+
+const defaultScrollback = 1500;
+const maxTerminalDimension = 1000;
+const nativeMaxCols = 320;
+const nativeMaxRows = 120;
+
 export default function SessionTerminal({
   connect,
   onScreen,
   native = false,
+  keepScrollback = false,
+  initialSize = false,
 }: {
-  connect: () => Promise<Connection>;
+  connect: (size: TerminalSize) => Promise<Connection>;
   native?: boolean;
+  keepScrollback?: boolean;
+  initialSize?: boolean;
   onScreen?: (screen: Awaited<ReturnType<Connection["next"]>>) => void;
 }) {
   const [retry, setRetry] = useState(0);
@@ -62,7 +73,8 @@ export default function SessionTerminal({
       setState("connecting");
       void (async () => {
         try {
-          conn = await connect();
+          const openedSize = { cols: terminal.cols, rows: terminal.rows };
+          conn = await connect(openedSize);
           if (!live) return conn.end();
           let first = true;
           while (live) {
@@ -82,7 +94,13 @@ export default function SessionTerminal({
             }
             if (first && screen.running) {
               first = false;
-              send({ case: "size", value: { cols: terminal.cols, rows: terminal.rows } });
+              if (
+                !initialSize ||
+                terminal.cols !== openedSize.cols ||
+                terminal.rows !== openedSize.rows
+              ) {
+                send({ case: "size", value: { cols: terminal.cols, rows: terminal.rows } });
+              }
               terminal.focus();
             }
           }
@@ -97,7 +115,7 @@ export default function SessionTerminal({
         input.dispose();
       };
     },
-    [connect, onScreen, native],
+    [connect, onScreen, native, initialSize],
   );
   const status =
     state === "error"
@@ -114,9 +132,9 @@ export default function SessionTerminal({
         <div inert={hidden} className={hidden ? "invisible h-full" : "h-full"}>
           <TerminalSurface
             key={retry}
-            scrollback={native ? 0 : 1500}
-            maxCols={native ? 320 : 1000}
-            maxRows={native ? 120 : 1000}
+            scrollback={native && !keepScrollback ? 0 : defaultScrollback}
+            maxCols={native && !keepScrollback ? nativeMaxCols : maxTerminalDimension}
+            maxRows={native && !keepScrollback ? nativeMaxRows : maxTerminalDimension}
             onReady={attach}
           />
         </div>

@@ -995,7 +995,7 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 		if err := decode(params, &in); err != nil {
 			return nil, err
 		}
-		if len(in.GetData()) > app.MaxTerminalOutput || len(in.GetShell()) > maxTerminalShellName {
+		if len(in.GetData()) > app.MaxTerminalOutput || len(in.GetShell()) > app.MaxTerminalShellName {
 			return nil, errors.New("agentplugin: terminal output exceeds limit")
 		}
 		v, ok := p.terminals.Load(in.GetOut())

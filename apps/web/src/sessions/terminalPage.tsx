@@ -101,7 +101,8 @@ export function agentTerminalPage(
   update?: (page: BrowserPage) => void,
 ): BrowserPage {
   let title = t("terminal.agent");
-  const connect = () => openTerminal(client, { session, native: true });
+  const connect = ({ cols, rows }: { cols: number; rows: number }) =>
+    openTerminal(client, { session, native: true, cols, rows });
   const page: BrowserPage = {
     id: `agent-terminal:${session}`,
     title,
@@ -115,6 +116,8 @@ export function agentTerminalPage(
             key={`agent:${session}`}
             connect={connect}
             native
+            keepScrollback
+            initialSize
             onScreen={(screen) => {
               const label = t("terminal.agent");
               const next = screen.running ? label : `${label} · ${t("command.exited")}`;

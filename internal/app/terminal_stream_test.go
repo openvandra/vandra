@@ -20,9 +20,11 @@ type liveTerminalTestAgent struct {
 	streams []*liveTestStream
 }
 
-func (a *liveTerminalTestAgent) OpenTerminal(_ context.Context, s SessionRef, _, _ int) (TerminalStream, error) {
+func (a *liveTerminalTestAgent) OpenTerminal(_ context.Context, s SessionRef, cols, rows int) (TerminalStream, error) {
 	st := &liveTestStream{
 		session: s,
+		cols:    cols,
+		rows:    rows,
 		wrote:   make(chan []byte, 4),
 		resized: make(chan [2]int, 4),
 		stopped: make(chan struct{}),
@@ -36,6 +38,8 @@ func (a *liveTerminalTestAgent) OpenTerminal(_ context.Context, s SessionRef, _,
 
 type liveTestStream struct {
 	session   SessionRef
+	cols      int
+	rows      int
 	wrote     chan []byte
 	resized   chan [2]int
 	stopped   chan struct{}
@@ -127,9 +131,23 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 	if err := f.doAs(member, "session.create", &apppb.CreateSession{Agent: "gate", Id: sidA, Cwd: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
-	openReq, err := proto.Marshal(&apppb.TerminalOpen{Session: sidA, Native: true})
+	openReq, err := proto.Marshal(&apppb.TerminalOpen{Session: sidA, Native: true, Cols: 96, Rows: 28})
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	// Partial or out-of-range initial dimensions are rejected.
+	for _, bad := range []*apppb.TerminalOpen{
+		{Session: sidA, Native: true, Cols: 80},
+		{Session: sidA, Native: true, Rows: 24},
+		{Session: sidA, Native: true, Cols: 1001, Rows: 24},
+	} {
+		b, _ := proto.Marshal(bad)
+		err := f.app.viewTerminal(f.ctx, member, b, newPipeChannel())
+		var r *state.Rejection
+		if !errors.As(err, &r) || r.Code != "invalid" {
+			t.Fatalf("bad size %+v: got %v, want invalid", bad, err)
+		}
 	}
 
 	// Identity checks: temporary device, guest, unknown peer rejected.
@@ -170,17 +188,21 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 		t.Fatalf("initial screen = %+v", first)
 	}
 
-	// Concurrent second viewer is rejected with busy.
-	if err := f.app.viewTerminal(ctx, member, openReq, newPipeChannel()); err == nil {
-		t.Fatal("second concurrent viewer should be rejected")
-	} else {
-		var r *state.Rejection
-		if !errors.As(err, &r) || r.Code != "busy" {
-			t.Fatalf("second viewer err = %v, want busy", err)
-		}
+	// A second permanent device can attach concurrently alongside the first viewer.
+	secondMember := peerOf(4, keywire.RoleMember)
+	devices.stand(secondMember.Key.String(), "member")
+	chConcurrent := newPipeChannel()
+	doneConcurrent := make(chan error, 1)
+	go func() { doneConcurrent <- f.app.viewTerminal(ctx, secondMember, openReq, chConcurrent) }()
+	if sc := readScreen(chConcurrent); string(sc.Data) != "ready" || !sc.Running {
+		t.Fatalf("concurrent viewer initial screen = %+v", sc)
+	}
+	close(chConcurrent.toServer)
+	if err := <-doneConcurrent; err != nil {
+		t.Fatalf("concurrent viewer detach err = %v, want nil", err)
 	}
 
-	// Resize + input forwarded cleanly.
+	// Resize + input forwarded cleanly to the first viewer's stream.
 	sizeFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Size{Size: &apppb.TerminalSize{Cols: 110, Rows: 35}}})
 	ch.toServer <- sizeFrame
 	dataFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Data{Data: []byte("ping")}})
@@ -193,6 +215,9 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 	liveAgent.mu.Lock()
 	st1 := liveAgent.streams[0]
 	liveAgent.mu.Unlock()
+	if st1.cols != 96 || st1.rows != 28 {
+		t.Fatalf("initial size = (%d, %d), want (96, 28)", st1.cols, st1.rows)
+	}
 	if got := <-st1.resized; got != [2]int{110, 35} {
 		t.Fatalf("resize = %v, want [110 35]", got)
 	}

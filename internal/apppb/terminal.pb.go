@@ -28,7 +28,10 @@ type TerminalOpen struct {
 	Start    bool                   `protobuf:"varint,2,opt,name=start,proto3" json:"start,omitempty"`
 	Terminal string                 `protobuf:"bytes,3,opt,name=terminal,proto3" json:"terminal,omitempty"`
 	// Attach to the native CLI or plugin-hosted live terminal of this session.
-	Native        bool `protobuf:"varint,5,opt,name=native,proto3" json:"native,omitempty"`
+	Native bool `protobuf:"varint,5,opt,name=native,proto3" json:"native,omitempty"`
+	// Optional initial viewport dimensions for the first repaint.
+	Cols          uint32 `protobuf:"varint,6,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows          uint32 `protobuf:"varint,7,opt,name=rows,proto3" json:"rows,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -89,6 +92,20 @@ func (x *TerminalOpen) GetNative() bool {
 		return x.Native
 	}
 	return false
+}
+
+func (x *TerminalOpen) GetCols() uint32 {
+	if x != nil {
+		return x.Cols
+	}
+	return 0
+}
+
+func (x *TerminalOpen) GetRows() uint32 {
+	if x != nil {
+		return x.Rows
+	}
+	return 0
 }
 
 type TerminalSize struct {
@@ -425,12 +442,14 @@ var File_vandra_app_v1_terminal_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_terminal_proto_rawDesc = "" +
 	"\n" +
-	"\x1cvandra/app/v1/terminal.proto\x12\rvandra.app.v1\"x\n" +
+	"\x1cvandra/app/v1/terminal.proto\x12\rvandra.app.v1\"\xa0\x01\n" +
 	"\fTerminalOpen\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x14\n" +
 	"\x05start\x18\x02 \x01(\bR\x05start\x12\x1a\n" +
 	"\bterminal\x18\x03 \x01(\tR\bterminal\x12\x16\n" +
-	"\x06native\x18\x05 \x01(\bR\x06nativeJ\x04\b\x04\x10\x05\"6\n" +
+	"\x06native\x18\x05 \x01(\bR\x06native\x12\x12\n" +
+	"\x04cols\x18\x06 \x01(\rR\x04cols\x12\x12\n" +
+	"\x04rows\x18\a \x01(\rR\x04rowsJ\x04\b\x04\x10\x05\"6\n" +
 	"\fTerminalSize\x12\x12\n" +
 	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x02 \x01(\rR\x04rows\"x\n" +
