@@ -1057,4 +1057,13 @@ func TestPluginTerminalReconcileArchivedViewers(t *testing.T) {
 	if !preAuthCanceled.Load() || postRestoreCanceled.Load() || !seqTrack.has(sidA) {
 		t.Fatalf("retireBeforeSeq pre=%v late=%v has=%v, want true/false/true", preAuthCanceled.Load(), postRestoreCanceled.Load(), seqTrack.has(sidA))
 	}
+	// A retired viewer stays tracked until untrack runs after stream close.
+	untrackLate()
+	if !seqTrack.has(sidA) {
+		t.Fatal("retired viewer should stay tracked until untrack runs")
+	}
+	untrackPre()
+	if seqTrack.has(sidA) {
+		t.Fatal("session should be untracked once retired viewer finishes closing")
+	}
 }

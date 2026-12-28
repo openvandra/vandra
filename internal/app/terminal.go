@@ -172,6 +172,7 @@ type pluginTerminalViewer struct {
 	pendingArchiveVersion uint64
 	bound                 bool
 	openSeq               uint64
+	retired               bool
 }
 
 type pluginTerminalTrack struct {
@@ -217,13 +218,10 @@ func (t *pluginTerminalTrack) setVersion(sessionID string, viewerID, openVersion
 	bound := false
 	t.mu.Lock()
 	if m := t.viewers[sessionID]; m != nil {
-		if v := m[viewerID]; v != nil {
+		if v := m[viewerID]; v != nil && !v.retired {
 			if v.pendingArchiveVersion > openVersion {
+				v.retired = true
 				cancel = v.cancel
-				delete(m, viewerID)
-				if len(m) == 0 {
-					delete(t.viewers, sessionID)
-				}
 			} else {
 				v.openVersion = openVersion
 				v.bound = true
@@ -257,7 +255,7 @@ func (t *pluginTerminalTrack) bindTxSeq(sessionID string, viewerID uint64) bool 
 		return false
 	}
 	v := m[viewerID]
-	if v == nil {
+	if v == nil || v.retired {
 		return false
 	}
 	t.seq++
@@ -267,19 +265,17 @@ func (t *pluginTerminalTrack) bindTxSeq(sessionID string, viewerID uint64) bool 
 
 // retireBeforeSeq cancels viewers whose authorization tx ran before archiveSeq,
 // preserving viewers that had not yet authorized (and may authorize post-restore)
-// as well as viewers authorized after archiveSeq.
+// as well as viewers authorized after archiveSeq. Retired viewers stay tracked
+// until their stream exits and untrack runs so provider switches wait for close.
 func (t *pluginTerminalTrack) retireBeforeSeq(sessionID string, archiveSeq uint64) {
 	var cancels []context.CancelFunc
 	t.mu.Lock()
 	if m := t.viewers[sessionID]; m != nil {
-		for id, v := range m {
-			if v.openSeq > 0 && v.openSeq < archiveSeq {
+		for _, v := range m {
+			if !v.retired && v.openSeq > 0 && v.openSeq < archiveSeq {
+				v.retired = true
 				cancels = append(cancels, v.cancel)
-				delete(m, id)
 			}
-		}
-		if len(m) == 0 {
-			delete(t.viewers, sessionID)
 		}
 	}
 	t.mu.Unlock()
@@ -300,10 +296,14 @@ func (t *pluginTerminalTrack) snapshot() map[string][]uint64 {
 	snap := make(map[string][]uint64, len(t.viewers))
 	for sessionID, m := range t.viewers {
 		ids := make([]uint64, 0, len(m))
-		for id := range m {
-			ids = append(ids, id)
+		for id, v := range m {
+			if !v.retired {
+				ids = append(ids, id)
+			}
 		}
-		snap[sessionID] = ids
+		if len(ids) > 0 {
+			snap[sessionID] = ids
+		}
 	}
 	t.mu.Unlock()
 	return snap
@@ -315,7 +315,10 @@ func (t *pluginTerminalTrack) retireBefore(sessionID string, archiveVersion uint
 	var cancels []context.CancelFunc
 	t.mu.Lock()
 	if m := t.viewers[sessionID]; m != nil {
-		for id, v := range m {
+		for _, v := range m {
+			if v.retired {
+				continue
+			}
 			if !v.bound {
 				if archiveVersion > v.pendingArchiveVersion {
 					v.pendingArchiveVersion = archiveVersion
@@ -323,12 +326,9 @@ func (t *pluginTerminalTrack) retireBefore(sessionID string, archiveVersion uint
 				continue
 			}
 			if v.openVersion < archiveVersion {
+				v.retired = true
 				cancels = append(cancels, v.cancel)
-				delete(m, id)
 			}
-		}
-		if len(m) == 0 {
-			delete(t.viewers, sessionID)
 		}
 	}
 	t.mu.Unlock()
@@ -342,13 +342,10 @@ func (t *pluginTerminalTrack) retireIDs(sessionID string, ids []uint64) {
 	t.mu.Lock()
 	if m := t.viewers[sessionID]; m != nil {
 		for _, id := range ids {
-			if v, ok := m[id]; ok {
+			if v, ok := m[id]; ok && !v.retired {
+				v.retired = true
 				cancels = append(cancels, v.cancel)
-				delete(m, id)
 			}
-		}
-		if len(m) == 0 {
-			delete(t.viewers, sessionID)
 		}
 	}
 	t.mu.Unlock()
