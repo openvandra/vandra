@@ -231,6 +231,21 @@ func (t *pluginTerminalTrack) snapshot() map[string][]uint64 {
 	return snap
 }
 
+func (t *pluginTerminalTrack) snapshotSession(sessionID string) []uint64 {
+	t.mu.Lock()
+	m := t.viewers[sessionID]
+	if len(m) == 0 {
+		t.mu.Unlock()
+		return nil
+	}
+	ids := make([]uint64, 0, len(m))
+	for id := range m {
+		ids = append(ids, id)
+	}
+	t.mu.Unlock()
+	return ids
+}
+
 func (t *pluginTerminalTrack) retireIDs(sessionID string, ids []uint64) {
 	var cancels []context.CancelFunc
 	t.mu.Lock()
@@ -388,6 +403,9 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 		if s.GetNativeTerminal() {
 			return invalid("session uses a native terminal")
 		}
+		if a.isSwitching(id) {
+			return &state.Rejection{Code: "busy", Message: "session is switching accounts; retry after it finishes"}
+		}
 		acquired, _ := a.gens.tryAcquire(s.GetAgent())
 		if acquired == nil {
 			return &state.Rejection{Code: "unavailable", Message: "terminal agent unavailable"}
@@ -431,7 +449,7 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 		return err
 	}
 	defer func() { _ = stream.Close() }()
-	var authorize func(context.Context) error
+	var authorize, authorizeStop func(context.Context) error
 	if !opts.Observe {
 		authorize = func(checkCtx context.Context) error {
 			return a.srv.Update(checkCtx, func(tx state.Tx) error {
@@ -445,11 +463,26 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 				return a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON)
 			})
 		}
+		// Terminating an already-running process does not require ongoing
+		// account use permission (matching process.stop), so a permanent device
+		// can still stop a live terminal after account access is revoked.
+		authorizeStop = func(checkCtx context.Context) error {
+			return a.srv.Update(checkCtx, func(tx state.Tx) error {
+				s, err := loadSession(tx, id)
+				if err != nil {
+					return err
+				}
+				if s.GetUnlisted() {
+					return invalid("session is archived")
+				}
+				return nil
+			})
+		}
 	}
-	return followPluginTerminal(viewCtx, stream, opts.Observe, ch, a.stageTerminalPut, authorize)
+	return followPluginTerminal(viewCtx, stream, opts.Observe, ch, a.stageTerminalPut, authorize, authorizeStop)
 }
 
-func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel, stage func(blob, name string) (File, error), authorize func(context.Context) error) error {
+func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel, stage func(blob, name string) (File, error), authorize, authorizeStop func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ready := make(chan struct{})
@@ -502,8 +535,8 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 				}
 				return stream.PutFile(ctx, file)
 			case *apppb.TerminalInput_Stop:
-				if authorize != nil {
-					if err := authorize(ctx); err != nil {
+				if authorizeStop != nil {
+					if err := authorizeStop(ctx); err != nil {
 						return err
 					}
 				}
@@ -801,7 +834,7 @@ func (a *App) retireArchivedTerminals(ctx context.Context) {
 				if s.NativeTerminal {
 					a.retireArchivedTerminal(ctx, s.Id)
 				} else {
-					a.pluginTerminals.retire(s.Id)
+					a.reconcileArchivedPluginTerminal(ctx, s.Id)
 				}
 			}
 		}
@@ -815,6 +848,21 @@ func (a *App) retireArchivedTerminals(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		}
+	}
+}
+
+func (a *App) reconcileArchivedPluginTerminal(ctx context.Context, id string) {
+	viewerIDs := a.pluginTerminals.snapshotSession(id)
+	if len(viewerIDs) == 0 {
+		return
+	}
+	row, ok, err := a.srv.Get(ctx, sessions, id)
+	if err != nil {
+		return
+	}
+	var s apppb.Session
+	if !ok || proto.Unmarshal(row.Data, &s) != nil || s.Unlisted {
+		a.pluginTerminals.retireIDs(id, viewerIDs)
 	}
 }
 

@@ -479,7 +479,7 @@ func TestPluginTerminalBoundsAndFallbackClose(t *testing.T) {
 		Running: true,
 		Shell:   strings.Repeat("x", MaxTerminalShellName+1),
 	}}}
-	if err := followPluginTerminal(t.Context(), badStream, false, chBad, nil, nil); err == nil {
+	if err := followPluginTerminal(t.Context(), badStream, false, chBad, nil, nil, nil); err == nil {
 		t.Fatal("expected oversized shell label to fail")
 	}
 
@@ -491,7 +491,7 @@ func TestPluginTerminalBoundsAndFallbackClose(t *testing.T) {
 	}}}
 	done := make(chan error, 1)
 	go func() {
-		done <- followPluginTerminal(t.Context(), endStream, false, chEnd, nil, nil)
+		done <- followPluginTerminal(t.Context(), endStream, false, chEnd, nil, nil, nil)
 	}()
 	var first, fallback apppb.TerminalScreen
 	select {
@@ -574,78 +574,171 @@ func TestPluginTerminalAuthorizesAutomaticAndStop(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	var authErr atomic.Pointer[error]
+	var authErr, stopAuthErr atomic.Pointer[error]
 	authorize := func(context.Context) error {
 		if p := authErr.Load(); p != nil {
 			return *p
 		}
 		return nil
 	}
-
-	for _, tc := range []struct {
-		name   string
-		action *apppb.TerminalInput
-	}{
-		{"automatic", &apppb.TerminalInput{Action: &apppb.TerminalInput_Automatic{Automatic: []byte("\x1b[?1;2c")}}},
-		{"stop", &apppb.TerminalInput{Action: &apppb.TerminalInput_Stop{Stop: true}}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			stream := &liveTestStream{
-				wrote:    make(chan liveWrite, 4),
-				resized:  make(chan liveResize, 4),
-				released: make(chan struct{}, 4),
-				focused:  make(chan bool, 4),
-				facts:    make(chan TerminalFacts, 4),
-				puts:     make(chan File, 4),
-				stopped:  make(chan struct{}),
-				closed:   make(chan struct{}),
-			}
-			ch := newPipeChannel()
-			done := make(chan error, 1)
-			go func() { done <- followPluginTerminal(ctx, stream, false, ch, nil, authorize) }()
-
-			// Wait for initial screen so input loop passes ready gate.
-			select {
-			case <-ch.toClient:
-			case <-ctx.Done():
-				t.Fatal("timed out waiting for initial screen")
-			}
-
-			// Revoke policy before sending the action.
-			revoked := error(&state.Rejection{Code: "forbidden", Message: "account revoked"})
-			authErr.Store(&revoked)
-
-			frame, err := proto.Marshal(tc.action)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ch.toServer <- frame
-
-			select {
-			case err := <-done:
-				var r *state.Rejection
-				if !errors.As(err, &r) || r.Code != "forbidden" {
-					t.Fatalf("%s err = %v, want forbidden", tc.name, err)
-				}
-			case <-ctx.Done():
-				t.Fatalf("timed out waiting for %s rejection", tc.name)
-			}
-			if stream.stopCount.Load() != 0 {
-				t.Fatalf("Stop forwarded despite revoked policy: %d", stream.stopCount.Load())
-			}
-			select {
-			case w := <-stream.wrote:
-				t.Fatalf("Write forwarded despite revoked policy: %+v", w)
-			default:
-			}
-			authErr.Store(nil)
-		})
+	authorizeStop := func(context.Context) error {
+		if p := stopAuthErr.Load(); p != nil {
+			return *p
+		}
+		return nil
 	}
+
+	// 1. Revoked account blocks Automatic input without forwarding.
+	t.Run("automatic rejected on revoked account", func(t *testing.T) {
+		stream := &liveTestStream{
+			wrote:    make(chan liveWrite, 4),
+			resized:  make(chan liveResize, 4),
+			released: make(chan struct{}, 4),
+			focused:  make(chan bool, 4),
+			facts:    make(chan TerminalFacts, 4),
+			puts:     make(chan File, 4),
+			stopped:  make(chan struct{}),
+			closed:   make(chan struct{}),
+		}
+		ch := newPipeChannel()
+		done := make(chan error, 1)
+		go func() { done <- followPluginTerminal(ctx, stream, false, ch, nil, authorize, authorizeStop) }()
+
+		select {
+		case <-ch.toClient:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for initial screen")
+		}
+
+		revoked := error(&state.Rejection{Code: "forbidden", Message: "account revoked"})
+		authErr.Store(&revoked)
+		defer authErr.Store(nil)
+
+		frame, err := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Automatic{Automatic: []byte("\x1b[?1;2c")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch.toServer <- frame
+
+		select {
+		case err := <-done:
+			var r *state.Rejection
+			if !errors.As(err, &r) || r.Code != "forbidden" {
+				t.Fatalf("automatic err = %v, want forbidden", err)
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for automatic rejection")
+		}
+		select {
+		case w := <-stream.wrote:
+			t.Fatalf("Write forwarded despite revoked policy: %+v", w)
+		default:
+		}
+	})
+
+	// 2. Stop remains allowed after account revocation so owners can terminate live processes.
+	t.Run("stop allowed after account revocation", func(t *testing.T) {
+		stream := &liveTestStream{
+			wrote:    make(chan liveWrite, 4),
+			resized:  make(chan liveResize, 4),
+			released: make(chan struct{}, 4),
+			focused:  make(chan bool, 4),
+			facts:    make(chan TerminalFacts, 4),
+			puts:     make(chan File, 4),
+			stopped:  make(chan struct{}),
+			closed:   make(chan struct{}),
+		}
+		ch := newPipeChannel()
+		done := make(chan error, 1)
+		go func() { done <- followPluginTerminal(ctx, stream, false, ch, nil, authorize, authorizeStop) }()
+
+		select {
+		case <-ch.toClient:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for initial screen")
+		}
+
+		revoked := error(&state.Rejection{Code: "forbidden", Message: "account revoked"})
+		authErr.Store(&revoked)
+		defer authErr.Store(nil)
+
+		frame, err := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Stop{Stop: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch.toServer <- frame
+
+		select {
+		case <-ch.toClient:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for stopped screen")
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("stop after revocation err = %v, want nil", err)
+		}
+		if stream.stopCount.Load() != 1 {
+			t.Fatalf("stopCount = %d, want 1", stream.stopCount.Load())
+		}
+	})
+
+	// 3. Archived session still rejects Stop.
+	t.Run("stop rejected when session archived", func(t *testing.T) {
+		stream := &liveTestStream{
+			wrote:    make(chan liveWrite, 4),
+			resized:  make(chan liveResize, 4),
+			released: make(chan struct{}, 4),
+			focused:  make(chan bool, 4),
+			facts:    make(chan TerminalFacts, 4),
+			puts:     make(chan File, 4),
+			stopped:  make(chan struct{}),
+			closed:   make(chan struct{}),
+		}
+		ch := newPipeChannel()
+		done := make(chan error, 1)
+		go func() { done <- followPluginTerminal(ctx, stream, false, ch, nil, authorize, authorizeStop) }()
+
+		select {
+		case <-ch.toClient:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for initial screen")
+		}
+
+		archived := invalid("session is archived")
+		stopAuthErr.Store(&archived)
+		defer stopAuthErr.Store(nil)
+
+		frame, err := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Stop{Stop: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch.toServer <- frame
+
+		select {
+		case err := <-done:
+			var r *state.Rejection
+			if !errors.As(err, &r) || r.Code != "invalid" {
+				t.Fatalf("archived stop err = %v, want invalid", err)
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for archived stop rejection")
+		}
+		if stream.stopCount.Load() != 0 {
+			t.Fatalf("Stop forwarded on archived session: %d", stream.stopCount.Load())
+		}
+	})
 }
 
 type liveAccountTerminalAgent struct {
 	*localAccountGate
 	live *liveTerminalTestAgent
+}
+
+func (a *liveAccountTerminalAgent) AccountSwitchSupported() bool { return true }
+func (a *liveAccountTerminalAgent) AccountTransfer(context.Context, string, string, string) error {
+	return nil
+}
+func (a *liveAccountTerminalAgent) AccountTransferFinish(context.Context, string, string, string, bool) error {
+	return nil
 }
 
 func (a *liveAccountTerminalAgent) OpenTerminal(ctx context.Context, s SessionRef, opts TerminalOpenOptions) (TerminalStream, error) {
@@ -740,6 +833,55 @@ func TestPluginTerminalLocalAccountReservation(t *testing.T) {
 		t.Fatalf("delete after terminal close err = %v, want nil", err)
 	}
 	f.app.endAccountDelete(acctID)
+
+	// 4. Default-provider session cannot open a plugin terminal while switching accounts.
+	if err := f.doAs(member, "session.create", &apppb.CreateSession{
+		Agent: "gate",
+		Id:    sidB,
+		Cwd:   t.TempDir(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.beginAccountSwitch(sidB, "", acctID); err != nil {
+		t.Fatal(err)
+	}
+	openB, _ := proto.Marshal(&apppb.TerminalOpen{Session: sidB, Native: true, Cols: 80, Rows: 24})
+	err = f.app.viewTerminal(f.ctx, member, openB, newPipeChannel())
+	if !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("open default-provider terminal during switch err = %v, want busy", err)
+	}
+	f.app.endAccountSwitch(sidB, "", acctID)
+
+	// 5. Direct switch path (Turns > 0, Native == "") rejects while a plugin terminal is open and succeeds once closed.
+	if err := f.app.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sidB)
+		if err != nil {
+			return err
+		}
+		s.Turns = 1
+		return putProto(tx, sessions, sidB, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	chB := newPipeChannel()
+	doneB := make(chan error, 1)
+	go func() { doneB <- f.app.viewTerminal(ctx, member, openB, chB) }()
+	select {
+	case <-chB.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for sidB initial screen")
+	}
+	prov := acctID
+	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &prov}); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("no-native direct switch with open terminal err = %v, want busy", err)
+	}
+	close(chB.toServer)
+	if err := <-doneB; err != nil {
+		t.Fatalf("close sidB viewer err = %v", err)
+	}
+	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &prov}); err != nil {
+		t.Fatalf("no-native direct switch after terminal close err = %v, want nil", err)
+	}
 }
 
 func TestPluginTerminalReconcileArchivedViewers(t *testing.T) {
