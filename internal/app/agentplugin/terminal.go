@@ -57,6 +57,7 @@ func (t *pluginTerminal) deliver(in *apppb.PluginTerminalOutput) error {
 		Leader:   in.GetLeader(),
 		Reason:   in.GetReason(),
 		ExitCode: in.ExitCode,
+		Signal:   in.Signal,
 	})
 }
 
@@ -233,6 +234,7 @@ func (s *server) serveTerminalAttach(ctx context.Context, a app.Agent, in *apppb
 				Leader:   sc.Leader,
 				Reason:   reason,
 				ExitCode: sc.ExitCode,
+				Signal:   sc.Signal,
 			}, &apppb.PluginEmpty{})
 		}
 		restart := sc.Restart
@@ -253,6 +255,7 @@ func (s *server) serveTerminalAttach(ctx context.Context, a app.Agent, in *apppb
 			if last {
 				msg.Reason = reason
 				msg.ExitCode = sc.ExitCode
+				msg.Signal = sc.Signal
 			}
 			if err := s.c.call(ctx, "output/terminal", msg, &apppb.PluginEmpty{}); err != nil {
 				return err

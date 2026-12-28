@@ -102,6 +102,7 @@ export const zhHans = {
   "terminal.exitedCode": "已退出（{code}）",
   "terminal.killed": "已终止",
   "terminal.signaled": "被信号中断",
+  "terminal.signaledNum": "被信号中断（{signal}）",
   "terminal.disconnected": "连接已断开",
   "terminal.fileTooLarge": "{name} 超过终端 8 MiB 单文件限制。",
   "terminal.tooManyFiles": "一次最多粘贴 16 个文件。",

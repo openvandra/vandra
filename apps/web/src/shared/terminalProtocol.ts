@@ -163,6 +163,7 @@ export function isTerminalAutoReply(data: string): boolean {
 
 export type TerminalExitStatus =
   | { key: "terminal.exitedCode"; params: { code: number } }
+  | { key: "terminal.signaledNum"; params: { signal: number } }
   | {
       key:
         | "command.exited"
@@ -176,6 +177,7 @@ export function terminalExitStatus(
   reason: string,
   exitCode: number | undefined,
   native: boolean,
+  signal?: number,
 ): TerminalExitStatus {
   switch (reason) {
     case "exited":
@@ -186,6 +188,9 @@ export function terminalExitStatus(
     case "killed":
       return { key: "terminal.killed" };
     case "signaled":
+      if (signal !== undefined && signal > 0) {
+        return { key: "terminal.signaledNum", params: { signal } };
+      }
       return { key: "terminal.signaled" };
     case "holder_lost":
     case "server_stop":

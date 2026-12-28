@@ -734,6 +734,7 @@ message PluginTerminalOutput.restart = 4 optional bool
 message PluginTerminalOutput.rows = 7 optional uint32
 message PluginTerminalOutput.running = 3 optional bool
 message PluginTerminalOutput.shell = 5 optional string
+message PluginTerminalOutput.signal = 11 optional int32
 message PluginTerminalPut
 message PluginTerminalPut.mediaType = 4 optional string
 message PluginTerminalPut.name = 3 optional string

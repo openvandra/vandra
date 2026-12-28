@@ -91,8 +91,8 @@ func (s *liveTestStream) Stream(ctx context.Context, send func(TerminalScreen) e
 				return err
 			}
 		case <-s.stopped:
-			code := int32(0)
-			return send(TerminalScreen{Running: false, Shell: "agy", Reason: "killed", ExitCode: &code})
+			sig := int32(15)
+			return send(TerminalScreen{Running: false, Shell: "agy", Reason: "signaled", Signal: &sig})
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		}
@@ -403,8 +403,8 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 	stopFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Stop{Stop: true}})
 	ch2.toServer <- stopFrame
 	end := readScreen(ch2)
-	if end.Running || end.Reason != "killed" || end.ExitCode == nil || *end.ExitCode != 0 {
-		t.Fatalf("expected killed exit screen after stop, got %+v", end)
+	if end.Running || end.Reason != "signaled" || end.Signal == nil || *end.Signal != 15 {
+		t.Fatalf("expected signaled(15) exit screen after stop, got %+v", end)
 	}
 	if err := <-done2; err != nil {
 		t.Fatalf("stop err = %v, want nil", err)

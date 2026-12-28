@@ -86,6 +86,7 @@ type TerminalScreen struct {
 	Leader   bool
 	Reason   string
 	ExitCode *int32
+	Signal   *int32
 }
 
 // TerminalOpenOptions configures a viewer's attachment to a plugin terminal.
@@ -403,6 +404,7 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 				Leader:   sc.Leader,
 				Reason:   reason,
 				ExitCode: sc.ExitCode,
+				Signal:   sc.Signal,
 			})
 		})
 	}()

@@ -79,6 +79,10 @@ describe("terminalProtocol", () => {
     });
     expect(terminalExitStatus("killed", undefined, true)).toEqual({ key: "terminal.killed" });
     expect(terminalExitStatus("signaled", undefined, true)).toEqual({ key: "terminal.signaled" });
+    expect(terminalExitStatus("signaled", undefined, true, 15)).toEqual({
+      key: "terminal.signaledNum",
+      params: { signal: 15 },
+    });
     expect(terminalExitStatus("holder_lost", undefined, true)).toEqual({
       key: "terminal.disconnected",
     });

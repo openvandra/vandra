@@ -91,4 +91,6 @@ message TerminalScreen {
   string reason = 10;
   // Optional process exit code when running is false and reason is "exited".
   optional int32 exit_code = 11;
+  // Optional POSIX signal number when running is false and reason is "signaled".
+  optional int32 signal = 12;
 }

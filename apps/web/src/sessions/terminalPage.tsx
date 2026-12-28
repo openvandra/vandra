@@ -123,9 +123,13 @@ export function agentTerminalPage(
             canObserve
             onScreen={(screen) => {
               const label = t("terminal.agent");
-              const exit = terminalExitStatus(screen.reason, screen.exitCode, true);
+              const exit = terminalExitStatus(screen.reason, screen.exitCode, true, screen.signal);
               const suffix =
-                exit.key === "terminal.exitedCode" ? t(exit.key, exit.params) : t(exit.key);
+                exit.key === "terminal.exitedCode"
+                  ? t(exit.key, exit.params)
+                  : exit.key === "terminal.signaledNum"
+                    ? t(exit.key, exit.params)
+                    : t(exit.key);
               const next = screen.running ? label : `${label} · ${suffix}`;
               if (next === title) return;
               title = next;

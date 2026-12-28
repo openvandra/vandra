@@ -63,6 +63,7 @@ export default function SessionTerminal({
   const [shell, setShell] = useState("");
   const [exitReason, setExitReason] = useState("");
   const [exitCode, setExitCode] = useState<number | undefined>(undefined);
+  const [exitSignal, setExitSignal] = useState<number | undefined>(undefined);
   const activeConn = useRef<Connection | null>(null);
   const activeSend = useRef<((action: Parameters<Connection["send"]>[0]) => void) | null>(null);
   const activeTerminal = useRef<Terminal | null>(null);
@@ -131,6 +132,7 @@ export default function SessionTerminal({
       setState("connecting");
       setExitReason("");
       setExitCode(undefined);
+      setExitSignal(undefined);
       setLockedSize(null);
       void (async () => {
         try {
@@ -173,6 +175,7 @@ export default function SessionTerminal({
             if (!screen.running) {
               setExitReason(screen.reason);
               setExitCode(screen.exitCode);
+              setExitSignal(screen.signal);
             }
             setState(screen.running ? "running" : "closed");
             if (native && !screen.running) {
@@ -270,11 +273,13 @@ export default function SessionTerminal({
     },
     [observe, state, hidden],
   );
-  const exitStatus = terminalExitStatus(exitReason, exitCode, native);
+  const exitStatus = terminalExitStatus(exitReason, exitCode, native, exitSignal);
   const closedLabel =
     exitStatus.key === "terminal.exitedCode"
       ? t(exitStatus.key, exitStatus.params)
-      : t(exitStatus.key);
+      : exitStatus.key === "terminal.signaledNum"
+        ? t(exitStatus.key, exitStatus.params)
+        : t(exitStatus.key);
   const status =
     state === "error"
       ? privateText(error, hidden)

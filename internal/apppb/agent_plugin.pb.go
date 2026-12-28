@@ -6314,7 +6314,9 @@ type PluginTerminalOutput struct {
 	// Structured end reason when running is false (e.g. "exited", "killed", "signaled").
 	Reason string `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
 	// Optional process exit code when running is false and reason is "exited".
-	ExitCode      *int32 `protobuf:"varint,10,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	ExitCode *int32 `protobuf:"varint,10,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	// Optional POSIX signal number when running is false and reason is "signaled".
+	Signal        *int32 `protobuf:"varint,11,opt,name=signal,proto3,oneof" json:"signal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6415,6 +6417,13 @@ func (x *PluginTerminalOutput) GetReason() string {
 func (x *PluginTerminalOutput) GetExitCode() int32 {
 	if x != nil && x.ExitCode != nil {
 		return *x.ExitCode
+	}
+	return 0
+}
+
+func (x *PluginTerminalOutput) GetSignal() int32 {
+	if x != nil && x.Signal != nil {
+		return *x.Signal
 	}
 	return 0
 }
@@ -6866,7 +6875,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"media_type\x18\x04 \x01(\tR\tmediaType\x12\x12\n" +
 	"\x04size\x18\x05 \x01(\x03R\x04size\"&\n" +
 	"\x12PluginTerminalStop\x12\x10\n" +
-	"\x03out\x18\x01 \x01(\tR\x03out\"\x8e\x02\n" +
+	"\x03out\x18\x01 \x01(\tR\x03out\"\xb6\x02\n" +
 	"\x14PluginTerminalOutput\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\x12\x18\n" +
@@ -6878,9 +6887,11 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x06leader\x18\b \x01(\bR\x06leader\x12\x16\n" +
 	"\x06reason\x18\t \x01(\tR\x06reason\x12 \n" +
 	"\texit_code\x18\n" +
-	" \x01(\x05H\x00R\bexitCode\x88\x01\x01B\f\n" +
+	" \x01(\x05H\x00R\bexitCode\x88\x01\x01\x12\x1b\n" +
+	"\x06signal\x18\v \x01(\x05H\x01R\x06signal\x88\x01\x01B\f\n" +
 	"\n" +
-	"_exit_codeB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
+	"_exit_codeB\t\n" +
+	"\a_signalB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_agent_plugin_proto_rawDescOnce sync.Once

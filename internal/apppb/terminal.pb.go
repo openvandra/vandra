@@ -692,7 +692,9 @@ type TerminalScreen struct {
 	// Structured end reason when running is false (e.g. "exited", "killed", "signaled").
 	Reason string `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"`
 	// Optional process exit code when running is false and reason is "exited".
-	ExitCode      *int32 `protobuf:"varint,11,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	ExitCode *int32 `protobuf:"varint,11,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	// Optional POSIX signal number when running is false and reason is "signaled".
+	Signal        *int32 `protobuf:"varint,12,opt,name=signal,proto3,oneof" json:"signal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -804,6 +806,13 @@ func (x *TerminalScreen) GetExitCode() int32 {
 	return 0
 }
 
+func (x *TerminalScreen) GetSignal() int32 {
+	if x != nil && x.Signal != nil {
+		return *x.Signal
+	}
+	return 0
+}
+
 var File_vandra_app_v1_terminal_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_terminal_proto_rawDesc = "" +
@@ -854,7 +863,7 @@ const file_vandra_app_v1_terminal_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06number\x18\x02 \x01(\rR\x06number\"I\n" +
 	"\x12WorkspaceShellList\x123\n" +
-	"\x05items\x18\x01 \x03(\v2\x1d.vandra.app.v1.WorkspaceShellR\x05items\"\xd3\x02\n" +
+	"\x05items\x18\x01 \x03(\v2\x1d.vandra.app.v1.WorkspaceShellR\x05items\"\xfb\x02\n" +
 	"\x0eTerminalScreen\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x18\n" +
 	"\arunning\x18\x02 \x01(\bR\arunning\x12\x18\n" +
@@ -867,9 +876,11 @@ const file_vandra_app_v1_terminal_proto_rawDesc = "" +
 	"\x06leader\x18\t \x01(\bR\x06leader\x12\x16\n" +
 	"\x06reason\x18\n" +
 	" \x01(\tR\x06reason\x12 \n" +
-	"\texit_code\x18\v \x01(\x05H\x00R\bexitCode\x88\x01\x01B\f\n" +
+	"\texit_code\x18\v \x01(\x05H\x00R\bexitCode\x88\x01\x01\x12\x1b\n" +
+	"\x06signal\x18\f \x01(\x05H\x01R\x06signal\x88\x01\x01B\f\n" +
 	"\n" +
-	"_exit_codeB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
+	"_exit_codeB\t\n" +
+	"\a_signalB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_terminal_proto_rawDescOnce sync.Once

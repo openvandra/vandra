@@ -95,7 +95,8 @@ func (s *fakeTermStream) Stream(ctx context.Context, send func(app.TerminalScree
 			}
 		case <-s.stopped:
 			code := int32(130)
-			return send(app.TerminalScreen{Running: false, Shell: "agy", Reason: "exited", ExitCode: &code})
+			sig := int32(2)
+			return send(app.TerminalScreen{Running: false, Shell: "agy", Reason: "exited", ExitCode: &code, Signal: &sig})
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		}
@@ -435,8 +436,8 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 			end, sawEnd = sc, true
 		}
 	}
-	if !sawEnd || end.Reason != "exited" || end.ExitCode == nil || *end.ExitCode != 130 {
-		t.Fatalf("expected final exited(130) screen after Stop, got sawEnd=%v sc=%+v", sawEnd, end)
+	if !sawEnd || end.Reason != "exited" || end.ExitCode == nil || *end.ExitCode != 130 || end.Signal == nil || *end.Signal != 2 {
+		t.Fatalf("expected final exited(130, sig=2) screen after Stop, got sawEnd=%v sc=%+v", sawEnd, end)
 	}
 }
 
