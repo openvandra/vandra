@@ -4,6 +4,15 @@ package vandra.app.v1;
 
 option go_package = "github.com/openvandra/vandra/internal/apppb";
 
+// Display facts reported by a terminal viewer (colors as #rrggbb, cell pixels).
+message TerminalDisplay {
+  string fg = 1;
+  string bg = 2;
+  string cursor = 3;
+  uint32 cell_width = 4;
+  uint32 cell_height = 5;
+}
+
 // An empty terminal ID watches the list without attaching to a shell.
 message TerminalOpen {
   string session = 1;
@@ -17,12 +26,24 @@ message TerminalOpen {
   uint32 rows = 7;
   // Attach in read-only observation mode without writing input or claiming PTY size.
   bool observe = 8;
+  // Scrollback lines to include in the initial paint (main screen only).
+  uint32 history = 9;
+  // Join passively (for example on reconnect) without seizing size from an active leader.
+  bool resumed = 10;
+  // Initial viewer display facts for answering program color and cell-size queries.
+  TerminalDisplay display = 11;
 }
 message TerminalSize {
   uint32 cols = 1;
   uint32 rows = 2;
   // typing says a narrow/touch viewport is actively claiming PTY size while typing.
   bool typing = 3;
+}
+message TerminalFacts {
+  TerminalDisplay display = 1;
+  // Optional preferred grid updated without claiming size control.
+  uint32 cols = 2;
+  uint32 rows = 3;
 }
 message TerminalInput {
   oneof action {
@@ -31,6 +52,12 @@ message TerminalInput {
     bool stop = 3;
     // Release a previously claimed viewport size (for example after a touch keyboard closes).
     bool release = 4;
+    // Terminal-generated reply bytes (DA1/DSR/OSC/mode 2048); never human activity.
+    bytes automatic = 5;
+    // Viewer focus state changed (true gained, false lost).
+    bool focus = 6;
+    // Updated viewer display facts (theme colors, cell pixels, optional preferred grid).
+    TerminalFacts facts = 7;
   }
 }
 message WorkspaceShell {
@@ -47,4 +74,13 @@ message TerminalScreen {
   string shell = 4;
   string terminal = 5;
   WorkspaceShellList terminals = 6;
+  // Authoritative PTY grid applied before subsequent data (0 when unchanged).
+  uint32 cols = 7;
+  uint32 rows = 8;
+  // True when this viewer currently leads PTY size control (when cols/rows > 0).
+  bool leader = 9;
+  // Structured end reason when running is false (e.g. "exited", "killed", "signaled").
+  string reason = 10;
+  // Optional process exit code when running is false and reason is "exited".
+  optional int32 exit_code = 11;
 }

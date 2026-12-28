@@ -193,6 +193,18 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.serveTerminalRelease(ctx, &in)
+	case "terminal-focus":
+		var in apppb.PluginTerminalFocus
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalFocus(ctx, &in)
+	case "terminal-facts":
+		var in apppb.PluginTerminalFacts
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalFacts(ctx, &in)
 	case "terminal-stop":
 		var in apppb.PluginTerminalStop
 		if err := decode(params, &in); err != nil {

@@ -648,6 +648,7 @@ type App struct {
 	// TerminalHolds keeps the private sockets for native agent terminals.
 	TerminalHolds     string
 	terminalViewers   sync.Map
+	pluginTerminals   pluginTerminalTrack
 	terminalLifecycle sync.Mutex
 	terminalTitles    sync.Map
 	browse            *browsing

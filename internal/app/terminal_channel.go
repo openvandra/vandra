@@ -30,10 +30,18 @@ func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byt
 	if (q.Terminal != "" || q.Start) && !validID(q.Terminal) {
 		return invalid("invalid terminal ID")
 	}
-	if q.Cols > MaxTerminalDimension || q.Rows > MaxTerminalDimension || (q.Cols == 0) != (q.Rows == 0) {
-		return invalid("invalid terminal size")
+	opts := TerminalOpenOptions{
+		Cols:    int(q.Cols),
+		Rows:    int(q.Rows),
+		Observe: q.Observe,
+		History: int(q.History),
+		Resumed: q.Resumed,
+		Display: terminalDisplayFromProto(q.GetDisplay()),
 	}
-	if a.terminals.viewers.Add(1) > 32 {
+	if err := ValidateTerminalOpenOptions(opts); err != nil {
+		return err
+	}
+	if a.terminals.viewers.Add(1) > MaxTerminalViewers {
 		a.terminals.viewers.Add(-1)
 		return &state.Rejection{Code: "busy", Message: "too many terminal viewers"}
 	}
@@ -42,11 +50,7 @@ func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byt
 		if q.Terminal != "" || q.Start {
 			return invalid("invalid native terminal request")
 		}
-		return a.openAgentTerminal(ctx, q.Session, TerminalOpenOptions{
-			Cols:    int(q.Cols),
-			Rows:    int(q.Rows),
-			Observe: q.Observe,
-		}, ch)
+		return a.openAgentTerminal(ctx, q.Session, opts, ch)
 	}
 	if q.Observe {
 		return invalid("observe mode is only supported for live plugin terminals")
@@ -152,7 +156,7 @@ func receiveTerminal(ctx context.Context, ch state.Channel, handle func(*apppb.T
 			return err
 		}
 		var in apppb.TerminalInput
-		if len(b) > MaxTerminalInput+8 || proto.Unmarshal(b, &in) != nil {
+		if len(b) > MaxTerminalInput+terminalInputWireSlack || proto.Unmarshal(b, &in) != nil {
 			return invalid("invalid terminal input")
 		}
 		switch act := in.Action.(type) {
@@ -160,18 +164,50 @@ func receiveTerminal(ctx context.Context, ch state.Channel, handle func(*apppb.T
 			if len(act.Data) > MaxTerminalInput {
 				return invalid("terminal input too large")
 			}
+		case *apppb.TerminalInput_Automatic:
+			if len(act.Automatic) > MaxTerminalInput {
+				return invalid("terminal input too large")
+			}
 		case *apppb.TerminalInput_Size:
 			cols, rows := act.Size.GetCols(), act.Size.GetRows()
 			if cols < 1 || rows < 1 || cols > MaxTerminalDimension || rows > MaxTerminalDimension {
 				return invalid("invalid terminal size")
 			}
-		case *apppb.TerminalInput_Stop, *apppb.TerminalInput_Release:
+		case *apppb.TerminalInput_Facts:
+			if err := ValidateTerminalFacts(terminalFactsFromProto(act.Facts)); err != nil {
+				return err
+			}
+		case *apppb.TerminalInput_Stop, *apppb.TerminalInput_Release, *apppb.TerminalInput_Focus:
 		default:
 			return invalid("unknown terminal input")
 		}
 		if err := handle(&in); err != nil {
 			return err
 		}
+	}
+}
+
+func terminalDisplayFromProto(d *apppb.TerminalDisplay) TerminalDisplay {
+	if d == nil {
+		return TerminalDisplay{}
+	}
+	return TerminalDisplay{
+		FG:         d.GetFg(),
+		BG:         d.GetBg(),
+		Cursor:     d.GetCursor(),
+		CellWidth:  int(d.GetCellWidth()),
+		CellHeight: int(d.GetCellHeight()),
+	}
+}
+
+func terminalFactsFromProto(f *apppb.TerminalFacts) TerminalFacts {
+	if f == nil {
+		return TerminalFacts{}
+	}
+	return TerminalFacts{
+		Display: terminalDisplayFromProto(f.GetDisplay()),
+		Cols:    int(f.GetCols()),
+		Rows:    int(f.GetRows()),
 	}
 }
 

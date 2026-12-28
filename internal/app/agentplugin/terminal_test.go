@@ -20,6 +20,11 @@ type resizeEvent struct {
 	typing     bool
 }
 
+type writeEvent struct {
+	data      []byte
+	automatic bool
+}
+
 type fakeTermAgent struct {
 	testAgent
 	mu      sync.Mutex
@@ -32,9 +37,11 @@ func (a *fakeTermAgent) OpenTerminal(_ context.Context, s app.SessionRef, opts a
 		session:  s,
 		opts:     opts,
 		initial:  a.initial,
-		wrote:    make(chan []byte, 4),
+		wrote:    make(chan writeEvent, 8),
 		resized:  make(chan resizeEvent, 4),
 		released: make(chan struct{}, 4),
+		focused:  make(chan bool, 4),
+		facts:    make(chan app.TerminalFacts, 4),
 		stopped:  make(chan struct{}),
 		closed:   make(chan struct{}),
 	}
@@ -49,9 +56,11 @@ type fakeTermStream struct {
 	opts    app.TerminalOpenOptions
 	initial []byte
 
-	wrote    chan []byte
+	wrote    chan writeEvent
 	resized  chan resizeEvent
 	released chan struct{}
+	focused  chan bool
+	facts    chan app.TerminalFacts
 	stopped  chan struct{}
 	closed   chan struct{}
 
@@ -61,27 +70,40 @@ type fakeTermStream struct {
 }
 
 func (s *fakeTermStream) Stream(ctx context.Context, send func(app.TerminalScreen) error) error {
-	if err := send(app.TerminalScreen{Data: s.initial, Running: true, Restart: true, Shell: "agy"}); err != nil {
+	if err := send(app.TerminalScreen{
+		Data:    s.initial,
+		Running: true,
+		Restart: true,
+		Shell:   "agy",
+		Cols:    80,
+		Rows:    24,
+		Leader:  !s.opts.Observe,
+	}); err != nil {
 		return err
 	}
 	for {
 		select {
-		case data := <-s.wrote:
-			if err := send(app.TerminalScreen{Data: append([]byte("echo:"), data...), Running: true, Shell: "agy"}); err != nil {
+		case w := <-s.wrote:
+			prefix := "echo:"
+			if w.automatic {
+				prefix = "auto:"
+			}
+			if err := send(app.TerminalScreen{Data: append([]byte(prefix), w.data...), Running: true, Shell: "agy"}); err != nil {
 				return err
 			}
 		case <-s.stopped:
-			return send(app.TerminalScreen{Running: false, Shell: "agy"})
+			code := int32(130)
+			return send(app.TerminalScreen{Running: false, Shell: "agy", Reason: "exited", ExitCode: &code})
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		}
 	}
 }
 
-func (s *fakeTermStream) Write(ctx context.Context, data []byte) error {
+func (s *fakeTermStream) Write(ctx context.Context, data []byte, automatic bool) error {
 	cp := append([]byte(nil), data...)
 	select {
-	case s.wrote <- cp:
+	case s.wrote <- writeEvent{data: cp, automatic: automatic}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -100,6 +122,24 @@ func (s *fakeTermStream) Resize(ctx context.Context, cols, rows int, typing bool
 func (s *fakeTermStream) ReleaseSize(ctx context.Context) error {
 	select {
 	case s.released <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *fakeTermStream) Focus(ctx context.Context, focused bool) error {
+	select {
+	case s.focused <- focused:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *fakeTermStream) UpdateFacts(ctx context.Context, facts app.TerminalFacts) error {
+	select {
+	case s.facts <- facts:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -167,7 +207,14 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 
 	// 1. Detach on cancel must close stream without calling Stop(), and auto-chunk large screens.
 	attachCtx, detach := context.WithCancel(ctx)
-	stream, err := p.OpenTerminal(attachCtx, app.SessionRef{ID: "s1", Native: "n1"}, app.TerminalOpenOptions{Cols: 80, Rows: 24})
+	openOpts := app.TerminalOpenOptions{
+		Cols:    80,
+		Rows:    24,
+		History: 1500,
+		Resumed: true,
+		Display: app.TerminalDisplay{FG: "#ffffff", BG: "#000000", Cursor: "#ffffff", CellWidth: 8, CellHeight: 16},
+	}
+	stream, err := p.OpenTerminal(attachCtx, app.SessionRef{ID: "s1", Native: "n1"}, openOpts)
 	if err != nil {
 		t.Fatalf("OpenTerminal: %v", err)
 	}
@@ -186,29 +233,33 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 		})
 	}()
 
-	var firstRestart, secondRestart bool
+	var firstChunk, secondChunk app.TerminalScreen
 	for i := 0; got.Len() < len(big); i++ {
 		sc := <-screens
 		switch i {
 		case 0:
-			firstRestart = sc.Restart
+			firstChunk = sc
 		case 1:
-			secondRestart = sc.Restart
+			secondChunk = sc
 		}
 		if !sc.Running || sc.Shell != "agy" {
 			t.Fatalf("unexpected initial screen: running=%v shell=%q", sc.Running, sc.Shell)
 		}
 		got.Write(sc.Data)
 	}
-	if !firstRestart || secondRestart {
-		t.Fatalf("restart flags = (%v, %v), want (true, false)", firstRestart, secondRestart)
+	if !firstChunk.Restart || secondChunk.Restart {
+		t.Fatalf("restart flags = (%v, %v), want (true, false)", firstChunk.Restart, secondChunk.Restart)
+	}
+	if firstChunk.Cols != 80 || firstChunk.Rows != 24 || !firstChunk.Leader || secondChunk.Cols != 0 || secondChunk.Rows != 0 {
+		t.Fatalf("chunk size notices = (%dx%d leader=%v, %dx%d), want (80x24 leader=true, 0x0)",
+			firstChunk.Cols, firstChunk.Rows, firstChunk.Leader, secondChunk.Cols, secondChunk.Rows)
 	}
 	if !bytes.Equal(got.Bytes(), big) {
 		t.Fatalf("reconstructed %d bytes, want %d", got.Len(), len(big))
 	}
 
-	// Reject out-of-bounds input and resize.
-	if err := stream.Write(attachCtx, make([]byte, app.MaxTerminalInput+1)); err == nil {
+	// Reject out-of-bounds input, resize, and display facts.
+	if err := stream.Write(attachCtx, make([]byte, app.MaxTerminalInput+1), false); err == nil {
 		t.Fatal("oversized Write should fail")
 	}
 	if err := stream.Resize(attachCtx, 0, 24, false); err == nil {
@@ -217,15 +268,35 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	if err := stream.Resize(attachCtx, app.MaxTerminalDimension+1, 24, false); err == nil {
 		t.Fatal("oversized Resize should fail")
 	}
+	if err := stream.UpdateFacts(attachCtx, app.TerminalFacts{Display: app.TerminalDisplay{FG: "bad"}}); err == nil {
+		t.Fatal("invalid color UpdateFacts should fail")
+	}
 
-	// Working input, typing resize, and release.
+	// Working input (human + automatic), typing resize, focus, facts, and release.
 	if err := stream.Resize(attachCtx, 120, 40, true); err != nil {
 		t.Fatalf("Resize: %v", err)
 	}
 	if err := stream.ReleaseSize(attachCtx); err != nil {
 		t.Fatalf("ReleaseSize: %v", err)
 	}
-	if err := stream.Write(attachCtx, []byte("hello")); err != nil {
+	if err := stream.Focus(attachCtx, true); err != nil {
+		t.Fatalf("Focus: %v", err)
+	}
+	wantFacts := app.TerminalFacts{
+		Display: app.TerminalDisplay{FG: "#111111", BG: "#fefefe", Cursor: "#111111", CellWidth: 9, CellHeight: 18},
+		Cols:    120,
+		Rows:    40,
+	}
+	if err := stream.UpdateFacts(attachCtx, wantFacts); err != nil {
+		t.Fatalf("UpdateFacts: %v", err)
+	}
+	if err := stream.Write(attachCtx, []byte("\x1b[?1;2c"), true); err != nil {
+		t.Fatalf("automatic Write: %v", err)
+	}
+	if autoEcho := <-screens; string(autoEcho.Data) != "auto:\x1b[?1;2c" {
+		t.Fatalf("automatic echo = %q, want auto:\\x1b[?1;2c", autoEcho.Data)
+	}
+	if err := stream.Write(attachCtx, []byte("hello"), false); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	echo := <-screens
@@ -244,7 +315,13 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("ReleaseSize did not reach plugin stream")
 	}
-	if first.session.ID != "s1" || first.session.Native != "n1" || first.opts != (app.TerminalOpenOptions{Cols: 80, Rows: 24}) {
+	if gotFocus := <-first.focused; !gotFocus {
+		t.Fatalf("Focus = %v, want true", gotFocus)
+	}
+	if gotFacts := <-first.facts; gotFacts != wantFacts {
+		t.Fatalf("Facts = %+v, want %+v", gotFacts, wantFacts)
+	}
+	if first.session.ID != "s1" || first.session.Native != "n1" || first.opts != openOpts {
 		t.Fatalf("unexpected open params: session=%+v opts=%+v", first.session, first.opts)
 	}
 
@@ -262,7 +339,7 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 		t.Fatalf("Stop called %d times on detach, want 0", first.stopCount.Load())
 	}
 
-	// 2. Observe mode delivers screens while rejecting Write and Stop.
+	// 2. Observe mode delivers screens while rejecting all mutating operations.
 	obsCtx, obsDetach := context.WithCancel(ctx)
 	obsStream, err := p.OpenTerminal(obsCtx, app.SessionRef{ID: "s1", Native: "n1"}, app.TerminalOpenOptions{Cols: 80, Rows: 24, Observe: true})
 	if err != nil {
@@ -277,9 +354,23 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 			return nil
 		})
 	}()
-	<-obsScreens
-	if err := obsStream.Write(obsCtx, []byte("no")); err == nil {
+	if sc := <-obsScreens; sc.Leader {
+		t.Fatal("observer must not be leader")
+	}
+	if err := obsStream.Write(obsCtx, []byte("no"), false); err == nil {
 		t.Fatal("Write in observe mode should fail")
+	}
+	if err := obsStream.Write(obsCtx, []byte("\x1b[?1;2c"), true); err == nil {
+		t.Fatal("automatic Write in observe mode should fail")
+	}
+	if err := obsStream.Resize(obsCtx, 80, 24, false); err == nil {
+		t.Fatal("Resize in observe mode should fail")
+	}
+	if err := obsStream.Focus(obsCtx, true); err == nil {
+		t.Fatal("Focus in observe mode should fail")
+	}
+	if err := obsStream.UpdateFacts(obsCtx, wantFacts); err == nil {
+		t.Fatal("UpdateFacts in observe mode should fail")
 	}
 	if err := obsStream.Stop(obsCtx); err == nil {
 		t.Fatal("Stop in observe mode should fail")
@@ -289,7 +380,7 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 		t.Fatalf("observe detach err = %v, want context.Canceled", err)
 	}
 
-	// 3. Explicit Stop() ends cleanly with running=false.
+	// 3. Explicit Stop() ends cleanly with structured reason and exit code.
 	stream2, err := p.OpenTerminal(ctx, app.SessionRef{ID: "s1", Native: "n1"}, app.TerminalOpenOptions{Cols: 90, Rows: 30})
 	if err != nil {
 		t.Fatalf("second OpenTerminal: %v", err)
@@ -310,14 +401,15 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	if err := <-done2; err != nil {
 		t.Fatalf("stream2 err = %v, want nil", err)
 	}
+	var end app.TerminalScreen
 	var sawEnd bool
 	for len(screens2) > 0 {
 		if sc := <-screens2; !sc.Running {
-			sawEnd = true
+			end, sawEnd = sc, true
 		}
 	}
-	if !sawEnd {
-		t.Fatal("expected final running=false screen after Stop")
+	if !sawEnd || end.Reason != "exited" || end.ExitCode == nil || *end.ExitCode != 130 {
+		t.Fatalf("expected final exited(130) screen after Stop, got sawEnd=%v sc=%+v", sawEnd, end)
 	}
 }
 

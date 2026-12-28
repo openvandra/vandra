@@ -7,6 +7,8 @@ import type { BrowserPage, useBrowser } from "@/components/browser";
 import { toast } from "@/components/ui/toast";
 import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import { terminalExitStatus } from "../shared/terminalProtocol.ts";
+import type { TerminalConnectOptions } from "./SessionTerminal.tsx";
 
 const SessionTerminal = lazy(() => import("./SessionTerminal.tsx"));
 const icon = <HugeiconsIcon icon={CommandLineIcon} strokeWidth={2} />;
@@ -101,8 +103,8 @@ export function agentTerminalPage(
   update?: (page: BrowserPage) => void,
 ): BrowserPage {
   let title = t("terminal.agent");
-  const connect = ({ cols, rows, observe }: { cols: number; rows: number; observe: boolean }) =>
-    openTerminal(client, { session, native: true, cols, rows, observe });
+  const connect = ({ cols, rows, observe, history, resumed, display }: TerminalConnectOptions) =>
+    openTerminal(client, { session, native: true, cols, rows, observe, history, resumed, display });
   const page: BrowserPage = {
     id: `agent-terminal:${session}`,
     title,
@@ -121,7 +123,10 @@ export function agentTerminalPage(
             canObserve
             onScreen={(screen) => {
               const label = t("terminal.agent");
-              const next = screen.running ? label : `${label} · ${t("command.exited")}`;
+              const exit = terminalExitStatus(screen.reason, screen.exitCode, true);
+              const suffix =
+                exit.key === "terminal.exitedCode" ? t(exit.key, exit.params) : t(exit.key);
+              const next = screen.running ? label : `${label} · ${suffix}`;
               if (next === title) return;
               title = next;
               update?.({ ...page, title });

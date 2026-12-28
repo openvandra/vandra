@@ -7,6 +7,7 @@ option go_package = "github.com/openvandra/vandra/internal/apppb";
 import "vandra/app/v1/agent_manage.proto";
 import "vandra/app/v1/app.proto";
 import "vandra/app/v1/bridge.proto";
+import "vandra/app/v1/terminal.proto";
 
 // The agent plugin protocol connects a Node to an agent run as a plugin, a
 // process of its own. They speak JSON-RPC 2.0 over the plugin's standard
@@ -76,6 +77,8 @@ import "vandra/app/v1/bridge.proto";
 //   terminal-input  PluginTerminalInput, PluginEmpty     capability "terminal_stream"
 //   terminal-resize PluginTerminalResize, PluginEmpty    capability "terminal_stream"
 //   terminal-release PluginTerminalRelease, PluginEmpty  capability "terminal_stream"
+//   terminal-focus  PluginTerminalFocus, PluginEmpty     capability "terminal_stream"
+//   terminal-facts  PluginTerminalFacts, PluginEmpty     capability "terminal_stream"
 //   terminal-stop   PluginTerminalStop, PluginEmpty      capability "terminal_stream"
 //
 // A plugin answers "initialize", "turn", "transcript", "read", "stream",
@@ -1064,19 +1067,27 @@ message PluginTurnResult {
 // the terminal process.
 message PluginTerminalAttach {
   // out identifies this terminal attachment for reverse "output/terminal"
-  // calls and for terminal-input, terminal-resize, terminal-release and
-  // terminal-stop calls.
+  // calls and for terminal-input, terminal-resize, terminal-release,
+  // terminal-focus, terminal-facts and terminal-stop calls.
   string out = 1;
   PluginSessionRef session = 2;
   uint32 cols = 3;
   uint32 rows = 4;
   // observe attaches read-only without claiming PTY size or accepting input.
   bool observe = 5;
+  // Scrollback lines to include in the initial paint (main screen only).
+  uint32 history = 6;
+  // Join passively without seizing size from an active leader.
+  bool resumed = 7;
+  // Initial viewer display facts for answering program color and cell-size queries.
+  TerminalDisplay display = 8;
 }
 
 message PluginTerminalInput {
   string out = 1;
   bytes data = 2;
+  // automatic marks terminal-generated query replies (never human activity).
+  bool automatic = 3;
 }
 
 message PluginTerminalResize {
@@ -1091,6 +1102,19 @@ message PluginTerminalRelease {
   string out = 1;
 }
 
+message PluginTerminalFocus {
+  string out = 1;
+  bool focused = 2;
+}
+
+message PluginTerminalFacts {
+  string out = 1;
+  TerminalDisplay display = 2;
+  // Optional preferred grid updated without claiming size control.
+  uint32 cols = 3;
+  uint32 rows = 4;
+}
+
 message PluginTerminalStop {
   string out = 1;
 }
@@ -1101,4 +1125,13 @@ message PluginTerminalOutput {
   bool running = 3;
   bool restart = 4;
   string shell = 5;
+  // Authoritative PTY grid applied before subsequent data (0 when unchanged).
+  uint32 cols = 6;
+  uint32 rows = 7;
+  // True when this viewer currently leads PTY size control (when cols/rows > 0).
+  bool leader = 8;
+  // Structured end reason when running is false (e.g. "exited", "killed", "signaled").
+  string reason = 9;
+  // Optional process exit code when running is false and reason is "exited".
+  optional int32 exit_code = 10;
 }

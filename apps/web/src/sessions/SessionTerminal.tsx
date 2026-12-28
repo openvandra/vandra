@@ -1,24 +1,37 @@
-import { CommandLineIcon, EyeIcon, PlayIcon } from "@hugeicons/core-free-icons";
+import { CommandLineIcon, EyeIcon, PlayIcon, StopIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { openWorkspaceTerminal } from "@vandra/app";
 import type { Terminal } from "@xterm/xterm";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { StatusMark } from "@/components/status-mark";
 import { ViewerStatusBar, ViewerStatusButton, ViewerStatusText } from "@/components/viewer";
 import { useTouchFirst } from "@/hooks/use-touch-first";
 import { useMasking } from "../shared/Masked.tsx";
 import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
-import { TerminalSurface } from "../shared/TerminalSurface.tsx";
+import { type TerminalInputHandler, TerminalSurface } from "../shared/TerminalSurface.tsx";
+import {
+  isFocusReport,
+  TERMINAL_DEFAULT_SCROLLBACK,
+  TERMINAL_MAX_DIMENSION,
+  TERMINAL_MAX_INPUT_BYTES,
+  TERMINAL_MAX_PENDING_INPUTS,
+  TERMINAL_NATIVE_MAX_COLS,
+  TERMINAL_NATIVE_MAX_ROWS,
+  type TerminalDisplayFacts,
+  terminalExitStatus,
+} from "../shared/terminalProtocol.ts";
 
 type Connection = Awaited<ReturnType<typeof openWorkspaceTerminal>>;
 
-type TerminalConnectOptions = { cols: number; rows: number; observe: boolean };
-
-const defaultScrollback = 1500;
-const maxTerminalDimension = 1000;
-const nativeMaxCols = 320;
-const nativeMaxRows = 120;
+export type TerminalConnectOptions = {
+  cols: number;
+  rows: number;
+  observe: boolean;
+  history: number;
+  resumed: boolean;
+  display: TerminalDisplayFacts;
+};
 
 export default function SessionTerminal({
   connect,
@@ -36,18 +49,25 @@ export default function SessionTerminal({
   onScreen?: (screen: Awaited<ReturnType<Connection["next"]>>) => void;
 }) {
   const [retry, setRetry] = useState(0);
+  const [resumed, setResumed] = useState(false);
   const [observe, setObserve] = useState(false);
+  const [lockedSize, setLockedSize] = useState<{ cols: number; rows: number } | null>(null);
   const touchFirst = useTouchFirst();
   const hidden = useMasking();
   const [state, setState] = useState<"connecting" | "running" | "closed" | "error">("connecting");
   const [error, setError] = useState("");
   const [shell, setShell] = useState("");
+  const [exitReason, setExitReason] = useState("");
+  const [exitCode, setExitCode] = useState<number | undefined>(undefined);
+  const activeSend = useRef<((action: Parameters<Connection["send"]>[0]) => void) | null>(null);
+  const activeTerminal = useRef<Terminal | null>(null);
   const attach = useCallback(
-    (terminal: Terminal, onInput: Terminal["onData"]) => {
+    (terminal: Terminal, onInput: TerminalInputHandler, getDisplay: () => TerminalDisplayFacts) => {
       let live = true;
       let conn: Connection | undefined;
       let pending = 0;
       let typing = false;
+      activeTerminal.current = terminal;
       const fail = (e: unknown) => {
         if (!live) return;
         live = false;
@@ -58,7 +78,7 @@ export default function SessionTerminal({
       };
       const send = (action: Parameters<Connection["send"]>[0]) => {
         if (!conn || observe || terminal.options.disableStdin) return;
-        if (pending >= 32) {
+        if (pending >= TERMINAL_MAX_PENDING_INPUTS) {
           fail(t("terminal.inputLimit"));
           return;
         }
@@ -68,31 +88,53 @@ export default function SessionTerminal({
           .catch(fail)
           .finally(() => pending--);
       };
-      const input = onInput((data) => {
+      activeSend.current = send;
+      const input = onInput((data, automatic) => {
         if (observe) return;
+        if (canObserve && automatic && isFocusReport(data)) return;
         const bytes = new TextEncoder().encode(data);
-        for (let i = 0; i < bytes.length; i += 16384)
-          send({ case: "data", value: bytes.subarray(i, i + 16384) });
+        const actionCase = canObserve && automatic ? "automatic" : "data";
+        for (let i = 0; i < bytes.length; i += TERMINAL_MAX_INPUT_BYTES) {
+          send({
+            case: actionCase,
+            value: bytes.subarray(i, i + TERMINAL_MAX_INPUT_BYTES),
+          });
+        }
       });
       const resize = terminal.onResize(({ cols, rows }) =>
         send({ case: "size", value: { cols, rows, ...(typing ? { typing: true } : {}) } }),
       );
-      const textarea = canObserve && !observe && touchFirst ? terminal.textarea : undefined;
+      const textarea = canObserve && !observe ? terminal.textarea : undefined;
       const onFocus = () => {
-        typing = true;
-        send({ case: "size", value: { cols: terminal.cols, rows: terminal.rows, typing: true } });
+        if (touchFirst) {
+          typing = true;
+          send({ case: "size", value: { cols: terminal.cols, rows: terminal.rows, typing: true } });
+        }
+        send({ case: "focus", value: true });
       };
       const onBlur = () => {
-        if (!typing) return;
-        typing = false;
-        send({ case: "release", value: true });
+        if (typing) {
+          typing = false;
+          send({ case: "release", value: true });
+        }
+        send({ case: "focus", value: false });
       };
       textarea?.addEventListener("focus", onFocus);
       textarea?.addEventListener("blur", onBlur);
       setState("connecting");
+      setExitReason("");
+      setExitCode(undefined);
+      setLockedSize(null);
       void (async () => {
         try {
-          const opened = { cols: terminal.cols, rows: terminal.rows, observe };
+          const opened: TerminalConnectOptions = {
+            cols: terminal.cols,
+            rows: terminal.rows,
+            observe,
+            history: keepScrollback ? TERMINAL_DEFAULT_SCROLLBACK : 0,
+            resumed,
+            display: getDisplay(),
+          };
           conn = await connect(opened);
           if (!live) return conn.end();
           let first = true;
@@ -100,12 +142,29 @@ export default function SessionTerminal({
             const screen = await conn.next();
             if (!live) return;
             onScreen?.(screen);
+            // Apply authoritative PTY grid in-band before consuming subsequent bytes.
+            if (canObserve && screen.cols > 0 && screen.rows > 0) {
+              if (observe || !screen.leader) {
+                const cols = Math.min(TERMINAL_MAX_DIMENSION, screen.cols);
+                const rows = Math.min(TERMINAL_MAX_DIMENSION, screen.rows);
+                if (terminal.cols !== cols || terminal.rows !== rows) {
+                  terminal.resize(cols, rows);
+                }
+                setLockedSize({ cols, rows });
+              } else {
+                setLockedSize(null);
+              }
+            }
             if (screen.restart) terminal.reset();
             if (screen.data.length)
               await new Promise<void>((resolve) => terminal.write(screen.data, resolve));
             if (!live) return;
             terminal.options.disableStdin = observe || !screen.running;
             setShell(screen.shell);
+            if (!screen.running) {
+              setExitReason(screen.reason);
+              setExitCode(screen.exitCode);
+            }
             setState(screen.running ? "running" : "closed");
             if (native && !screen.running) {
               conn.end();
@@ -131,6 +190,8 @@ export default function SessionTerminal({
       })();
       return () => {
         live = false;
+        activeSend.current = null;
+        activeTerminal.current = null;
         textarea?.removeEventListener("focus", onFocus);
         textarea?.removeEventListener("blur", onBlur);
         conn?.end();
@@ -138,8 +199,38 @@ export default function SessionTerminal({
         input.dispose();
       };
     },
-    [connect, onScreen, native, initialSize, canObserve, observe, touchFirst],
+    [
+      connect,
+      onScreen,
+      native,
+      keepScrollback,
+      initialSize,
+      canObserve,
+      observe,
+      resumed,
+      touchFirst,
+    ],
   );
+  const handleDisplayChange = useCallback(
+    (display: TerminalDisplayFacts) => {
+      if (!canObserve || observe) return;
+      const terminal = activeTerminal.current;
+      activeSend.current?.({
+        case: "facts",
+        value: {
+          display,
+          cols: terminal?.cols ?? 0,
+          rows: terminal?.rows ?? 0,
+        },
+      });
+    },
+    [canObserve, observe],
+  );
+  const exitStatus = terminalExitStatus(exitReason, exitCode, native);
+  const closedLabel =
+    exitStatus.key === "terminal.exitedCode"
+      ? t(exitStatus.key, exitStatus.params)
+      : t(exitStatus.key);
   const status =
     state === "error"
       ? privateText(error, hidden)
@@ -147,7 +238,7 @@ export default function SessionTerminal({
         ? t(observe ? "terminal.observing" : "command.running")
         : state === "connecting"
           ? t("terminal.connecting")
-          : t(native ? "command.exited" : "terminal.closed");
+          : closedLabel;
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -155,10 +246,12 @@ export default function SessionTerminal({
         <div inert={hidden} className={hidden ? "invisible h-full" : "h-full"}>
           <TerminalSurface
             key={`${retry}:${observe ? 1 : 0}`}
-            scrollback={native && !keepScrollback ? 0 : defaultScrollback}
-            maxCols={native && !keepScrollback ? nativeMaxCols : maxTerminalDimension}
-            maxRows={native && !keepScrollback ? nativeMaxRows : maxTerminalDimension}
+            scrollback={native && !keepScrollback ? 0 : TERMINAL_DEFAULT_SCROLLBACK}
+            maxCols={native && !keepScrollback ? TERMINAL_NATIVE_MAX_COLS : TERMINAL_MAX_DIMENSION}
+            maxRows={native && !keepScrollback ? TERMINAL_NATIVE_MAX_ROWS : TERMINAL_MAX_DIMENSION}
+            lockedSize={lockedSize}
             onReady={attach}
+            onDisplayChange={handleDisplayChange}
           />
         </div>
         {hidden && <div className="absolute inset-0 flex items-center justify-center">***</div>}
@@ -178,13 +271,29 @@ export default function SessionTerminal({
 
         <span className="ms-auto flex items-center gap-1">
           {canObserve && state === "running" && (
-            <ViewerStatusButton onClick={() => setObserve((v) => !v)}>
+            <ViewerStatusButton
+              onClick={() => {
+                setResumed(false);
+                setObserve((v) => !v);
+              }}
+            >
               <HugeiconsIcon icon={observe ? CommandLineIcon : EyeIcon} strokeWidth={2} />
               {t(observe ? "terminal.interact" : "terminal.observe")}
             </ViewerStatusButton>
           )}
+          {canObserve && !observe && state === "running" && (
+            <ViewerStatusButton onClick={() => activeSend.current?.({ case: "stop", value: true })}>
+              <HugeiconsIcon icon={StopIcon} strokeWidth={2} />
+              {t("terminal.stop")}
+            </ViewerStatusButton>
+          )}
           {(state === "error" || (native && state === "closed")) && (
-            <ViewerStatusButton onClick={() => setRetry((n) => n + 1)}>
+            <ViewerStatusButton
+              onClick={() => {
+                setResumed(true);
+                setRetry((n) => n + 1);
+              }}
+            >
               <HugeiconsIcon icon={PlayIcon} strokeWidth={2} />
               {t("terminal.reconnect")}
             </ViewerStatusButton>

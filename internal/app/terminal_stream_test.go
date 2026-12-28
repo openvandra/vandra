@@ -19,6 +19,11 @@ type liveResize struct {
 	typing     bool
 }
 
+type liveWrite struct {
+	data      []byte
+	automatic bool
+}
+
 type liveTerminalTestAgent struct {
 	*gate
 	mu      sync.Mutex
@@ -29,9 +34,11 @@ func (a *liveTerminalTestAgent) OpenTerminal(_ context.Context, s SessionRef, op
 	st := &liveTestStream{
 		session:  s,
 		opts:     opts,
-		wrote:    make(chan []byte, 4),
+		wrote:    make(chan liveWrite, 8),
 		resized:  make(chan liveResize, 4),
 		released: make(chan struct{}, 4),
+		focused:  make(chan bool, 4),
+		facts:    make(chan TerminalFacts, 4),
 		stopped:  make(chan struct{}),
 		closed:   make(chan struct{}),
 	}
@@ -44,9 +51,11 @@ func (a *liveTerminalTestAgent) OpenTerminal(_ context.Context, s SessionRef, op
 type liveTestStream struct {
 	session   SessionRef
 	opts      TerminalOpenOptions
-	wrote     chan []byte
+	wrote     chan liveWrite
 	resized   chan liveResize
 	released  chan struct{}
+	focused   chan bool
+	facts     chan TerminalFacts
 	stopped   chan struct{}
 	closed    chan struct{}
 	stopOnce  sync.Once
@@ -55,27 +64,40 @@ type liveTestStream struct {
 }
 
 func (s *liveTestStream) Stream(ctx context.Context, send func(TerminalScreen) error) error {
-	if err := send(TerminalScreen{Data: []byte("ready"), Running: true, Restart: true, Shell: "agy"}); err != nil {
+	if err := send(TerminalScreen{
+		Data:    []byte("ready"),
+		Running: true,
+		Restart: true,
+		Shell:   "agy",
+		Cols:    96,
+		Rows:    28,
+		Leader:  !s.opts.Observe,
+	}); err != nil {
 		return err
 	}
 	for {
 		select {
-		case data := <-s.wrote:
-			if err := send(TerminalScreen{Data: append([]byte("got:"), data...), Running: true, Shell: "agy"}); err != nil {
+		case w := <-s.wrote:
+			prefix := "got:"
+			if w.automatic {
+				prefix = "auto:"
+			}
+			if err := send(TerminalScreen{Data: append([]byte(prefix), w.data...), Running: true, Shell: "agy"}); err != nil {
 				return err
 			}
 		case <-s.stopped:
-			return nil
+			code := int32(0)
+			return send(TerminalScreen{Running: false, Shell: "agy", Reason: "killed", ExitCode: &code})
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		}
 	}
 }
 
-func (s *liveTestStream) Write(ctx context.Context, data []byte) error {
+func (s *liveTestStream) Write(ctx context.Context, data []byte, automatic bool) error {
 	cp := append([]byte(nil), data...)
 	select {
-	case s.wrote <- cp:
+	case s.wrote <- liveWrite{data: cp, automatic: automatic}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -94,6 +116,24 @@ func (s *liveTestStream) Resize(ctx context.Context, cols, rows int, typing bool
 func (s *liveTestStream) ReleaseSize(ctx context.Context) error {
 	select {
 	case s.released <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *liveTestStream) Focus(ctx context.Context, focused bool) error {
+	select {
+	case s.focused <- focused:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *liveTestStream) UpdateFacts(ctx context.Context, facts TerminalFacts) error {
+	select {
+	case s.facts <- facts:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -145,16 +185,28 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 	if err := f.doAs(member, "session.create", &apppb.CreateSession{Agent: "gate", Id: sidA, Cwd: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
-	openReq, err := proto.Marshal(&apppb.TerminalOpen{Session: sidA, Native: true, Cols: 96, Rows: 28})
+	openReq, err := proto.Marshal(&apppb.TerminalOpen{
+		Session: sidA,
+		Native:  true,
+		Cols:    96,
+		Rows:    28,
+		History: 1500,
+		Resumed: true,
+		Display: &apppb.TerminalDisplay{Fg: "#e6e6e6", Bg: "#1a1a1a", Cursor: "#e6e6e6", CellWidth: 8, CellHeight: 16},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Partial, out-of-range, or workspace observe requests are rejected.
+	// Partial, out-of-range, invalid display, or workspace observe requests are rejected.
 	for _, bad := range []*apppb.TerminalOpen{
 		{Session: sidA, Native: true, Cols: 80},
 		{Session: sidA, Native: true, Rows: 24},
 		{Session: sidA, Native: true, Cols: MaxTerminalDimension + 1, Rows: 24},
+		{Session: sidA, Native: true, History: MaxTerminalHistory + 1},
+		{Session: sidA, Native: true, Display: &apppb.TerminalDisplay{Fg: "red"}},
+		{Session: sidA, Native: true, Display: &apppb.TerminalDisplay{CellWidth: 8}},
+		{Session: sidA, Native: true, Display: &apppb.TerminalDisplay{CellWidth: MaxTerminalCellPixels + 1, CellHeight: 16}},
 		{Session: sidA, Observe: true},
 	} {
 		b, _ := proto.Marshal(bad)
@@ -199,36 +251,57 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 	}
 
 	first := readScreen(ch)
-	if string(first.Data) != "ready" || !first.Running || !first.Restart || first.Shell != "agy" {
+	if string(first.Data) != "ready" || !first.Running || !first.Restart || first.Shell != "agy" || first.Cols != 96 || first.Rows != 28 || !first.Leader {
 		t.Fatalf("initial screen = %+v", first)
 	}
 
-	// A second permanent device can attach concurrently in observe mode; writes are rejected.
+	// A second permanent device can attach concurrently in observe mode; mutating frames are rejected.
 	secondMember := peerOf(4, keywire.RoleMember)
 	devices.stand(secondMember.Key.String(), "member")
 	obsReq, _ := proto.Marshal(&apppb.TerminalOpen{Session: sidA, Native: true, Cols: 48, Rows: 20, Observe: true})
-	chObs := newPipeChannel()
-	doneObs := make(chan error, 1)
-	go func() { doneObs <- f.app.viewTerminal(ctx, secondMember, obsReq, chObs) }()
-	if sc := readScreen(chObs); string(sc.Data) != "ready" || !sc.Running {
-		t.Fatalf("observe viewer initial screen = %+v", sc)
-	}
-	badWrite, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Data{Data: []byte("blocked")}})
-	chObs.toServer <- badWrite
-	if err := <-doneObs; err == nil {
-		t.Fatal("observe viewer write should be rejected")
-	} else {
-		var r *state.Rejection
-		if !errors.As(err, &r) || r.Code != "invalid" {
-			t.Fatalf("observe write err = %v, want invalid", err)
+	for _, blocked := range []*apppb.TerminalInput{
+		{Action: &apppb.TerminalInput_Data{Data: []byte("blocked")}},
+		{Action: &apppb.TerminalInput_Automatic{Automatic: []byte("\x1b[?1;2c")}},
+		{Action: &apppb.TerminalInput_Focus{Focus: true}},
+		{Action: &apppb.TerminalInput_Size{Size: &apppb.TerminalSize{Cols: 48, Rows: 20}}},
+		{Action: &apppb.TerminalInput_Stop{Stop: true}},
+	} {
+		chObs := newPipeChannel()
+		doneObs := make(chan error, 1)
+		go func() { doneObs <- f.app.viewTerminal(ctx, secondMember, obsReq, chObs) }()
+		if sc := readScreen(chObs); string(sc.Data) != "ready" || !sc.Running || sc.Leader {
+			t.Fatalf("observe viewer initial screen = %+v", sc)
+		}
+		frame, _ := proto.Marshal(blocked)
+		chObs.toServer <- frame
+		if err := <-doneObs; err == nil {
+			t.Fatalf("observe viewer action %T should be rejected", blocked.Action)
+		} else {
+			var r *state.Rejection
+			if !errors.As(err, &r) || r.Code != "invalid" {
+				t.Fatalf("observe action %T err = %v, want invalid", blocked.Action, err)
+			}
 		}
 	}
 
-	// Typing resize + release + input forwarded cleanly to the first viewer's stream.
+	// Typing resize, release, focus, facts, automatic reply, and human input forwarded cleanly.
 	sizeFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Size{Size: &apppb.TerminalSize{Cols: 110, Rows: 35, Typing: true}}})
 	ch.toServer <- sizeFrame
 	releaseFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Release{Release: true}})
 	ch.toServer <- releaseFrame
+	focusFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Focus{Focus: true}})
+	ch.toServer <- focusFrame
+	factsFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Facts{Facts: &apppb.TerminalFacts{
+		Display: &apppb.TerminalDisplay{Fg: "#111111", Bg: "#ffffff", Cursor: "#111111", CellWidth: 9, CellHeight: 18},
+		Cols:    110,
+		Rows:    35,
+	}}})
+	ch.toServer <- factsFrame
+	autoFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Automatic{Automatic: []byte("\x1b[?1;2c")}})
+	ch.toServer <- autoFrame
+	if autoEcho := readScreen(ch); string(autoEcho.Data) != "auto:\x1b[?1;2c" {
+		t.Fatalf("automatic echo = %q, want auto:\\x1b[?1;2c", autoEcho.Data)
+	}
 	dataFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Data{Data: []byte("ping")}})
 	ch.toServer <- dataFrame
 	echo := readScreen(ch)
@@ -238,13 +311,16 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 
 	liveAgent.mu.Lock()
 	st1 := liveAgent.streams[0]
-	stObs := liveAgent.streams[1]
 	liveAgent.mu.Unlock()
-	if st1.opts != (TerminalOpenOptions{Cols: 96, Rows: 28}) {
-		t.Fatalf("initial opts = %+v, want {96 28 false}", st1.opts)
+	wantOpts := TerminalOpenOptions{
+		Cols:    96,
+		Rows:    28,
+		History: 1500,
+		Resumed: true,
+		Display: TerminalDisplay{FG: "#e6e6e6", BG: "#1a1a1a", Cursor: "#e6e6e6", CellWidth: 8, CellHeight: 16},
 	}
-	if !stObs.opts.Observe || stObs.opts.Cols != 48 || stObs.opts.Rows != 20 {
-		t.Fatalf("observe opts = %+v", stObs.opts)
+	if st1.opts != wantOpts {
+		t.Fatalf("initial opts = %+v, want %+v", st1.opts, wantOpts)
 	}
 	if got := <-st1.resized; got != (liveResize{cols: 110, rows: 35, typing: true}) {
 		t.Fatalf("resize = %+v, want {110 35 true}", got)
@@ -253,6 +329,17 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 	case <-st1.released:
 	case <-time.After(time.Second):
 		t.Fatal("release frame did not reach stream")
+	}
+	if gotFocus := <-st1.focused; !gotFocus {
+		t.Fatalf("focus = %v, want true", gotFocus)
+	}
+	wantFacts := TerminalFacts{
+		Display: TerminalDisplay{FG: "#111111", BG: "#ffffff", Cursor: "#111111", CellWidth: 9, CellHeight: 18},
+		Cols:    110,
+		Rows:    35,
+	}
+	if gotFacts := <-st1.facts; gotFacts != wantFacts {
+		t.Fatalf("facts = %+v, want %+v", gotFacts, wantFacts)
 	}
 
 	// Closing viewer detaches cleanly without stopping the underlying process.
@@ -265,7 +352,7 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 		t.Fatalf("Stop called %d times on detach, want 0", st1.stopCount.Load())
 	}
 
-	// Reattach and send Stop: Node emits final Running=false frame when Stream returns nil.
+	// Reattach and send Stop: Node forwards structured end reason and exit code.
 	ch2 := newPipeChannel()
 	done2 := make(chan error, 1)
 	go func() { done2 <- f.app.viewTerminal(ctx, member, openReq, ch2) }()
@@ -273,15 +360,31 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 	stopFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Stop{Stop: true}})
 	ch2.toServer <- stopFrame
 	end := readScreen(ch2)
-	if end.Running {
-		t.Fatalf("expected running=false after stop, got %+v", end)
+	if end.Running || end.Reason != "killed" || end.ExitCode == nil || *end.ExitCode != 0 {
+		t.Fatalf("expected killed exit screen after stop, got %+v", end)
 	}
 	if err := <-done2; err != nil {
 		t.Fatalf("stop err = %v, want nil", err)
 	}
 
-	// Archived session refuses live terminal attach.
+	// Archiving disconnects already-attached plugin terminal viewers and rejects new ones.
+	retireCtx, stopRetire := context.WithCancel(ctx)
+	defer stopRetire()
+	go f.app.retireArchivedTerminals(retireCtx)
+	ch3 := newPipeChannel()
+	done3 := make(chan error, 1)
+	go func() { done3 <- f.app.viewTerminal(ctx, member, openReq, ch3) }()
+	_ = readScreen(ch3)
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
+	select {
+	case err := <-done3:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("active viewer archive err = %v, want context.Canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("active plugin terminal viewer was not disconnected on archive")
+	}
+
 	err = f.app.viewTerminal(ctx, member, openReq, newPipeChannel())
 	var r *state.Rejection
 	if !errors.As(err, &r) || r.Code != "invalid" {

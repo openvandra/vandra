@@ -214,6 +214,18 @@ func (c *check) terminalStream(ctx context.Context, s app.SessionRef) {
 		c.r.fail("terminal_stream", "resize failed: %v", err)
 		return
 	}
+	if err := stream.Focus(streamCtx, true); err != nil {
+		c.r.fail("terminal_stream", "focus failed: %v", err)
+		return
+	}
+	if err := stream.UpdateFacts(streamCtx, app.TerminalFacts{
+		Display: app.TerminalDisplay{FG: "#e6e6e6", BG: "#1a1a1a", Cursor: "#e6e6e6", CellWidth: 8, CellHeight: 16},
+		Cols:    100,
+		Rows:    30,
+	}); err != nil {
+		c.r.fail("terminal_stream", "facts failed: %v", err)
+		return
+	}
 	if err := stream.ReleaseSize(streamCtx); err != nil {
 		c.r.fail("terminal_stream", "release failed: %v", err)
 		return

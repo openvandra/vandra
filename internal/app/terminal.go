@@ -21,14 +21,27 @@ import (
 )
 
 const (
-	// MaxTerminalInput bounds one input write forwarded to a live terminal.
+	// MaxTerminalInput bounds one input write forwarded to a live terminal
+	// (matches herdr-core's 16 KiB stream chunk).
 	MaxTerminalInput = 16 << 10
-	// MaxTerminalOutput bounds one screen update pushed from a plugin terminal.
+	// MaxTerminalOutput bounds one screen update pushed from a plugin terminal
+	// (matches herdr's 64 KiB watch credit).
 	MaxTerminalOutput = 64 << 10
-	// MaxTerminalDimension bounds terminal columns and rows (matching herdr's 1000 cap).
+	// MaxTerminalDimension bounds terminal columns and rows (matches herdr's 1000 cap).
 	MaxTerminalDimension = 1000
+	// MaxTerminalHistory bounds scrollback lines requested on attach.
+	MaxTerminalHistory = 10000
+	// MaxTerminalCellPixels bounds reported cell pixel dimensions in Display facts.
+	MaxTerminalCellPixels = 1000
 	// MaxTerminalShellName bounds the shell/program label reported by a terminal screen.
 	MaxTerminalShellName = 256
+	// MaxTerminalReason bounds the structured end reason reported by a terminal screen.
+	MaxTerminalReason = 64
+	// MaxTerminalViewers bounds concurrent terminal viewers per Node
+	// (matches herdr's 32 parked hold cap).
+	MaxTerminalViewers = 32
+	// terminalInputWireSlack covers protobuf envelope overhead beyond MaxTerminalInput.
+	terminalInputWireSlack = 64
 )
 
 // TerminalAgent runs only in its interactive CLI, in a project's session PTY.
@@ -38,12 +51,35 @@ type TerminalAgent interface {
 	TerminalResumeFlag() string
 }
 
+// TerminalDisplay reports a viewer's colors (#rrggbb) and cell size in pixels
+// for answering program color and geometry queries.
+type TerminalDisplay struct {
+	FG         string
+	BG         string
+	Cursor     string
+	CellWidth  int
+	CellHeight int
+}
+
+// TerminalFacts carries updated viewer display facts and an optional preferred
+// grid (updated without claiming size control).
+type TerminalFacts struct {
+	Display TerminalDisplay
+	Cols    int
+	Rows    int
+}
+
 // TerminalScreen is one screen update from a plugin-hosted live terminal.
 type TerminalScreen struct {
-	Data    []byte
-	Running bool
-	Restart bool
-	Shell   string
+	Data     []byte
+	Running  bool
+	Restart  bool
+	Shell    string
+	Cols     int
+	Rows     int
+	Leader   bool
+	Reason   string
+	ExitCode *int32
 }
 
 // TerminalOpenOptions configures a viewer's attachment to a plugin terminal.
@@ -51,6 +87,54 @@ type TerminalOpenOptions struct {
 	Cols    int
 	Rows    int
 	Observe bool
+	History int
+	Resumed bool
+	Display TerminalDisplay
+}
+
+// ValidateTerminalDisplay checks hex colors (#rrggbb) and cell pixel bounds.
+func ValidateTerminalDisplay(d TerminalDisplay) error {
+	for _, c := range []string{d.FG, d.BG, d.Cursor} {
+		if c != "" && !isHexColor(c) {
+			return invalid("invalid terminal display color")
+		}
+	}
+	if d.CellWidth < 0 || d.CellHeight < 0 || d.CellWidth > MaxTerminalCellPixels || d.CellHeight > MaxTerminalCellPixels || (d.CellWidth == 0) != (d.CellHeight == 0) {
+		return invalid("invalid terminal display cell size")
+	}
+	return nil
+}
+
+// ValidateTerminalOpenOptions checks initial attach bounds.
+func ValidateTerminalOpenOptions(opts TerminalOpenOptions) error {
+	if opts.Cols < 0 || opts.Rows < 0 || opts.Cols > MaxTerminalDimension || opts.Rows > MaxTerminalDimension || (opts.Cols == 0) != (opts.Rows == 0) {
+		return invalid("invalid terminal size")
+	}
+	if opts.History < 0 || opts.History > MaxTerminalHistory {
+		return invalid("invalid terminal history")
+	}
+	return ValidateTerminalDisplay(opts.Display)
+}
+
+// ValidateTerminalFacts checks updated display facts and optional preferred grid.
+func ValidateTerminalFacts(f TerminalFacts) error {
+	if f.Cols < 0 || f.Rows < 0 || f.Cols > MaxTerminalDimension || f.Rows > MaxTerminalDimension || (f.Cols == 0) != (f.Rows == 0) {
+		return invalid("invalid terminal size")
+	}
+	return ValidateTerminalDisplay(f.Display)
+}
+
+func isHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for i := 1; i < 7; i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // TerminalStream is one viewer's attachment to a plugin-hosted live terminal.
@@ -58,9 +142,11 @@ type TerminalOpenOptions struct {
 // explicitly terminates the terminal process.
 type TerminalStream interface {
 	Stream(ctx context.Context, send func(TerminalScreen) error) error
-	Write(ctx context.Context, data []byte) error
+	Write(ctx context.Context, data []byte, automatic bool) error
 	Resize(ctx context.Context, cols, rows int, typing bool) error
 	ReleaseSize(ctx context.Context) error
+	Focus(ctx context.Context, focused bool) error
+	UpdateFacts(ctx context.Context, facts TerminalFacts) error
 	Stop(ctx context.Context) error
 	Close() error
 }
@@ -69,6 +155,46 @@ type TerminalStream interface {
 // hosted by its plugin alongside the structured conversation.
 type TerminalStreamer interface {
 	OpenTerminal(ctx context.Context, s SessionRef, opts TerminalOpenOptions) (TerminalStream, error)
+}
+
+type pluginTerminalTrack struct {
+	mu      sync.Mutex
+	next    uint64
+	viewers map[string]map[uint64]context.CancelFunc
+}
+
+func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) func() {
+	t.mu.Lock()
+	if t.viewers == nil {
+		t.viewers = make(map[string]map[uint64]context.CancelFunc)
+	}
+	t.next++
+	id := t.next
+	if t.viewers[sessionID] == nil {
+		t.viewers[sessionID] = make(map[uint64]context.CancelFunc)
+	}
+	t.viewers[sessionID][id] = cancel
+	t.mu.Unlock()
+	return func() {
+		t.mu.Lock()
+		if m := t.viewers[sessionID]; m != nil {
+			delete(m, id)
+			if len(m) == 0 {
+				delete(t.viewers, sessionID)
+			}
+		}
+		t.mu.Unlock()
+	}
+}
+
+func (t *pluginTerminalTrack) retire(sessionID string) {
+	t.mu.Lock()
+	m := t.viewers[sessionID]
+	delete(t.viewers, sessionID)
+	t.mu.Unlock()
+	for _, cancel := range m {
+		cancel()
+	}
 }
 
 const terminalPrompts = "terminal-prompts"
@@ -115,10 +241,18 @@ func (a *App) openAgentTerminal(ctx context.Context, id string, opts TerminalOpe
 }
 
 func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOpenOptions, ch state.Channel) error {
+	if err := ValidateTerminalOpenOptions(opts); err != nil {
+		return err
+	}
+	viewCtx, viewCancel := context.WithCancel(ctx)
+	defer viewCancel()
+	// Register before reading session state so a concurrent archive cannot miss this viewer.
+	untrack := a.pluginTerminals.add(id, viewCancel)
+	defer untrack()
 	var sessionRef SessionRef
 	var l *lease
 	var streamer TerminalStreamer
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.srv.Update(viewCtx, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err
@@ -153,12 +287,12 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 		return err
 	}
 	defer l.release()
-	stream, err := streamer.OpenTerminal(ctx, sessionRef, opts)
+	stream, err := streamer.OpenTerminal(viewCtx, sessionRef, opts)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stream.Close() }()
-	return followPluginTerminal(ctx, stream, opts.Observe, ch)
+	return followPluginTerminal(viewCtx, stream, opts.Observe, ch)
 }
 
 func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel) error {
@@ -176,20 +310,23 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 			case <-ctx.Done():
 				return ctx.Err()
 			}
+			if observe {
+				return invalid("terminal is in observe mode")
+			}
 			switch act := in.Action.(type) {
 			case *apppb.TerminalInput_Data:
-				if observe {
-					return invalid("terminal is in observe mode")
-				}
-				return stream.Write(ctx, act.Data)
+				return stream.Write(ctx, act.Data, false)
+			case *apppb.TerminalInput_Automatic:
+				return stream.Write(ctx, act.Automatic, true)
 			case *apppb.TerminalInput_Size:
 				return stream.Resize(ctx, int(act.Size.Cols), int(act.Size.Rows), act.Size.Typing)
 			case *apppb.TerminalInput_Release:
 				return stream.ReleaseSize(ctx)
+			case *apppb.TerminalInput_Focus:
+				return stream.Focus(ctx, act.Focus)
+			case *apppb.TerminalInput_Facts:
+				return stream.UpdateFacts(ctx, terminalFactsFromProto(act.Facts))
 			case *apppb.TerminalInput_Stop:
-				if observe {
-					return invalid("terminal is in observe mode")
-				}
 				return stream.Stop(ctx)
 			}
 			return nil
@@ -203,13 +340,25 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 			if len(sc.Data) > MaxTerminalOutput {
 				return errors.New("terminal output too large")
 			}
+			if sc.Cols < 0 || sc.Rows < 0 || sc.Cols > MaxTerminalDimension || sc.Rows > MaxTerminalDimension || (sc.Cols == 0) != (sc.Rows == 0) {
+				return errors.New("invalid terminal screen size")
+			}
+			reason := sc.Reason
+			if len(reason) > MaxTerminalReason {
+				reason = reason[:MaxTerminalReason]
+			}
 			lastRunning.Store(sc.Running)
 			readyOnce.Do(func() { close(ready) })
 			return sendScreen(ctx, ch, &apppb.TerminalScreen{
-				Data:    sc.Data,
-				Running: sc.Running,
-				Restart: sc.Restart,
-				Shell:   sc.Shell,
+				Data:     sc.Data,
+				Running:  sc.Running,
+				Restart:  sc.Restart,
+				Shell:    sc.Shell,
+				Cols:     uint32(sc.Cols),
+				Rows:     uint32(sc.Rows),
+				Leader:   sc.Leader,
+				Reason:   reason,
+				ExitCode: sc.ExitCode,
 			})
 		})
 	}()
@@ -380,7 +529,7 @@ func (a *App) attachAgentTerminal(ctx context.Context, s *apppb.Session, program
 	return h, err != nil, err
 }
 
-const maxNativeTerminals = 32
+const maxNativeTerminals = MaxTerminalViewers
 
 // terminalCapacity runs under terminalLifecycle. Attach removes dead
 // sockets and may replace a reader, so only probe detached holders.
@@ -452,10 +601,14 @@ func (a *App) retireArchivedTerminals(ctx context.Context) {
 		}
 		for _, row := range batch.Rows {
 			var s apppb.Session
-			if row.Deleted || proto.Unmarshal(row.Data, &s) != nil || !s.NativeTerminal || !s.Unlisted {
+			if row.Deleted || proto.Unmarshal(row.Data, &s) != nil || !s.Unlisted {
 				continue
 			}
-			a.retireArchivedTerminal(ctx, s.Id)
+			if s.NativeTerminal {
+				a.retireArchivedTerminal(ctx, s.Id)
+			} else {
+				a.pluginTerminals.retire(s.Id)
+			}
 		}
 	}
 }

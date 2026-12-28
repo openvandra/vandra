@@ -1,32 +1,94 @@
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
+import { type IDisposable, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TerminalKeyBar } from "./TerminalKeyBar.tsx";
 import { fontFamily, symbolsFamily, terminalFont } from "./terminalFont.ts";
 import { modifiedText, terminalKey } from "./terminalKeys.ts";
+import {
+  clampCellPixels,
+  cssColorToHex,
+  isTerminalAutoReply,
+  type TerminalDisplayFacts,
+} from "./terminalProtocol.ts";
 import { terminalTheme } from "./terminalTheme.ts";
+
+export type TerminalInputHandler = (
+  listener: (data: string, automatic: boolean) => void,
+) => IDisposable;
+
+function resolveDisplayFacts(element: HTMLElement, terminal: Terminal): TerminalDisplayFacts {
+  const style = getComputedStyle(element);
+  const fg = cssColorToHex(style.color);
+  const bg = cssColorToHex(style.backgroundColor);
+  const screen = element.querySelector<HTMLElement>(".xterm-screen");
+  const rect = screen?.getBoundingClientRect();
+  const { cellWidth, cellHeight } =
+    rect && terminal.cols > 0 && terminal.rows > 0
+      ? clampCellPixels(rect.width / terminal.cols, rect.height / terminal.rows)
+      : { cellWidth: 0, cellHeight: 0 };
+  return {
+    fg,
+    bg,
+    cursor: fg,
+    cellWidth,
+    cellHeight,
+  };
+}
+
+function sameDisplay(a: TerminalDisplayFacts | null, b: TerminalDisplayFacts): boolean {
+  return (
+    a !== null &&
+    a.fg === b.fg &&
+    a.bg === b.bg &&
+    a.cursor === b.cursor &&
+    a.cellWidth === b.cellWidth &&
+    a.cellHeight === b.cellHeight
+  );
+}
 
 export function TerminalSurface({
   scrollback,
   maxCols,
   maxRows,
+  lockedSize = null,
   onReady,
+  onDisplayChange,
 }: {
   scrollback: number;
   maxCols: number;
   maxRows: number;
-  onReady: (terminal: Terminal, onInput: Terminal["onData"]) => () => void;
+  lockedSize?: { cols: number; rows: number } | null;
+  onReady: (
+    terminal: Terminal,
+    onInput: TerminalInputHandler,
+    getDisplay: () => TerminalDisplayFacts,
+  ) => () => void;
+  onDisplayChange?: (display: TerminalDisplayFacts) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const current = useRef<Terminal>(null);
   const pending = useRef(0);
+  const lockedRef = useRef(lockedSize);
+  lockedRef.current = lockedSize;
+  const onDisplayChangeRef = useRef(onDisplayChange);
+  onDisplayChangeRef.current = onDisplayChange;
+  const userInputDepth = useRef(0);
   const [pressed, setPressed] = useState(0);
   const setModifiers = useCallback((value: number) => {
     pending.current = value;
     setPressed(value);
   }, []);
+  useEffect(() => {
+    const terminal = current.current;
+    if (!terminal || !lockedSize) return;
+    const cols = Math.max(1, Math.min(maxCols, lockedSize.cols));
+    const rows = Math.max(1, Math.min(maxRows, lockedSize.rows));
+    if (terminal.cols !== cols || terminal.rows !== rows) {
+      terminal.resize(cols, rows);
+    }
+  }, [lockedSize, maxCols, maxRows]);
   useEffect(() => {
     if (!host.current || !surface.current) return;
     const frame = surface.current;
@@ -44,8 +106,16 @@ export function TerminalSurface({
       minimumContrastRatio: 4.5,
       cursorStyle: "bar",
     });
+    let lastDisplay: TerminalDisplayFacts | null = null;
+    const reportDisplay = () => {
+      const next = resolveDisplayFacts(element, terminal);
+      if (sameDisplay(lastDisplay, next)) return;
+      lastDisplay = next;
+      onDisplayChangeRef.current?.(next);
+    };
     const themeChanges = new MutationObserver(() => {
       terminal.options.theme = terminalTheme(element);
+      reportDisplay();
     });
     themeChanges.observe(document.documentElement, {
       attributes: true,
@@ -67,10 +137,43 @@ export function TerminalSurface({
           ? `${Math.max(0, visibleBottom - bounds.top)}px`
           : "";
       if (!element.clientWidth || !element.clientHeight) return;
+      const locked = lockedRef.current;
+      if (locked) {
+        const cols = Math.max(1, Math.min(maxCols, locked.cols));
+        const rows = Math.max(1, Math.min(maxRows, locked.rows));
+        if (terminal.cols !== cols || terminal.rows !== rows) terminal.resize(cols, rows);
+        reportDisplay();
+        return;
+      }
       const size = fit.proposeDimensions();
       if (size) terminal.resize(Math.min(maxCols, size.cols), Math.min(maxRows, size.rows));
+      reportDisplay();
     };
     resize();
+    // Track synchronous user DOM input events so emulator query replies
+    // (DA1/DA2, DSR, OSC 10/11, mode 2048) fired during terminal.write()
+    // can be tagged as automatic without misclassifying pasted escape text.
+    const userEvents = [
+      "keydown",
+      "keypress",
+      "input",
+      "paste",
+      "mousedown",
+      "mouseup",
+      "mousemove",
+      "wheel",
+      "touchstart",
+    ] as const;
+    const enterUserEvent = () => {
+      userInputDepth.current++;
+    };
+    const leaveUserEvent = () => {
+      userInputDepth.current = Math.max(0, userInputDepth.current - 1);
+    };
+    for (const type of userEvents) {
+      element.addEventListener(type, enterUserEvent, true);
+      element.addEventListener(type, leaveUserEvent, false);
+    }
     // A font is used once it has loaded, so that xterm measures its cells
     // in it, and in place, the shell staying attached; the icons' font as
     // well, once (it downloads only for a terminal). The newest choice wins.
@@ -96,23 +199,37 @@ export function TerminalSurface({
     viewport?.addEventListener("resize", resize);
     viewport?.addEventListener("scroll", resize);
     setModifiers(0);
-    const detach = onReady(terminal, (listen) =>
-      terminal.onData((data) => {
-        const mods = pending.current;
-        // xterm routes device replies through onData as well as keystrokes.
-        if (
-          mods &&
-          (data.length === 1 || !data.startsWith("\x1b") || data.startsWith("\x1b[200~"))
-        ) {
-          setModifiers(0);
-          listen(modifiedText(data, mods));
-          return;
-        }
-        listen(data);
-      }),
+    const getDisplay = () => {
+      const next = resolveDisplayFacts(element, terminal);
+      lastDisplay = next;
+      return next;
+    };
+    const detach = onReady(
+      terminal,
+      (listen) =>
+        terminal.onData((data) => {
+          const automatic = userInputDepth.current === 0 && isTerminalAutoReply(data);
+          const mods = pending.current;
+          // xterm routes device replies through onData as well as keystrokes.
+          if (
+            !automatic &&
+            mods &&
+            (data.length === 1 || !data.startsWith("\x1b") || data.startsWith("\x1b[200~"))
+          ) {
+            setModifiers(0);
+            listen(modifiedText(data, mods), false);
+            return;
+          }
+          listen(data, automatic);
+        }),
+      getDisplay,
     );
     return () => {
       current.current = null;
+      for (const type of userEvents) {
+        element.removeEventListener(type, enterUserEvent, true);
+        element.removeEventListener(type, leaveUserEvent, false);
+      }
       unwatchFont();
       viewport?.removeEventListener("resize", resize);
       viewport?.removeEventListener("scroll", resize);
@@ -124,7 +241,9 @@ export function TerminalSurface({
   }, [scrollback, maxCols, maxRows, onReady, setModifiers]);
   return (
     <div ref={surface} className="flex h-full min-w-0 flex-col bg-secondary dark:bg-sidebar">
-      <div className="min-h-0 flex-1 bg-inherit p-4 max-sm:p-2">
+      <div
+        className={`min-h-0 flex-1 bg-inherit p-4 max-sm:p-2 ${lockedSize ? "overflow-x-auto" : ""}`}
+      >
         <div ref={host} className="h-full bg-inherit font-mono text-2sm" />
       </div>
       <TerminalKeyBar
@@ -139,7 +258,12 @@ export function TerminalSurface({
           const bytes = terminalKey(key, pending.current, terminal.modes.applicationCursorKeysMode);
           setModifiers(0);
           terminal.focus();
-          terminal.input(bytes, true);
+          userInputDepth.current++;
+          try {
+            terminal.input(bytes, true);
+          } finally {
+            userInputDepth.current = Math.max(0, userInputDepth.current - 1);
+          }
         }}
       />
     </div>

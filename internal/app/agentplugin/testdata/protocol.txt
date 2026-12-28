@@ -704,17 +704,34 @@ message PluginTasked.known = 2 optional bool
 message PluginTasked.tasked = 1 optional bool
 message PluginTerminalAttach
 message PluginTerminalAttach.cols = 3 optional uint32
+message PluginTerminalAttach.display = 8 optional TerminalDisplay
+message PluginTerminalAttach.history = 6 optional uint32
 message PluginTerminalAttach.observe = 5 optional bool
 message PluginTerminalAttach.out = 1 optional string
+message PluginTerminalAttach.resumed = 7 optional bool
 message PluginTerminalAttach.rows = 4 optional uint32
 message PluginTerminalAttach.session = 2 optional PluginSessionRef
+message PluginTerminalFacts
+message PluginTerminalFacts.cols = 3 optional uint32
+message PluginTerminalFacts.display = 2 optional TerminalDisplay
+message PluginTerminalFacts.out = 1 optional string
+message PluginTerminalFacts.rows = 4 optional uint32
+message PluginTerminalFocus
+message PluginTerminalFocus.focused = 2 optional bool
+message PluginTerminalFocus.out = 1 optional string
 message PluginTerminalInput
+message PluginTerminalInput.automatic = 3 optional bool
 message PluginTerminalInput.data = 2 optional bytes
 message PluginTerminalInput.out = 1 optional string
 message PluginTerminalOutput
+message PluginTerminalOutput.cols = 6 optional uint32
 message PluginTerminalOutput.data = 2 optional bytes
+message PluginTerminalOutput.exitCode = 10 optional int32
+message PluginTerminalOutput.leader = 8 optional bool
 message PluginTerminalOutput.out = 1 optional string
+message PluginTerminalOutput.reason = 9 optional string
 message PluginTerminalOutput.restart = 4 optional bool
+message PluginTerminalOutput.rows = 7 optional uint32
 message PluginTerminalOutput.running = 3 optional bool
 message PluginTerminalOutput.shell = 5 optional string
 message PluginTerminalRelease
@@ -838,6 +855,12 @@ message TaskUpdate.summary = 4 optional string
 message TaskUpdate.task = 1 optional string
 message TaskUpdate.tokens = 7 optional int64
 message TaskUpdate.toolUses = 8 optional int64
+message TerminalDisplay
+message TerminalDisplay.bg = 2 optional string
+message TerminalDisplay.cellHeight = 5 optional uint32
+message TerminalDisplay.cellWidth = 4 optional uint32
+message TerminalDisplay.cursor = 3 optional string
+message TerminalDisplay.fg = 1 optional string
 message ToolCall
 message ToolCall.callId = 1 optional string
 message ToolCall.changes = 7 repeated FileChange
@@ -927,8 +950,11 @@ node-calls subagent call modelOnly session
 node-calls subagent call session
 node-calls subagent call session stateOnly
 node-calls take-over native
+node-calls terminal-attach cols display history out resumed rows session
 node-calls terminal-attach cols observe out rows session
-node-calls terminal-attach cols out rows session
+node-calls terminal-facts cols display out rows
+node-calls terminal-focus focused out
+node-calls terminal-input automatic data out
 node-calls terminal-input data out
 node-calls terminal-release out
 node-calls terminal-resize cols out rows typing

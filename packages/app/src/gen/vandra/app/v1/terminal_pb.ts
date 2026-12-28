@@ -10,7 +10,46 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/terminal.proto.
  */
 export const file_vandra_app_v1_terminal: GenFile = /*@__PURE__*/
-  fileDesc("Chx2YW5kcmEvYXBwL3YxL3Rlcm1pbmFsLnByb3RvEg12YW5kcmEuYXBwLnYxIoMBCgxUZXJtaW5hbE9wZW4SDwoHc2Vzc2lvbhgBIAEoCRINCgVzdGFydBgCIAEoCBIQCgh0ZXJtaW5hbBgDIAEoCRIOCgZuYXRpdmUYBSABKAgSDAoEY29scxgGIAEoDRIMCgRyb3dzGAcgASgNEg8KB29ic2VydmUYCCABKAhKBAgEEAUiOgoMVGVybWluYWxTaXplEgwKBGNvbHMYASABKA0SDAoEcm93cxgCIAEoDRIOCgZ0eXBpbmcYAyABKAgieQoNVGVybWluYWxJbnB1dBIOCgRkYXRhGAEgASgMSAASKwoEc2l6ZRgCIAEoCzIbLnZhbmRyYS5hcHAudjEuVGVybWluYWxTaXplSAASDgoEc3RvcBgDIAEoCEgAEhEKB3JlbGVhc2UYBCABKAhIAEIICgZhY3Rpb24iLAoOV29ya3NwYWNlU2hlbGwSCgoCaWQYASABKAkSDgoGbnVtYmVyGAIgASgNIkIKEldvcmtzcGFjZVNoZWxsTGlzdBIsCgVpdGVtcxgBIAMoCzIdLnZhbmRyYS5hcHAudjEuV29ya3NwYWNlU2hlbGwilwEKDlRlcm1pbmFsU2NyZWVuEgwKBGRhdGEYASABKAwSDwoHcnVubmluZxgCIAEoCBIPCgdyZXN0YXJ0GAMgASgIEg0KBXNoZWxsGAQgASgJEhAKCHRlcm1pbmFsGAUgASgJEjQKCXRlcm1pbmFscxgGIAEoCzIhLnZhbmRyYS5hcHAudjEuV29ya3NwYWNlU2hlbGxMaXN0Qi1aK2dpdGh1Yi5jb20vb3BlbnZhbmRyYS92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
+  fileDesc("Chx2YW5kcmEvYXBwL3YxL3Rlcm1pbmFsLnByb3RvEg12YW5kcmEuYXBwLnYxImIKD1Rlcm1pbmFsRGlzcGxheRIKCgJmZxgBIAEoCRIKCgJiZxgCIAEoCRIOCgZjdXJzb3IYAyABKAkSEgoKY2VsbF93aWR0aBgEIAEoDRITCgtjZWxsX2hlaWdodBgFIAEoDSLWAQoMVGVybWluYWxPcGVuEg8KB3Nlc3Npb24YASABKAkSDQoFc3RhcnQYAiABKAgSEAoIdGVybWluYWwYAyABKAkSDgoGbmF0aXZlGAUgASgIEgwKBGNvbHMYBiABKA0SDAoEcm93cxgHIAEoDRIPCgdvYnNlcnZlGAggASgIEg8KB2hpc3RvcnkYCSABKA0SDwoHcmVzdW1lZBgKIAEoCBIvCgdkaXNwbGF5GAsgASgLMh4udmFuZHJhLmFwcC52MS5UZXJtaW5hbERpc3BsYXlKBAgEEAUiOgoMVGVybWluYWxTaXplEgwKBGNvbHMYASABKA0SDAoEcm93cxgCIAEoDRIOCgZ0eXBpbmcYAyABKAgiXAoNVGVybWluYWxGYWN0cxIvCgdkaXNwbGF5GAEgASgLMh4udmFuZHJhLmFwcC52MS5UZXJtaW5hbERpc3BsYXkSDAoEY29scxgCIAEoDRIMCgRyb3dzGAMgASgNIs4BCg1UZXJtaW5hbElucHV0Eg4KBGRhdGEYASABKAxIABIrCgRzaXplGAIgASgLMhsudmFuZHJhLmFwcC52MS5UZXJtaW5hbFNpemVIABIOCgRzdG9wGAMgASgISAASEQoHcmVsZWFzZRgEIAEoCEgAEhMKCWF1dG9tYXRpYxgFIAEoDEgAEg8KBWZvY3VzGAYgASgISAASLQoFZmFjdHMYByABKAsyHC52YW5kcmEuYXBwLnYxLlRlcm1pbmFsRmFjdHNIAEIICgZhY3Rpb24iLAoOV29ya3NwYWNlU2hlbGwSCgoCaWQYASABKAkSDgoGbnVtYmVyGAIgASgNIkIKEldvcmtzcGFjZVNoZWxsTGlzdBIsCgVpdGVtcxgBIAMoCzIdLnZhbmRyYS5hcHAudjEuV29ya3NwYWNlU2hlbGwi+QEKDlRlcm1pbmFsU2NyZWVuEgwKBGRhdGEYASABKAwSDwoHcnVubmluZxgCIAEoCBIPCgdyZXN0YXJ0GAMgASgIEg0KBXNoZWxsGAQgASgJEhAKCHRlcm1pbmFsGAUgASgJEjQKCXRlcm1pbmFscxgGIAEoCzIhLnZhbmRyYS5hcHAudjEuV29ya3NwYWNlU2hlbGxMaXN0EgwKBGNvbHMYByABKA0SDAoEcm93cxgIIAEoDRIOCgZsZWFkZXIYCSABKAgSDgoGcmVhc29uGAogASgJEhYKCWV4aXRfY29kZRgLIAEoBUgAiAEBQgwKCl9leGl0X2NvZGVCLVorZ2l0aHViLmNvbS9vcGVudmFuZHJhL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
+
+/**
+ * Display facts reported by a terminal viewer (colors as #rrggbb, cell pixels).
+ *
+ * @generated from message vandra.app.v1.TerminalDisplay
+ */
+export type TerminalDisplay = Message<"vandra.app.v1.TerminalDisplay"> & {
+  /**
+   * @generated from field: string fg = 1;
+   */
+  fg: string;
+
+  /**
+   * @generated from field: string bg = 2;
+   */
+  bg: string;
+
+  /**
+   * @generated from field: string cursor = 3;
+   */
+  cursor: string;
+
+  /**
+   * @generated from field: uint32 cell_width = 4;
+   */
+  cellWidth: number;
+
+  /**
+   * @generated from field: uint32 cell_height = 5;
+   */
+  cellHeight: number;
+};
+
+/**
+ * Describes the message vandra.app.v1.TerminalDisplay.
+ * Use `create(TerminalDisplaySchema)` to create a new message.
+ */
+export const TerminalDisplaySchema: GenMessage<TerminalDisplay> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_terminal, 0);
 
 /**
  * An empty terminal ID watches the list without attaching to a shell.
@@ -58,6 +97,27 @@ export type TerminalOpen = Message<"vandra.app.v1.TerminalOpen"> & {
    * @generated from field: bool observe = 8;
    */
   observe: boolean;
+
+  /**
+   * Scrollback lines to include in the initial paint (main screen only).
+   *
+   * @generated from field: uint32 history = 9;
+   */
+  history: number;
+
+  /**
+   * Join passively (for example on reconnect) without seizing size from an active leader.
+   *
+   * @generated from field: bool resumed = 10;
+   */
+  resumed: boolean;
+
+  /**
+   * Initial viewer display facts for answering program color and cell-size queries.
+   *
+   * @generated from field: vandra.app.v1.TerminalDisplay display = 11;
+   */
+  display?: TerminalDisplay | undefined;
 };
 
 /**
@@ -65,7 +125,7 @@ export type TerminalOpen = Message<"vandra.app.v1.TerminalOpen"> & {
  * Use `create(TerminalOpenSchema)` to create a new message.
  */
 export const TerminalOpenSchema: GenMessage<TerminalOpen> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_terminal, 0);
+  messageDesc(file_vandra_app_v1_terminal, 1);
 
 /**
  * @generated from message vandra.app.v1.TerminalSize
@@ -94,7 +154,36 @@ export type TerminalSize = Message<"vandra.app.v1.TerminalSize"> & {
  * Use `create(TerminalSizeSchema)` to create a new message.
  */
 export const TerminalSizeSchema: GenMessage<TerminalSize> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_terminal, 1);
+  messageDesc(file_vandra_app_v1_terminal, 2);
+
+/**
+ * @generated from message vandra.app.v1.TerminalFacts
+ */
+export type TerminalFacts = Message<"vandra.app.v1.TerminalFacts"> & {
+  /**
+   * @generated from field: vandra.app.v1.TerminalDisplay display = 1;
+   */
+  display?: TerminalDisplay | undefined;
+
+  /**
+   * Optional preferred grid updated without claiming size control.
+   *
+   * @generated from field: uint32 cols = 2;
+   */
+  cols: number;
+
+  /**
+   * @generated from field: uint32 rows = 3;
+   */
+  rows: number;
+};
+
+/**
+ * Describes the message vandra.app.v1.TerminalFacts.
+ * Use `create(TerminalFactsSchema)` to create a new message.
+ */
+export const TerminalFactsSchema: GenMessage<TerminalFacts> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_terminal, 3);
 
 /**
  * @generated from message vandra.app.v1.TerminalInput
@@ -129,6 +218,30 @@ export type TerminalInput = Message<"vandra.app.v1.TerminalInput"> & {
      */
     value: boolean;
     case: "release";
+  } | {
+    /**
+     * Terminal-generated reply bytes (DA1/DSR/OSC/mode 2048); never human activity.
+     *
+     * @generated from field: bytes automatic = 5;
+     */
+    value: Uint8Array;
+    case: "automatic";
+  } | {
+    /**
+     * Viewer focus state changed (true gained, false lost).
+     *
+     * @generated from field: bool focus = 6;
+     */
+    value: boolean;
+    case: "focus";
+  } | {
+    /**
+     * Updated viewer display facts (theme colors, cell pixels, optional preferred grid).
+     *
+     * @generated from field: vandra.app.v1.TerminalFacts facts = 7;
+     */
+    value: TerminalFacts;
+    case: "facts";
   } | { case: undefined; value?: undefined };
 };
 
@@ -137,7 +250,7 @@ export type TerminalInput = Message<"vandra.app.v1.TerminalInput"> & {
  * Use `create(TerminalInputSchema)` to create a new message.
  */
 export const TerminalInputSchema: GenMessage<TerminalInput> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_terminal, 2);
+  messageDesc(file_vandra_app_v1_terminal, 4);
 
 /**
  * @generated from message vandra.app.v1.WorkspaceShell
@@ -159,7 +272,7 @@ export type WorkspaceShell = Message<"vandra.app.v1.WorkspaceShell"> & {
  * Use `create(WorkspaceShellSchema)` to create a new message.
  */
 export const WorkspaceShellSchema: GenMessage<WorkspaceShell> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_terminal, 3);
+  messageDesc(file_vandra_app_v1_terminal, 5);
 
 /**
  * @generated from message vandra.app.v1.WorkspaceShellList
@@ -176,7 +289,7 @@ export type WorkspaceShellList = Message<"vandra.app.v1.WorkspaceShellList"> & {
  * Use `create(WorkspaceShellListSchema)` to create a new message.
  */
 export const WorkspaceShellListSchema: GenMessage<WorkspaceShellList> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_terminal, 4);
+  messageDesc(file_vandra_app_v1_terminal, 6);
 
 /**
  * @generated from message vandra.app.v1.TerminalScreen
@@ -211,6 +324,39 @@ export type TerminalScreen = Message<"vandra.app.v1.TerminalScreen"> & {
    * @generated from field: vandra.app.v1.WorkspaceShellList terminals = 6;
    */
   terminals?: WorkspaceShellList | undefined;
+
+  /**
+   * Authoritative PTY grid applied before subsequent data (0 when unchanged).
+   *
+   * @generated from field: uint32 cols = 7;
+   */
+  cols: number;
+
+  /**
+   * @generated from field: uint32 rows = 8;
+   */
+  rows: number;
+
+  /**
+   * True when this viewer currently leads PTY size control (when cols/rows > 0).
+   *
+   * @generated from field: bool leader = 9;
+   */
+  leader: boolean;
+
+  /**
+   * Structured end reason when running is false (e.g. "exited", "killed", "signaled").
+   *
+   * @generated from field: string reason = 10;
+   */
+  reason: string;
+
+  /**
+   * Optional process exit code when running is false and reason is "exited".
+   *
+   * @generated from field: optional int32 exit_code = 11;
+   */
+  exitCode?: number | undefined;
 };
 
 /**
@@ -218,4 +364,4 @@ export type TerminalScreen = Message<"vandra.app.v1.TerminalScreen"> & {
  * Use `create(TerminalScreenSchema)` to create a new message.
  */
 export const TerminalScreenSchema: GenMessage<TerminalScreen> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_terminal, 5);
+  messageDesc(file_vandra_app_v1_terminal, 7);
