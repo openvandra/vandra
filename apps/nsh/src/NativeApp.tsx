@@ -106,6 +106,7 @@ import {
   watchSidebarNodes,
 } from "./client/sidebar-navigation.ts";
 import { MISMATCH } from "./client/write-guard.ts";
+import { rememberDraftProject } from "./DraftProjects.tsx";
 import { ExitManagement } from "./ExitManagement.tsx";
 import { ForgetPairing } from "./ForgetPairing.tsx";
 import { JoiningManagement } from "./JoiningManagement.tsx";
@@ -446,7 +447,7 @@ export function NativeApp(props: {
         page() === "plugins"
           ? pluginSelection()?.session
           : props.client.snapshot.selected || undefined,
-      project: project(),
+      project: projectOn(props.client.snapshot),
       plugin: page() === "plugins" ? pluginSelection()?.plugin : undefined,
       networkPage: page() === "network-settings" ? networkSection() : undefined,
       search: page() === "search" ? searchText() : undefined,
@@ -482,7 +483,7 @@ export function NativeApp(props: {
           session: next.session,
         });
       } else props.client.open(next.session ?? "");
-      project.set(next.project);
+      setProject(next.project);
       networkSection.set(next.networkPage ?? "name");
       searchText.set(next.search ?? "");
       navigatePage(next.page);
@@ -960,7 +961,8 @@ export function NativeApp(props: {
     const projects = isPhone() ? props.client.starts.of(networkId, NEW_DRAFT).projects : undefined;
     // The mounted phone draft restores this Node's choice on the next frame.
     if (path !== undefined) projects?.set(nodeId, path);
-    project.set(path ?? projects?.get(nodeId));
+    if (path && !isPhone()) rememberDraftProject(props.client.snapshot, path);
+    setProject(path ?? projects?.get(nodeId));
     navigatePage("new");
     error.set("");
     remember();
@@ -989,7 +991,7 @@ export function NativeApp(props: {
     destination.set(undefined);
     error.set("");
     props.client.open("");
-    project.set(path);
+    setProject(path);
     navigatePage(next);
     remember();
   };
@@ -1055,7 +1057,21 @@ export function NativeApp(props: {
     measured("uiPublish", () => latest.set(next));
     profileFrame();
   });
-  const project = signal<string | undefined>(undefined);
+  // A Node change can come from the roster as well as navigation. The live
+  // client can already be there while the view still paints the previous Node.
+  const selectedProject = signal<{ networkId: string; nodeId: string; path: string } | undefined>(
+    undefined,
+  );
+  const setProject = (path: string | undefined) => {
+    const { networkId, nodeId } = props.client.snapshot;
+    selectedProject.set(path ? { networkId, nodeId, path } : undefined);
+  };
+  const projectOn = (state: Snapshot) => {
+    const at = selectedProject();
+    if (!at || at.networkId !== state.networkId || at.nodeId !== state.nodeId) return undefined;
+    return at.path;
+  };
+  const project = () => projectOn(view);
   // Once a pairing is gone, so are the pages opened with it: the next one
   // starts at home.
   let paired = false;
@@ -1064,13 +1080,14 @@ export function NativeApp(props: {
     if (phase === "paired" || phase === "unpaired") paired = phase === "paired";
     if (!ended) return;
     destination.set(undefined);
-    project.set(undefined);
+    setProject(undefined);
     history.clear();
     historyState.set({ back: false, forward: false });
     navigatePage("conversations");
   };
   cleanup(
     props.client.watch((next) => {
+      if (selectedProject() && !projectOn(next)) setProject(undefined);
       // Native input can arrive before the next frame unmounts the old panel.
       if (
         terminalOpen() &&
@@ -1301,7 +1318,7 @@ export function NativeApp(props: {
     if (disposed || !wanted()) return;
     destination.set(undefined);
     error.set("");
-    project.set(undefined);
+    setProject(undefined);
     navigatePage("conversations");
     search.set(undefined);
     remember();
@@ -1330,7 +1347,7 @@ export function NativeApp(props: {
     if (target.node === props.client.snapshot.nodeId && !props.client.resumed()) {
       try {
         if (kind === "session") {
-          project.set(undefined);
+          setProject(undefined);
           openSession(target.id);
         } else showPage("project", target.id);
       } catch (cause) {
@@ -1352,7 +1369,7 @@ export function NativeApp(props: {
     if (!(await toNode(target.node, wanted))) return;
     try {
       if (kind === "session") {
-        project.set(undefined);
+        setProject(undefined);
         openSession(target.id);
       } else showPage("project", target.id);
     } catch (cause) {
@@ -1367,6 +1384,8 @@ export function NativeApp(props: {
     try {
       await then(wanted);
     } catch (cause) {
+      if (disposed || !wanted()) return;
+      if (page() === "project" && !projectOn(props.client.snapshot)) showPage("conversations");
       error.set(commandMessage(cause));
     }
   };
@@ -1380,7 +1399,7 @@ export function NativeApp(props: {
       }
       if (!(await toNode(node, wanted))) return;
       try {
-        project.set(undefined);
+        setProject(undefined);
         showSession(session);
       } catch (cause) {
         error.set(String(cause));
@@ -1484,9 +1503,10 @@ export function NativeApp(props: {
       client={props.client}
       state={state()}
       project={project()}
-      onProject={project.set}
+      onProject={setProject}
       toNode={switchNode}
-      projects={pickerProjects()}
+      projects={isPhone() ? pickerProjects() : []}
+      readBranches={readBranches}
       onProjects={(open) => void refreshPicker(open)}
       onSession={openSession}
     />
@@ -3244,7 +3264,7 @@ export function NativeApp(props: {
                           .projects.filter((p) => !p.hidden)
                           .map((p) => ({ value: p.path, label: p.path })),
                       ]}
-                      onValueChange={(path) => project.set(path || undefined)}
+                      onValueChange={(path) => setProject(path || undefined)}
                     />
                   </View>
                   <Each of={[project() ?? ""]} key={(path) => path}>

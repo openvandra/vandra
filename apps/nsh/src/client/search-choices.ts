@@ -30,11 +30,19 @@ export type SearchProject = {
 // searchProjects are every machine's projects, as the sidebar lists them,
 // then the folders its agents worked in that it does not, each named apart
 // from the others with the same folder name.
-export function searchProjects(machines: readonly SearchMachine[]): SearchProject[] {
+export function searchProjects(
+  machines: readonly SearchMachine[],
+  includeHidden = false,
+): SearchProject[] {
   const rows = machines.flatMap((machine) => {
     const listed = navigation(machine.sessions, machine.projects).projects;
     const known = new Map(listed.map((p) => [p.path, p.active]));
     const past = new Map<string, number>();
+    if (includeHidden) {
+      for (const project of machine.projects) {
+        if (project.hidden && !known.has(project.path)) past.set(project.path, 0);
+      }
+    }
     for (const h of machine.history ?? []) {
       const path = h.checkout || h.cwd;
       if (!h.cwd || h.home || h.gone) continue;

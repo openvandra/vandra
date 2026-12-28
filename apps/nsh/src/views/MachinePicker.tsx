@@ -1,6 +1,7 @@
 import { computed } from "nsh";
 import { t } from "./messages.ts";
 import type { NetworkMachine } from "./NetworkPage.tsx";
+import { NodeIcon } from "./NodeIcon.tsx";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";
 
 export function disambiguatedMachineNames(
@@ -30,6 +31,7 @@ export function disambiguatedMachineNames(
 export function MachinePicker(props: {
   machines: NetworkMachine[];
   value: string | null;
+  showIcon?: boolean;
   onValueChange: (key: string) => void;
   disabled?: boolean;
   class?: string;
@@ -55,6 +57,11 @@ export function MachinePicker(props: {
   return (
     <WorkspaceChoice
       testID="machine-picker"
+      triggerIcon={
+        props.showIcon
+          ? () => <NodeIcon os={props.machines.find((item) => item.id === props.value)?.os} />
+          : undefined
+      }
       class={props.class}
       open={props.open}
       onOpenChange={props.onOpenChange}

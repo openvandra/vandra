@@ -22,6 +22,23 @@ export type ProjectCheckouts = {
   partial: boolean;
   error: string;
 };
+
+// The project can be a subdirectory of a linked checkout nested in another.
+export function containingCheckout(path: string, checkouts: readonly Checkout[]) {
+  const directory = (value: string) => `${value.replaceAll("\\", "/").replace(/\/+$/, "")}/`;
+  const project = directory(path);
+  let match: Checkout | undefined;
+  let length = 0;
+  for (const entry of checkouts) {
+    const root = directory(entry.path);
+    if (entry.path && root.length > length && project.startsWith(root)) {
+      match = entry;
+      length = root.length;
+    }
+  }
+  return match;
+}
+
 const none = (path: string, error = ""): ProjectCheckouts => ({
   path,
   read: false,
@@ -160,6 +177,10 @@ export class WorktreeClient {
         attempt.path = made.path;
         return made.path;
       }
+      if (!made && list.partial)
+        throw new Error(
+          `The checkout list is incomplete. Send again to look for the worktree ${branch}.`,
+        );
       if (made || hasBranch(list, branch))
         throw new BranchTaken(
           `The branch ${branch} is there now${made ? `, in ${made.path}` : ""}, but not surely from this message. Choose another name or checkout.`,

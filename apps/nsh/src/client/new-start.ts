@@ -125,9 +125,53 @@ export class NewStart {
     );
     this.choices.set([...others, next].slice(-MAX_CHOICES));
   }
+  // A history folder can be a symlink. A worktree and its conversation
+  // move together, and a creation already at the real path wins.
+  resolveProject(node: string, path: string, project: string) {
+    const choice = this.choices().find((entry) => entry.node === node && entry.project === path);
+    if (choice) {
+      this.choices.set(this.choices().filter((entry) => entry !== choice));
+      this.choose({ ...choice, project });
+    }
+    // placeOf and worktreeKey both start with the Node and project.
+    const resolve = (key: string) => {
+      const [machine, folder, ...rest] = JSON.parse(key) as string[];
+      return machine === node && folder === path ? JSON.stringify([node, project, ...rest]) : key;
+    };
+    const occupied = new Set(this.created().map((entry) => entry.worktree ?? entry.place));
+    for (const [key, attempt] of this.#attempts) {
+      if (attempt.before) occupied.add(key);
+    }
+    for (const [key, attempt] of [...this.#attempts]) {
+      const next = resolve(key);
+      if (next === key) continue;
+      this.#attempts.delete(key);
+      if (!occupied.has(next)) this.#attempts.set(next, attempt);
+    }
+    const move = (entry: Created) => {
+      const place = resolve(entry.place);
+      if (place === entry.place) return entry;
+      const worktree = entry.worktree && resolve(entry.worktree);
+      if (occupied.has(worktree ?? place)) return undefined;
+      return worktree ? { ...entry, place, worktree } : { ...entry, place };
+    };
+    for (const entry of this.created()) {
+      const next = move(entry);
+      if (next === entry) continue;
+      this.created.set(this.created().filter((old) => old !== entry));
+      if (next) this.keep(next);
+    }
+    if (this.pending) this.pending = move(this.pending);
+  }
   // made is the conversation there already is for the message at place.
   made(place: string) {
     return this.created().find((entry) => entry.place === place);
+  }
+  // A conversation never changes directory, so what was asked for is enough:
+  // the cwd its Node tells can be another name of the same folder.
+  matches(made: Created, worktree: string | undefined) {
+    if (made.worktree !== worktree) return false;
+    return !worktree || this.#attempts.get(worktree)?.path === made.path;
   }
   keep(made: Created) {
     const others = this.created().filter((entry) => entry.place !== made.place);

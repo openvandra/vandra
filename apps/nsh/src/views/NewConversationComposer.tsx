@@ -58,6 +58,7 @@ export function NewConversationComposer(props: {
   onSuggestionQueryChange?: (query: string | null) => void;
   suggestionStatus?: "ready" | "loading" | "failed";
   tools?: JSX.Element;
+  measureTools?: boolean;
   trailing?: JSX.Element;
   // pinned and pinnedEnd stay in sight on a phone's second row while the
   // composer is in use, as web's model and context meter do.
@@ -93,7 +94,7 @@ export function NewConversationComposer(props: {
             testID="message"
             // A phone's options are behind the add button, which the wide screen of
             // one that folds would leave out.
-            oneLine={compactControls() || undefined}
+            oneLine={props.measureTools ? false : compactControls() || undefined}
             labels={{
               tools: sharedText("composer.options"),
               // The error's one button. A failed message is sent again from the box.
@@ -172,7 +173,9 @@ export function NewConversationComposer(props: {
                   </View>
                 </If>
               </ComposerTools>
-              <ComposerTools>{props.tools}</ComposerTools>
+              <ComposerTools measure={!!props.measureTools} keep={!!props.measureTools}>
+                {props.tools}
+              </ComposerTools>
               {/* Its words are cut short before they reach what is after it. */}
               <If when={!!props.pinned}>
                 <View class="min-w-0 shrink">
@@ -183,7 +186,9 @@ export function NewConversationComposer(props: {
               </If>
               {/* On one line the toolbar lies over the editor: the spacer keeps
                   the microphone and send at the end, clear of the text. */}
-              <ComposerSpacer />
+              <If when={!props.measureTools}>
+                <ComposerSpacer />
+              </If>
               {props.trailing}
               <If when={!!props.pinnedEnd}>
                 <View class="shrink-0">

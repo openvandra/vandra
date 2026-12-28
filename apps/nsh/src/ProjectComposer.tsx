@@ -1,4 +1,11 @@
-import { Button, type ComposerPart, type IconName, Text } from "agentui/native";
+import {
+  Button,
+  type ComposerPart,
+  ComposerPinned,
+  ComposerTools,
+  type IconName,
+  Text,
+} from "agentui/native";
 import { cleanup, computed, effect, type JSX, signal, View } from "nsh";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { compactControls } from "./client/device-os.ts";
@@ -134,8 +141,13 @@ export function ProjectComposer(props: {
       : "";
   };
   const place = () => placeOf(props.state.nodeId, props.project, props.targetKey);
-  const doing = signal<ComposerWork>("");
-  const work = (): ComposerWork => (start().sending() ? "sending" : doing());
+  const attaching = signal(false);
+  const checking = signal(false);
+  const work = (): ComposerWork => {
+    if (start().sending()) return "sending";
+    if (attaching()) return "attaching";
+    return checking() ? "checking" : "";
+  };
   const busy = () => !!work();
   const modelOpen = signal(false);
   const pinnedOpen = signal(false);
@@ -164,6 +176,8 @@ export function ProjectComposer(props: {
     files.clear();
   });
   const context = () => ({
+    network: props.state.networkId,
+    box: box(),
     node: props.state.nodeId,
     project: props.project,
     target: props.targetKey,
@@ -172,7 +186,9 @@ export function ProjectComposer(props: {
   let scope = context();
   effect(() => {
     const next = context();
+    const sameDraft = scope.network === next.network && scope.box === next.box;
     if (
+      sameDraft &&
       scope.node === next.node &&
       scope.project === next.project &&
       scope.target === next.target &&
@@ -180,14 +196,19 @@ export function ProjectComposer(props: {
     )
       return;
     scope = next;
-    doing.set("");
+    checking.set(false);
     error.set("");
-    unattached.set("");
+    if (!sameDraft) {
+      attaching.set(false);
+      unattached.set("");
+    }
   });
   // The client can switch selection before the next frame publishes its snapshot.
   const active = (attempt: typeof scope) =>
     !disposed &&
     scope === attempt &&
+    attempt.network === props.client.snapshot.networkId &&
+    attempt.box === box() &&
     attempt.project === props.project &&
     attempt.target === props.targetKey &&
     attempt.node === props.client.snapshot.nodeId &&
@@ -292,6 +313,12 @@ export function ProjectComposer(props: {
           left.set(t("draft.left"));
           return;
         }
+        if (!going.matches(made, worktree)) {
+          going.leave(made);
+          keepTalk(attempt, originKey);
+          left.set("The conversation directory changed. Review the checkout and send again.");
+          return;
+        }
         if (!sessionMatchesDraft(session, settings)) {
           going.leave(made);
           keepTalk(attempt, originKey);
@@ -366,7 +393,7 @@ export function ProjectComposer(props: {
     const attempt = scope;
     const going = start();
     const { pending } = going;
-    doing.set("checking");
+    checking.set(true);
     try {
       const id = await props.client.creation.check();
       if (id && id === pending?.id) going.keep(pending);
@@ -377,7 +404,7 @@ export function ProjectComposer(props: {
     } catch (cause) {
       if (active(attempt)) error.set(String(cause));
     } finally {
-      if (active(attempt)) doing.set("");
+      if (active(attempt)) checking.set(false);
     }
   };
   const goesTo = () => {
@@ -411,29 +438,56 @@ export function ProjectComposer(props: {
       disabled={fixed()}
     />
   );
-  const Options = () => (
-    <>
-      {props.tools}
-      {/* On a phone, what the options' Model row opens: the one in the
-          composer is out of sight then, with all it holds. */}
-      <Model class={phone ? "hidden" : undefined} open={modelOpen()} onOpen={modelOpen.set} />
-      <WorkspaceChoice
-        class={phone || !agent()?.permissions.length ? "hidden" : undefined}
-        open={permissionOpen()}
-        onOpenChange={({ open: next }) => permissionOpen.set(next)}
-        title="Permissions"
-        chevron={false}
-        value={choices().permission || null}
-        items={(agent()?.permissions ?? []).map((item) => ({
-          value: item.id,
-          icon: "Shield01" as const,
-          label: item.label || item.id,
-        }))}
-        onValueChange={(permission) => pick({ ...choices(), permission })}
-        disabled={fixed()}
-      />
-    </>
+  const measureTools = !phone && props.places !== undefined;
+  const permissionItem = (): DraftPlace => ({
+    id: "permissions",
+    icon: "Shield01",
+    label: "Permissions",
+    value:
+      agent()?.permissions.find((item) => item.id === choices().permission)?.label ||
+      choices().permission,
+    onPress: () => permissionOpen.set(true),
+    disabled: fixed(),
+  });
+  const Permissions = () => (
+    <WorkspaceChoice
+      class={
+        phone || !agent()?.permissions.length ? "hidden" : measureTools ? "max-w-24" : undefined
+      }
+      open={permissionOpen()}
+      onOpenChange={({ open: next }) => permissionOpen.set(next)}
+      title="Permissions"
+      chevron={false}
+      value={choices().permission || null}
+      items={(agent()?.permissions ?? []).map((item) => ({
+        value: item.id,
+        icon: "Shield01" as const,
+        label: item.label || item.id,
+      }))}
+      onValueChange={(permission) => pick({ ...choices(), permission })}
+      disabled={fixed()}
+    />
   );
+  const Options = () =>
+    measureTools ? (
+      <>
+        <ComposerTools>{props.tools}</ComposerTools>
+        <ComposerPinned>
+          <Model class="min-w-0" open={modelOpen()} onOpen={modelOpen.set} />
+        </ComposerPinned>
+        <ComposerTools>
+          <If when={agent()?.permissions.length}>
+            <Permissions />
+          </If>
+        </ComposerTools>
+      </>
+    ) : (
+      <>
+        {props.tools}
+        <Model class={phone ? "hidden" : undefined} open={modelOpen()} onOpen={modelOpen.set} />
+        <Permissions />
+      </>
+    );
   return (
     <View>
       <If when={phone}>
@@ -442,6 +496,11 @@ export function ProjectComposer(props: {
         </AsideKeyboard>
       </If>
       <View class="gap-3">
+        <If when={measureTools && agent()?.id === "agy-acp"}>
+          <Text size="sm" tone="muted" class="px-4">
+            {sharedText("draft.antigravityAcp")}
+          </Text>
+        </If>
         <UploadLine line={uploading} />
         <NewConversationComposer
           scopeKey={String(draft.recovery())}
@@ -468,17 +527,9 @@ export function ProjectComposer(props: {
               onPress: () => modelOpen.set(true),
               disabled: fixed(),
             },
-            {
-              id: "permissions",
-              icon: "Shield01",
-              label: "Permissions",
-              value:
-                agent()?.permissions.find((item) => item.id === choices().permission)?.label ||
-                choices().permission,
-              onPress: () => permissionOpen.set(true),
-              disabled: fixed(),
-            },
+            ...(measureTools && !agent()?.permissions.length ? [] : [permissionItem()]),
           ]}
+          measureTools={measureTools}
           tools={phone ? undefined : <Options />}
           pinned={
             phone
@@ -509,17 +560,18 @@ export function ProjectComposer(props: {
             left.set("");
           }}
           onSubmit={(next, options) => void send(next, options.talk)}
-          attachDisabled={doing() === "attaching"}
+          attachDisabled={attaching()}
           onAttach={(input) => {
-            if (doing() === "attaching") return;
+            if (attaching()) return;
             error.set("");
             unattached.set("");
-            const attempt = scope;
-            const origin = box();
+            // A late checkout can change the destination while the file panel
+            // is open. Its selection belongs to the draft, as the text does.
+            const origin = start();
             const network = props.state.networkId;
             const current = () =>
-              active(attempt) && box() === origin && props.state.networkId === network;
-            doing.set("attaching");
+              !disposed && start() === origin && network === props.client.snapshot.networkId;
+            attaching.set(true);
             void pickComposerFiles(input, OWN_FILES, files.held().values())
               .then((picked) => {
                 if (!current()) return;
@@ -530,7 +582,7 @@ export function ProjectComposer(props: {
                 if (current()) unattached.set(fileError(cause));
               })
               .finally(() => {
-                if (active(attempt)) doing.set("");
+                if (current()) attaching.set(false);
               });
           }}
         />
