@@ -872,6 +872,13 @@ func TestPluginTerminalLocalAccountReservation(t *testing.T) {
 	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &prov}); !errors.As(err, &r) || r.Code != "busy" {
 		t.Fatalf("zero-turn switch with open terminal err = %v, want busy", err)
 	}
+	// Tool/agent updateFor path must also reject zero-turn provider changes while a plugin terminal is open.
+	if err := f.app.srv.Update(f.ctx, func(tx state.Tx) error {
+		_, err := f.app.updateFor(tx, starter{uri: f.app.sessionURI(sidB)}, sidB, updateArgs{Provider: &prov})
+		return err
+	}); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("updateFor zero-turn switch with open terminal err = %v, want busy", err)
+	}
 	close(chZero.toServer)
 	if err := <-doneZero; err != nil {
 		t.Fatalf("close zero-turn sidB viewer err = %v", err)
@@ -942,8 +949,16 @@ func TestPluginTerminalReconcileArchivedViewers(t *testing.T) {
 		t.Fatal("timed out waiting for initial screen")
 	}
 
-	// Archive while no watch loop is running, then reconcile as resubscription does.
-	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
+	// Archive directly in state while no watch loop is running, then reconcile as resubscription does.
+	if err := f.app.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sidA)
+		if err != nil {
+			return err
+		}
+		return f.app.unlistOnly(tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.app.reconcileArchivedPluginTerminals(ctx); err != nil {
 		t.Fatalf("reconcileArchivedPluginTerminals err = %v", err)
 	}
@@ -954,6 +969,41 @@ func TestPluginTerminalReconcileArchivedViewers(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("reconcileArchivedPluginTerminals did not disconnect active viewer")
+	}
+
+	// Restore and open a viewer, then immediately archive+unarchive without any
+	// watcher running: the pre-archive viewer must still be disconnected while
+	// a viewer opened after restore stays attached.
+	f.must("session.unarchive", &apppb.UnarchiveSession{SessionId: sidA})
+	chPre := newPipeChannel()
+	donePre := make(chan error, 1)
+	go func() { donePre <- f.app.viewTerminal(ctx, member, openReq, chPre) }()
+	select {
+	case <-chPre.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for pre-archive viewer screen")
+	}
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
+	f.must("session.unarchive", &apppb.UnarchiveSession{SessionId: sidA})
+	select {
+	case err := <-donePre:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("coalesced archive+restore err = %v, want context.Canceled", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("pre-archive viewer survived coalesced archive+restore")
+	}
+	chPost := newPipeChannel()
+	donePost := make(chan error, 1)
+	go func() { donePost <- f.app.viewTerminal(ctx, member, openReq, chPost) }()
+	select {
+	case <-chPost.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for post-restore viewer screen")
+	}
+	close(chPost.toServer)
+	if err := <-donePost; err != nil {
+		t.Fatalf("post-restore viewer err = %v, want nil", err)
 	}
 
 	// Retiring at an archive version disconnects pre-archive viewers (even after

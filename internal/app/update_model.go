@@ -29,8 +29,13 @@ func (a *App) updateModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 	}
 	id, name, level := s.GetProvider(), s.GetModel(), s.GetEffort()
 	providerChanged := provider != nil && *provider != id
-	if providerChanged && !allowAccountSwitch && a.supportsAgentAccounts(s.GetAgent()) && (s.GetNative() != "" || s.GetTurns() > 0) {
-		return invalid("cannot change account after a conversation has started")
+	if providerChanged && !allowAccountSwitch {
+		if a.supportsAgentAccounts(s.GetAgent()) && (s.GetNative() != "" || s.GetTurns() > 0) {
+			return invalid("cannot change account after a conversation has started")
+		}
+		if err := a.checkTerminalSwitchConflict(s.GetId(), id, *provider); err != nil {
+			return err
+		}
 	}
 	if provider != nil {
 		id = *provider

@@ -121,11 +121,6 @@ func (a *App) updateCommandUnlocked(ctx context.Context, command state.UnlockedC
 			needSwitch := m.Provider != nil && *m.Provider != s.GetProvider() &&
 				a.supportsAgentAccounts(s.GetAgent()) && (s.GetNative() != "" || s.GetTurns() > 0)
 			if !needSwitch {
-				if m.Provider != nil && *m.Provider != s.GetProvider() {
-					if err := a.checkTerminalSwitchConflict(s.GetId(), s.GetProvider(), *m.Provider); err != nil {
-						return err
-					}
-				}
 				return a.updateSessionCmd(tx, command.Peer, &m, reaches)
 			}
 			if t != nil || !device(command.Peer) || !a.pairedForGood(command.Peer) {

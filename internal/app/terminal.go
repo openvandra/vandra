@@ -256,6 +256,33 @@ func (t *pluginTerminalTrack) snapshot() map[string][]uint64 {
 	return snap
 }
 
+func (t *pluginTerminalTrack) snapshotSessions(sessionIDs ...string) map[string][]uint64 {
+	t.mu.Lock()
+	var snap map[string][]uint64
+	for _, sessionID := range sessionIDs {
+		m := t.viewers[sessionID]
+		if len(m) == 0 {
+			continue
+		}
+		if snap == nil {
+			snap = make(map[string][]uint64, len(sessionIDs))
+		}
+		ids := make([]uint64, 0, len(m))
+		for id := range m {
+			ids = append(ids, id)
+		}
+		snap[sessionID] = ids
+	}
+	t.mu.Unlock()
+	return snap
+}
+
+func (t *pluginTerminalTrack) retireAll(snap map[string][]uint64) {
+	for sessionID, ids := range snap {
+		t.retireIDs(sessionID, ids)
+	}
+}
+
 // retireBefore cancels every viewer of sessionID opened before archiveVersion,
 // preserving viewers opened at or after archiveVersion (e.g. after a restore).
 func (t *pluginTerminalTrack) retireBefore(sessionID string, archiveVersion uint64) {
@@ -421,78 +448,100 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 	var l *lease
 	var streamer TerminalStreamer
 	var reservedAccount string
-	defer func() {
-		if reservedAccount != "" {
-			a.endAccountTerminal(reservedAccount)
+	var openVersion uint64
+	releaseOpen := func() {
+		if l != nil {
+			l.release()
+			l = nil
 		}
-	}()
-	err := a.srv.Update(viewCtx, func(tx state.Tx) error {
 		if reservedAccount != "" {
 			a.endAccountTerminal(reservedAccount)
 			reservedAccount = ""
 		}
-		s, err := loadSession(tx, id)
+	}
+	defer releaseOpen()
+	const maxOpenAttempts = 4
+	var coherent bool
+	for range maxOpenAttempts {
+		// Read row version before and after the read-only authorization tx so
+		// openVersion is provably bound to the exact snapshot used to build sessionRef.
+		rowBefore, okBefore, err := a.srv.Get(viewCtx, sessions, id)
 		if err != nil {
 			return err
 		}
-		if s.GetUnlisted() {
-			return invalid("session is archived")
+		if !okBefore {
+			return &state.Rejection{Code: "not_found", Message: "no session " + id}
 		}
-		if s.GetNativeTerminal() {
-			return invalid("session uses a native terminal")
-		}
-		if a.isSwitching(id) {
-			return &state.Rejection{Code: "busy", Message: "session is switching accounts; retry after it finishes"}
-		}
-		acquired, _ := a.gens.tryAcquire(s.GetAgent())
-		if acquired == nil {
-			return &state.Rejection{Code: "unavailable", Message: "terminal agent unavailable"}
-		}
-		t, ok := as[TerminalStreamer](acquired.Agent)
-		if !ok {
-			acquired.release()
-			return invalid("session has no live terminal")
-		}
-		if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON); err != nil {
-			acquired.release()
-			return err
-		}
-		r := ref(s)
-		p, gone, err := a.provider(tx, s)
-		if err != nil {
-			acquired.release()
-			return err
-		}
-		if gone {
-			acquired.release()
-			return invalid("the provider this session uses was removed or no longer serves its agent: choose another")
-		}
-		if p != nil && isLocalAgentAccount(p.Kind) {
-			if err := a.beginAccountTerminal(p.ID); err != nil {
+		err = a.srv.Update(viewCtx, func(tx state.Tx) error {
+			releaseOpen()
+			s, err := loadSession(tx, id)
+			if err != nil {
+				return err
+			}
+			if s.GetUnlisted() {
+				return invalid("session is archived")
+			}
+			if s.GetNativeTerminal() {
+				return invalid("session uses a native terminal")
+			}
+			if a.isSwitching(id) {
+				return &state.Rejection{Code: "busy", Message: "session is switching accounts; retry after it finishes"}
+			}
+			acquired, _ := a.gens.tryAcquire(s.GetAgent())
+			if acquired == nil {
+				return &state.Rejection{Code: "unavailable", Message: "terminal agent unavailable"}
+			}
+			t, ok := as[TerminalStreamer](acquired.Agent)
+			if !ok {
+				acquired.release()
+				return invalid("session has no live terminal")
+			}
+			if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON); err != nil {
 				acquired.release()
 				return err
 			}
-			reservedAccount = p.ID
+			r := ref(s)
+			p, gone, err := a.provider(tx, s)
+			if err != nil {
+				acquired.release()
+				return err
+			}
+			if gone {
+				acquired.release()
+				return invalid("the provider this session uses was removed or no longer serves its agent: choose another")
+			}
+			if p != nil && isLocalAgentAccount(p.Kind) {
+				if err := a.beginAccountTerminal(p.ID); err != nil {
+					acquired.release()
+					return err
+				}
+				reservedAccount = p.ID
+			}
+			r.Provider = p
+			l, streamer, sessionRef = acquired, t, r
+			return nil
+		})
+		if err != nil {
+			return err
 		}
-		r.Provider = p
-		l, streamer, sessionRef = acquired, t, r
-		return nil
-	})
-	if err != nil {
-		return err
+		rowAfter, okAfter, err := a.srv.Get(viewCtx, sessions, id)
+		if err != nil {
+			return err
+		}
+		if !okAfter {
+			return invalid("session is archived")
+		}
+		if rowAfter.Version == rowBefore.Version {
+			openVersion = rowBefore.Version
+			coherent = true
+			break
+		}
+		releaseOpen()
 	}
-	defer l.release()
-	// Bind this viewer to the committed row version so archive events retire
-	// only viewers opened before the archive (and never post-restore viewers).
-	row, rowOK, err := a.srv.Get(viewCtx, sessions, id)
-	if err != nil {
-		return err
+	if !coherent {
+		return &state.Rejection{Code: "busy", Message: "session changed while opening terminal; retry"}
 	}
-	var curSession apppb.Session
-	if !rowOK || proto.Unmarshal(row.Data, &curSession) != nil || curSession.GetUnlisted() {
-		return invalid("session is archived")
-	}
-	if !a.pluginTerminals.setVersion(id, viewerID, row.Version) {
+	if !a.pluginTerminals.setVersion(id, viewerID, openVersion) {
 		return invalid("session is archived")
 	}
 	stream, err := streamer.OpenTerminal(viewCtx, sessionRef, opts)
