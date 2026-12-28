@@ -1031,7 +1031,7 @@ func TestHelperMCPHubStdioExitOnce(t *testing.T) {
 		case "tools/call":
 			f, err := os.OpenFile(callFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 			if err == nil {
-				_, _ = f.WriteString(fmt.Sprintf("run=%d\n", run))
+				_, _ = fmt.Fprintf(f, "run=%d\n", run)
 				_ = f.Close()
 			}
 			if run == 1 && mode == "crash-on-call" {
