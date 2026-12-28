@@ -494,11 +494,21 @@ func TestPluginTerminalBoundsAndFallbackClose(t *testing.T) {
 		done <- followPluginTerminal(t.Context(), endStream, false, chEnd, nil)
 	}()
 	var first, fallback apppb.TerminalScreen
-	if err := proto.Unmarshal(<-chEnd.toClient, &first); err != nil || !first.Running {
-		t.Fatalf("first screen = (%+v, %v), want running", &first, err)
+	select {
+	case b := <-chEnd.toClient:
+		if err := proto.Unmarshal(b, &first); err != nil || !first.Running {
+			t.Fatalf("first screen = (%+v, %v), want running", &first, err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first screen")
 	}
-	if err := proto.Unmarshal(<-chEnd.toClient, &fallback); err != nil || fallback.Running {
-		t.Fatalf("fallback screen = (%+v, %v), want running=false", &fallback, err)
+	select {
+	case b := <-chEnd.toClient:
+		if err := proto.Unmarshal(b, &fallback); err != nil || fallback.Running {
+			t.Fatalf("fallback screen = (%+v, %v), want running=false", &fallback, err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for fallback screen")
 	}
 	if err := <-done; err != nil {
 		t.Fatalf("followPluginTerminal err = %v", err)

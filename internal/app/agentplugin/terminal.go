@@ -106,14 +106,20 @@ func (p *Plugin) arriveTerminalOutput(params json.RawMessage) (handler, error) {
 		return nil, errors.New("agentplugin: too many concurrent terminal outputs")
 	}
 	return func(ctx context.Context, _ string, _ json.RawMessage) (proto.Message, error) {
-		defer pt.finish(next)
 		if prev != nil {
 			select {
 			case <-prev:
 			case <-ctx.Done():
+				// Preserve predecessor ordering so later queued outputs never bypass
+				// an earlier delivery that is still in progress.
+				go func() {
+					<-prev
+					pt.finish(next)
+				}()
 				return nil, context.Cause(ctx)
 			}
 		}
+		defer pt.finish(next)
 		return &apppb.PluginEmpty{}, pt.deliver(&in)
 	}, nil
 }

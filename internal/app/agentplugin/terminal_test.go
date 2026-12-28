@@ -249,7 +249,14 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 
 	var firstChunk, secondChunk app.TerminalScreen
 	for i := 0; got.Len() < len(big); i++ {
-		sc := <-screens
+		var sc app.TerminalScreen
+		select {
+		case sc = <-screens:
+		case err := <-done:
+			t.Fatalf("stream ended before all output: %v", err)
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for output: %v", ctx.Err())
+		}
 		switch i {
 		case 0:
 			firstChunk = sc

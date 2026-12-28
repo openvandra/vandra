@@ -189,13 +189,18 @@ export function TerminalSurface({
       "wheel",
       "touchstart",
     ] as const;
+    let clearUserTimer: ReturnType<typeof setTimeout> | null = null;
     const enterUserEvent = () => {
       userInputDepth.current++;
-      // xterm may stopPropagation() on handled key events so a bubbling listener
-      // would never fire; clear on the next microtask right after synchronous dispatch.
-      queueMicrotask(() => {
-        userInputDepth.current = Math.max(0, userInputDepth.current - 1);
-      });
+      // Reset on the next macrotask so the flag stays elevated across all
+      // listeners of this DOM event dispatch (including paste/keydown even
+      // when xterm calls stopPropagation()), then clears before async replies.
+      if (clearUserTimer === null) {
+        clearUserTimer = setTimeout(() => {
+          clearUserTimer = null;
+          userInputDepth.current = 0;
+        }, 0);
+      }
     };
     for (const type of userEvents) {
       element.addEventListener(type, enterUserEvent, true);
@@ -283,6 +288,11 @@ export function TerminalSurface({
       for (const type of userEvents) {
         element.removeEventListener(type, enterUserEvent, true);
       }
+      if (clearUserTimer !== null) {
+        clearTimeout(clearUserTimer);
+        clearUserTimer = null;
+      }
+      userInputDepth.current = 0;
       unwatchFont();
       viewport?.removeEventListener("resize", resize);
       viewport?.removeEventListener("scroll", resize);
