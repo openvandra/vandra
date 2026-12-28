@@ -94,6 +94,7 @@ describe("terminalProtocol", () => {
     expect(terminalPutName({ name: "", type: "image/png" })).toBe("paste.png");
     expect(terminalPutName({ name: "../../.hidden.png", type: "image/png" })).toBe("hidden.png");
     expect(terminalPutName({ name: "bad\x00name\n.jpg", type: "image/jpeg" })).toBe("badname.jpg");
+    expect(terminalPutName({ name: "bad\u0085name.txt", type: "text/plain" })).toBe("badname.txt");
     expect(terminalPutName({ name: "...", type: "image/webp" })).toBe("paste.webp");
     const longName = `${"a".repeat(300)}.png`;
     const trimmed = terminalPutName({ name: longName, type: "image/png" });

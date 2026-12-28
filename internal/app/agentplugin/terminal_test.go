@@ -6,10 +6,12 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/openvandra/vandra/internal/app"
 	"github.com/openvandra/vandra/internal/apppb"
@@ -443,6 +445,29 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 
 func TestTerminalOutputRejectsOversizedFrame(t *testing.T) {
 	p := &Plugin{name: "bounds"}
+	var delivered []string
+	pt := &pluginTerminal{
+		p:  p,
+		id: "1",
+		send: func(sc app.TerminalScreen) error {
+			delivered = append(delivered, string(sc.Data))
+			return nil
+		},
+	}
+	p.terminals.Store("1", pt)
+
+	// Valid frame reaches the registered callback.
+	h, err := p.arrive("output/terminal", []byte(`{"out":"1","data":"b2s=","running":true}`), true)
+	if err != nil {
+		t.Fatalf("valid arrive err = %v", err)
+	}
+	if _, err := h(t.Context(), "output/terminal", nil); err != nil {
+		t.Fatalf("valid handle err = %v", err)
+	}
+	if len(delivered) != 1 || delivered[0] != "ok" {
+		t.Fatalf("delivered = %v, want [ok]", delivered)
+	}
+
 	cases := []struct {
 		name    string
 		payload string
@@ -454,8 +479,82 @@ func TestTerminalOutputRejectsOversizedFrame(t *testing.T) {
 		{"half_zero_size", `{"out":"1","cols":80,"rows":0,"running":true}`},
 	}
 	for _, tc := range cases {
-		if _, err := p.handle(t.Context(), "output/terminal", []byte(tc.payload)); err == nil {
+		if _, err := p.arrive("output/terminal", []byte(tc.payload), true); err == nil {
 			t.Fatalf("%s: expected invalid output/terminal to be rejected", tc.name)
 		}
+	}
+	if len(delivered) != 1 {
+		t.Fatalf("rejected frames invoked callback: delivered=%v", delivered)
+	}
+}
+
+func TestTerminalOutputPreservesWireOrderAndUTF8Truncation(t *testing.T) {
+	p := &Plugin{name: "order"}
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var got []string
+	var mu sync.Mutex
+	pt := &pluginTerminal{
+		p:  p,
+		id: "1",
+		send: func(sc app.TerminalScreen) error {
+			if string(sc.Data) == "A" {
+				close(firstStarted)
+				<-releaseFirst
+			}
+			mu.Lock()
+			got = append(got, string(sc.Data))
+			mu.Unlock()
+			return nil
+		},
+	}
+	p.terminals.Store("1", pt)
+
+	hA, err := p.arrive("output/terminal", []byte(`{"out":"1","data":"QQ==","running":true}`), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hB, err := p.arrive("output/terminal", []byte(`{"out":"1","data":"Qg==","running":true}`), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doneA := make(chan error, 1)
+	doneB := make(chan error, 1)
+	go func() { _, err := hA(t.Context(), "output/terminal", nil); doneA <- err }()
+	<-firstStarted
+	go func() { _, err := hB(t.Context(), "output/terminal", nil); doneB <- err }()
+	time.Sleep(20 * time.Millisecond)
+	close(releaseFirst)
+	if err := <-doneA; err != nil {
+		t.Fatalf("hA err = %v", err)
+	}
+	if err := <-doneB; err != nil {
+		t.Fatalf("hB err = %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 || got[0] != "A" || got[1] != "B" {
+		t.Fatalf("wire order = %v, want [A B]", got)
+	}
+
+	// UTF-8 boundary truncation must never split a multibyte rune.
+	s := strings.Repeat("a", app.MaxTerminalShellName-1) + "é"
+	cut := truncateUTF8(s, app.MaxTerminalShellName)
+	if len(cut) != app.MaxTerminalShellName-1 || !utf8.ValidString(cut) {
+		t.Fatalf("truncateUTF8 produced len=%d valid=%v", len(cut), utf8.ValidString(cut))
+	}
+
+	// Close() detaches an active viewer without stopping the terminal.
+	var canceled atomic.Bool
+	ptClose := &pluginTerminal{
+		p:      p,
+		id:     "close-test",
+		cancel: func() { canceled.Store(true) },
+	}
+	if err := ptClose.Close(); err != nil {
+		t.Fatalf("Close err = %v", err)
+	}
+	if !canceled.Load() {
+		t.Fatal("Close did not cancel active viewer")
 	}
 }

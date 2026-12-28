@@ -66,6 +66,7 @@ export default function SessionTerminal({
   const [exitSignal, setExitSignal] = useState<number | undefined>(undefined);
   const activeConn = useRef<Connection | null>(null);
   const activeSend = useRef<((action: Parameters<Connection["send"]>[0]) => void) | null>(null);
+  const activeEnqueue = useRef<((task: () => Promise<void>) => void) | null>(null);
   const activeTerminal = useRef<Terminal | null>(null);
   const attach = useCallback(
     (terminal: Terminal, onInput: TerminalInputHandler, getDisplay: () => TerminalDisplayFacts) => {
@@ -74,10 +75,13 @@ export default function SessionTerminal({
       let pending = 0;
       let typing = false;
       let applyingServerSize = false;
+      const inputQueue: Array<() => Promise<void>> = [];
+      let drainingQueue = false;
       activeTerminal.current = terminal;
       const fail = (e: unknown) => {
         if (!live) return;
         live = false;
+        inputQueue.length = 0;
         terminal.options.disableStdin = true;
         setError(e instanceof Error ? e.message : String(e));
         setState("error");
@@ -95,18 +99,54 @@ export default function SessionTerminal({
           .catch(fail)
           .finally(() => pending--);
       };
+      const drainQueue = () => {
+        if (drainingQueue) return;
+        drainingQueue = true;
+        void (async () => {
+          try {
+            while (live && inputQueue.length > 0) {
+              const task = inputQueue.shift();
+              if (!task) break;
+              await task();
+            }
+          } finally {
+            drainingQueue = false;
+          }
+        })();
+      };
+      const enqueue = (task: () => Promise<void>) => {
+        if (!live || observe) return;
+        if (inputQueue.length >= TERMINAL_MAX_PENDING_INPUTS) {
+          fail(t("terminal.inputLimit"));
+          return;
+        }
+        inputQueue.push(task);
+        drainQueue();
+      };
       activeSend.current = send;
+      activeEnqueue.current = enqueue;
       const input = onInput((data, automatic) => {
         if (observe) return;
         if (canObserve && automatic && isFocusReport(data)) return;
         const bytes = new TextEncoder().encode(data);
         const actionCase = canObserve && automatic ? "automatic" : "data";
-        for (let i = 0; i < bytes.length; i += TERMINAL_MAX_INPUT_BYTES) {
-          send({
-            case: actionCase,
-            value: bytes.subarray(i, i + TERMINAL_MAX_INPUT_BYTES),
+        const dispatch = () => {
+          for (let i = 0; i < bytes.length; i += TERMINAL_MAX_INPUT_BYTES) {
+            send({
+              case: actionCase,
+              value: bytes.subarray(i, i + TERMINAL_MAX_INPUT_BYTES),
+            });
+          }
+        };
+        // Keep human keystrokes behind any in-flight file paste upload so Enter
+        // never submits before the pasted path arrives.
+        if (!automatic && (drainingQueue || inputQueue.length > 0)) {
+          enqueue(async () => {
+            dispatch();
           });
+          return;
         }
+        dispatch();
       });
       const resize = terminal.onResize(({ cols, rows }) => {
         if (applyingServerSize) return;
@@ -204,8 +244,10 @@ export default function SessionTerminal({
       })();
       return () => {
         live = false;
+        inputQueue.length = 0;
         activeConn.current = null;
         activeSend.current = null;
+        activeEnqueue.current = null;
         activeTerminal.current = null;
         textarea?.removeEventListener("focus", onFocus);
         textarea?.removeEventListener("blur", onBlur);
@@ -253,8 +295,11 @@ export default function SessionTerminal({
         toast.add({ title: t("terminal.tooManyFiles") });
         return;
       }
-      void (async () => {
+      const enqueue = activeEnqueue.current;
+      if (!enqueue) return;
+      enqueue(async () => {
         for (const file of files) {
+          if (activeConn.current !== conn) return;
           const name = terminalPutName(file);
           if (file.size > TERMINAL_MAX_PUT_BYTES) {
             toast.add({ title: t("terminal.fileTooLarge", { name: privateText(name, hidden) }) });
@@ -268,9 +313,10 @@ export default function SessionTerminal({
             toast.add({
               title: privateText(e instanceof Error ? e.message : String(e), hidden),
             });
+            return;
           }
         }
-      })();
+      });
     },
     [observe, state, hidden],
   );

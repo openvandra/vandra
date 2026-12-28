@@ -191,13 +191,14 @@ export function TerminalSurface({
     ] as const;
     const enterUserEvent = () => {
       userInputDepth.current++;
-    };
-    const leaveUserEvent = () => {
-      userInputDepth.current = Math.max(0, userInputDepth.current - 1);
+      // xterm may stopPropagation() on handled key events so a bubbling listener
+      // would never fire; clear on the next microtask right after synchronous dispatch.
+      queueMicrotask(() => {
+        userInputDepth.current = Math.max(0, userInputDepth.current - 1);
+      });
     };
     for (const type of userEvents) {
       element.addEventListener(type, enterUserEvent, true);
-      element.addEventListener(type, leaveUserEvent, false);
     }
     const onPasteCapture = (e: ClipboardEvent) => {
       const handler = onPasteFilesRef.current;
@@ -281,7 +282,6 @@ export function TerminalSurface({
       frame.removeEventListener("drop", onDrop);
       for (const type of userEvents) {
         element.removeEventListener(type, enterUserEvent, true);
-        element.removeEventListener(type, leaveUserEvent, false);
       }
       unwatchFont();
       viewport?.removeEventListener("resize", resize);

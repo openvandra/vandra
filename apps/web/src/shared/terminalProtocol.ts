@@ -234,7 +234,7 @@ export function terminalPutName(file: { name?: string; type?: string }): string 
   let cleaned = "";
   for (const ch of raw) {
     const code = ch.codePointAt(0) ?? 0;
-    if (code < 0x20 || code === 0x7f) continue;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) continue;
     cleaned += ch;
   }
   cleaned = cleaned.trim().replace(/^\.+/, "");

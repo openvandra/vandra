@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
@@ -271,6 +272,23 @@ func (a *App) stageTerminalPut(blob, name string) (File, error) {
 }
 
 func shellQuoteTerminalPath(p string) string {
+	return shellQuoteTerminalPathFor(p, runtime.GOOS)
+}
+
+func shellQuoteTerminalPathFor(p, goos string) string {
+	if goos == "windows" {
+		needsQuote := len(p) == 0
+		for i := 0; i < len(p) && !needsQuote; i++ {
+			switch p[i] {
+			case ' ', '\t', '"', '&', '|', '<', '>', '^', '(', ')', '%', '!', ';', ',', '=':
+				needsQuote = true
+			}
+		}
+		if !needsQuote {
+			return p + " "
+		}
+		return `"` + strings.ReplaceAll(p, `"`, `""`) + `" `
+	}
 	safe := len(p) > 0
 	for i := 0; i < len(p) && safe; i++ {
 		c := p[i]
@@ -281,6 +299,16 @@ func shellQuoteTerminalPath(p string) string {
 		return p + " "
 	}
 	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "' "
+}
+
+func truncateUTF8(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
 }
 
 func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOpenOptions, ch state.Channel) error {
@@ -323,9 +351,16 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 			return err
 		}
 		r := ref(s)
-		if p, gone, err := a.provider(tx, s); err == nil && !gone {
-			r.Provider = p
+		p, gone, err := a.provider(tx, s)
+		if err != nil {
+			acquired.release()
+			return err
 		}
+		if gone {
+			acquired.release()
+			return invalid("the provider this session uses was removed or no longer serves its agent: choose another")
+		}
+		r.Provider = p
 		l, streamer, sessionRef = acquired, t, r
 		return nil
 	})
@@ -398,10 +433,7 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 			if sc.Cols < 0 || sc.Rows < 0 || sc.Cols > MaxTerminalDimension || sc.Rows > MaxTerminalDimension || (sc.Cols == 0) != (sc.Rows == 0) {
 				return errors.New("invalid terminal screen size")
 			}
-			reason := sc.Reason
-			if len(reason) > MaxTerminalReason {
-				reason = reason[:MaxTerminalReason]
-			}
+			reason := truncateUTF8(sc.Reason, MaxTerminalReason)
 			lastRunning.Store(sc.Running)
 			readyOnce.Do(func() { close(ready) })
 			return sendScreen(ctx, ch, &apppb.TerminalScreen{

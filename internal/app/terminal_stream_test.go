@@ -548,4 +548,14 @@ func TestWorkspaceShellForwardsAutomaticInput(t *testing.T) {
 	default:
 		t.Fatal("automatic input was dropped instead of forwarded to PTY")
 	}
+
+	if got := shellQuoteTerminalPathFor(`C:\work\shot.png`, "windows"); got != `C:\work\shot.png ` {
+		t.Fatalf("windows simple path = %q", got)
+	}
+	if got := shellQuoteTerminalPathFor(`C:\work dir\shot.png`, "windows"); got != `"C:\work dir\shot.png" ` {
+		t.Fatalf("windows spaced path = %q", got)
+	}
+	if got := shellQuoteTerminalPathFor(`/tmp/my file's.png`, "darwin"); got != `'/tmp/my file'\''s.png' ` {
+		t.Fatalf("posix quoted path = %q", got)
+	}
 }
