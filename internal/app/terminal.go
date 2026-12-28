@@ -10,7 +10,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
@@ -18,11 +21,193 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const (
+	// MaxTerminalInput bounds one input write forwarded to a live terminal
+	// (matches herdr-core's 16 KiB stream chunk).
+	MaxTerminalInput = 16 << 10
+	// MaxTerminalOutput bounds one screen update pushed from a plugin terminal
+	// (matches herdr's 64 KiB watch credit).
+	MaxTerminalOutput = 64 << 10
+	// MaxTerminalDimension bounds terminal columns and rows (matches herdr's 1000 cap).
+	MaxTerminalDimension = 1000
+	// MaxTerminalHistory bounds scrollback lines requested on attach.
+	MaxTerminalHistory = 10000
+	// MaxTerminalCellPixels bounds reported cell pixel dimensions in Display facts.
+	MaxTerminalCellPixels = 1000
+	// MaxTerminalShellName bounds the shell/program label reported by a terminal screen.
+	MaxTerminalShellName = 256
+	// MaxTerminalReason bounds the structured end reason reported by a terminal screen.
+	MaxTerminalReason = 64
+	// MaxTerminalViewers bounds concurrent terminal viewers per Node
+	// (matches herdr's 32 parked hold cap).
+	MaxTerminalViewers = 32
+	// MaxTerminalPutBytes bounds one file placed into a terminal via Cmd+V / drop
+	// (matches herdr-core's 8 MiB put limit).
+	MaxTerminalPutBytes = 8 << 20
+	// MaxTerminalPutFiles bounds files pasted or dropped into a terminal at once
+	// (matches Vandra's maxAttachments and herdr-core's 16 concurrent transfers).
+	MaxTerminalPutFiles = maxAttachments
+	// terminalInputWireSlack covers protobuf envelope overhead beyond MaxTerminalInput.
+	terminalInputWireSlack = 64
+)
+
 // TerminalAgent runs only in its interactive CLI, in a project's session PTY.
 type TerminalAgent interface {
 	TerminalProgram() string
 	TerminalPromptFlag() string
 	TerminalResumeFlag() string
+}
+
+// TerminalDisplay reports a viewer's colors (#rrggbb) and cell size in pixels
+// for answering program color and geometry queries.
+type TerminalDisplay struct {
+	FG         string
+	BG         string
+	Cursor     string
+	CellWidth  int
+	CellHeight int
+}
+
+// TerminalFacts carries updated viewer display facts and an optional preferred
+// grid (updated without claiming size control).
+type TerminalFacts struct {
+	Display TerminalDisplay
+	Cols    int
+	Rows    int
+}
+
+// TerminalScreen is one screen update from a plugin-hosted live terminal.
+type TerminalScreen struct {
+	Data     []byte
+	Running  bool
+	Restart  bool
+	Shell    string
+	Cols     int
+	Rows     int
+	Leader   bool
+	Reason   string
+	ExitCode *int32
+	Signal   *int32
+}
+
+// TerminalOpenOptions configures a viewer's attachment to a plugin terminal.
+type TerminalOpenOptions struct {
+	Cols    int
+	Rows    int
+	Observe bool
+	History int
+	Resumed bool
+	Display TerminalDisplay
+}
+
+// ValidateTerminalDisplay checks hex colors (#rrggbb) and cell pixel bounds.
+func ValidateTerminalDisplay(d TerminalDisplay) error {
+	for _, c := range []string{d.FG, d.BG, d.Cursor} {
+		if c != "" && !isHexColor(c) {
+			return invalid("invalid terminal display color")
+		}
+	}
+	if d.CellWidth < 0 || d.CellHeight < 0 || d.CellWidth > MaxTerminalCellPixels || d.CellHeight > MaxTerminalCellPixels || (d.CellWidth == 0) != (d.CellHeight == 0) {
+		return invalid("invalid terminal display cell size")
+	}
+	return nil
+}
+
+// ValidateTerminalOpenOptions checks initial attach bounds.
+func ValidateTerminalOpenOptions(opts TerminalOpenOptions) error {
+	if opts.Cols < 0 || opts.Rows < 0 || opts.Cols > MaxTerminalDimension || opts.Rows > MaxTerminalDimension || (opts.Cols == 0) != (opts.Rows == 0) {
+		return invalid("invalid terminal size")
+	}
+	if opts.History < 0 || opts.History > MaxTerminalHistory {
+		return invalid("invalid terminal history")
+	}
+	return ValidateTerminalDisplay(opts.Display)
+}
+
+// ValidateTerminalFacts checks updated display facts and optional preferred grid.
+func ValidateTerminalFacts(f TerminalFacts) error {
+	if f.Cols < 0 || f.Rows < 0 || f.Cols > MaxTerminalDimension || f.Rows > MaxTerminalDimension || (f.Cols == 0) != (f.Rows == 0) {
+		return invalid("invalid terminal size")
+	}
+	return ValidateTerminalDisplay(f.Display)
+}
+
+func isHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for i := 1; i < 7; i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// TerminalStream is one viewer's attachment to a plugin-hosted live terminal.
+// Close detaches the viewer without stopping the underlying session; Stop
+// explicitly terminates the terminal process.
+type TerminalStream interface {
+	Stream(ctx context.Context, send func(TerminalScreen) error) error
+	Write(ctx context.Context, data []byte, automatic bool) error
+	Resize(ctx context.Context, cols, rows int, typing bool) error
+	ReleaseSize(ctx context.Context) error
+	Focus(ctx context.Context, focused bool) error
+	UpdateFacts(ctx context.Context, facts TerminalFacts) error
+	PutFile(ctx context.Context, file File) error
+	Stop(ctx context.Context) error
+	Close() error
+}
+
+// TerminalStreamer is an Agent whose sessions can attach to a live terminal
+// hosted by its plugin alongside the structured conversation.
+type TerminalStreamer interface {
+	OpenTerminal(ctx context.Context, s SessionRef, opts TerminalOpenOptions) (TerminalStream, error)
+}
+
+type pluginTerminalTrack struct {
+	mu      sync.Mutex
+	next    uint64
+	viewers map[string]map[uint64]context.CancelFunc
+}
+
+func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) (func(), bool) {
+	t.mu.Lock()
+	if t.viewers == nil {
+		t.viewers = make(map[string]map[uint64]context.CancelFunc)
+	}
+	if len(t.viewers[sessionID]) >= MaxTerminalViewers {
+		t.mu.Unlock()
+		return nil, false
+	}
+	t.next++
+	id := t.next
+	if t.viewers[sessionID] == nil {
+		t.viewers[sessionID] = make(map[uint64]context.CancelFunc)
+	}
+	t.viewers[sessionID][id] = cancel
+	t.mu.Unlock()
+	return func() {
+		t.mu.Lock()
+		if m := t.viewers[sessionID]; m != nil {
+			delete(m, id)
+			if len(m) == 0 {
+				delete(t.viewers, sessionID)
+			}
+		}
+		t.mu.Unlock()
+	}, true
+}
+
+func (t *pluginTerminalTrack) retire(sessionID string) {
+	t.mu.Lock()
+	m := t.viewers[sessionID]
+	delete(t.viewers, sessionID)
+	t.mu.Unlock()
+	for _, cancel := range m {
+		cancel()
+	}
 }
 
 const terminalPrompts = "terminal-prompts"
@@ -34,7 +219,25 @@ func terminalAvailable(t TerminalAgent) bool {
 	return (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && t != nil && filepath.IsAbs(t.TerminalProgram())
 }
 
-func (a *App) openAgentTerminal(ctx context.Context, id string, ch state.Channel) error {
+func (a *App) openAgentTerminal(ctx context.Context, id string, opts TerminalOpenOptions, ch state.Channel) error {
+	var native bool
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		native = s.GetNativeTerminal()
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !native {
+		return a.openPluginTerminal(ctx, id, opts, ch)
+	}
+	if opts.Observe {
+		return invalid("observe mode is only supported for live plugin terminals")
+	}
 	if _, busy := a.terminalViewers.LoadOrStore(id, false); busy {
 		return &state.Rejection{Code: "busy", Message: "another device is using this terminal"}
 	}
@@ -47,7 +250,251 @@ func (a *App) openAgentTerminal(ctx context.Context, id string, ch state.Channel
 	if titles != nil {
 		defer titles.detached.Store(true)
 	}
-	return followTerminal(ctx, h, ch, titles)
+	return followTerminal(ctx, h, ch, titles, a.stageTerminalPut)
+}
+
+func (a *App) stageTerminalPut(blob, name string) (File, error) {
+	if a.Uploads == "" {
+		return File{}, &state.Rejection{Code: "unavailable", Message: "this Node keeps no files"}
+	}
+	atts, err := a.up().attach("", []*apppb.Attachment{{Blob: blob, Name: name}})
+	if err != nil {
+		return File{}, err
+	}
+	if atts[0].GetSize() > MaxTerminalPutBytes {
+		return File{}, &state.Rejection{Code: "too_large", Message: "file exceeds 8 MiB terminal limit"}
+	}
+	files, err := a.up().files("", atts)
+	if err != nil {
+		return File{}, err
+	}
+	return files[0], nil
+}
+
+func shellQuoteTerminalPath(p string) string {
+	return shellQuoteTerminalPathFor(p, runtime.GOOS)
+}
+
+func shellQuoteTerminalPathFor(p, goos string) string {
+	if goos == "windows" {
+		needsQuote := len(p) == 0
+		for i := 0; i < len(p) && !needsQuote; i++ {
+			switch p[i] {
+			case ' ', '\t', '"', '&', '|', '<', '>', '^', '(', ')', '%', '!', ';', ',', '=':
+				needsQuote = true
+			}
+		}
+		if !needsQuote {
+			return p + " "
+		}
+		return `"` + strings.ReplaceAll(p, `"`, `""`) + `" `
+	}
+	safe := len(p) > 0
+	for i := 0; i < len(p) && safe; i++ {
+		c := p[i]
+		safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '/' || c == '@' || c == ':' || c == '+' || c == '-'
+	}
+	if safe {
+		return p + " "
+	}
+	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "' "
+}
+
+func truncateUTF8(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
+}
+
+func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOpenOptions, ch state.Channel) error {
+	if err := ValidateTerminalOpenOptions(opts); err != nil {
+		return err
+	}
+	viewCtx, viewCancel := context.WithCancel(ctx)
+	defer viewCancel()
+	// Register before reading session state so a concurrent archive cannot miss this viewer.
+	untrack, ok := a.pluginTerminals.add(id, viewCancel)
+	if !ok {
+		return &state.Rejection{Code: "busy", Message: "too many terminal viewers"}
+	}
+	defer untrack()
+	var sessionRef SessionRef
+	var l *lease
+	var streamer TerminalStreamer
+	err := a.srv.Update(viewCtx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		if s.GetUnlisted() {
+			return invalid("session is archived")
+		}
+		if s.GetNativeTerminal() {
+			return invalid("session uses a native terminal")
+		}
+		acquired, _ := a.gens.tryAcquire(s.GetAgent())
+		if acquired == nil {
+			return &state.Rejection{Code: "unavailable", Message: "terminal agent unavailable"}
+		}
+		t, ok := as[TerminalStreamer](acquired.Agent)
+		if !ok {
+			acquired.release()
+			return invalid("session has no live terminal")
+		}
+		if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON); err != nil {
+			acquired.release()
+			return err
+		}
+		r := ref(s)
+		p, gone, err := a.provider(tx, s)
+		if err != nil {
+			acquired.release()
+			return err
+		}
+		if gone {
+			acquired.release()
+			return invalid("the provider this session uses was removed or no longer serves its agent: choose another")
+		}
+		r.Provider = p
+		l, streamer, sessionRef = acquired, t, r
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	defer l.release()
+	stream, err := streamer.OpenTerminal(viewCtx, sessionRef, opts)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = stream.Close() }()
+	var authorize func(context.Context) error
+	if !opts.Observe {
+		authorize = func(checkCtx context.Context) error {
+			return a.srv.Update(checkCtx, func(tx state.Tx) error {
+				s, err := loadSession(tx, id)
+				if err != nil {
+					return err
+				}
+				if s.GetUnlisted() {
+					return invalid("session is archived")
+				}
+				return a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON)
+			})
+		}
+	}
+	return followPluginTerminal(viewCtx, stream, opts.Observe, ch, a.stageTerminalPut, authorize)
+}
+
+func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel, stage func(blob, name string) (File, error), authorize func(context.Context) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ready := make(chan struct{})
+	var readyOnce sync.Once
+	var lastRunning atomic.Bool
+	lastRunning.Store(true)
+	input := make(chan error, 1)
+	go func() {
+		input <- receiveTerminal(ctx, ch, func(in *apppb.TerminalInput) error {
+			select {
+			case <-ready:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			if observe {
+				return invalid("terminal is in observe mode")
+			}
+			switch act := in.Action.(type) {
+			case *apppb.TerminalInput_Data:
+				if authorize != nil {
+					if err := authorize(ctx); err != nil {
+						return err
+					}
+				}
+				return stream.Write(ctx, act.Data, false)
+			case *apppb.TerminalInput_Automatic:
+				return stream.Write(ctx, act.Automatic, true)
+			case *apppb.TerminalInput_Size:
+				return stream.Resize(ctx, int(act.Size.Cols), int(act.Size.Rows), act.Size.Typing)
+			case *apppb.TerminalInput_Release:
+				return stream.ReleaseSize(ctx)
+			case *apppb.TerminalInput_Focus:
+				return stream.Focus(ctx, act.Focus)
+			case *apppb.TerminalInput_Facts:
+				return stream.UpdateFacts(ctx, terminalFactsFromProto(act.Facts))
+			case *apppb.TerminalInput_Put:
+				if authorize != nil {
+					if err := authorize(ctx); err != nil {
+						return err
+					}
+				}
+				file, err := stage(act.Put.GetBlob(), act.Put.GetName())
+				if err != nil {
+					return err
+				}
+				return stream.PutFile(ctx, file)
+			case *apppb.TerminalInput_Stop:
+				return stream.Stop(ctx)
+			}
+			return nil
+		})
+	}()
+	output := make(chan error, 1)
+	outputDone := make(chan struct{})
+	go func() {
+		defer close(outputDone)
+		output <- stream.Stream(ctx, func(sc TerminalScreen) error {
+			if len(sc.Data) > MaxTerminalOutput {
+				return errors.New("terminal output too large")
+			}
+			if len(sc.Shell) > MaxTerminalShellName {
+				return errors.New("terminal shell name too long")
+			}
+			if sc.Cols < 0 || sc.Rows < 0 || sc.Cols > MaxTerminalDimension || sc.Rows > MaxTerminalDimension || (sc.Cols == 0) != (sc.Rows == 0) {
+				return errors.New("invalid terminal screen size")
+			}
+			reason := truncateUTF8(sc.Reason, MaxTerminalReason)
+			lastRunning.Store(sc.Running)
+			readyOnce.Do(func() { close(ready) })
+			return sendScreen(ctx, ch, &apppb.TerminalScreen{
+				Data:     sc.Data,
+				Running:  sc.Running,
+				Restart:  sc.Restart,
+				Shell:    sc.Shell,
+				Cols:     uint32(sc.Cols),
+				Rows:     uint32(sc.Rows),
+				Leader:   sc.Leader,
+				Reason:   reason,
+				ExitCode: sc.ExitCode,
+				Signal:   sc.Signal,
+			})
+		})
+	}()
+	select {
+	case <-ctx.Done():
+		<-outputDone
+		return context.Cause(ctx)
+	case err := <-input:
+		cancel()
+		<-outputDone
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	case err := <-output:
+		if err != nil {
+			return err
+		}
+		if lastRunning.Load() {
+			return sendScreen(ctx, ch, &apppb.TerminalScreen{})
+		}
+		return nil
+	}
 }
 
 func (a *App) startAgentTerminal(ctx context.Context, id string) (*agentprocess.Held, *terminalTitleWatch, error) {
@@ -194,7 +641,7 @@ func (a *App) attachAgentTerminal(ctx context.Context, s *apppb.Session, program
 	return h, err != nil, err
 }
 
-const maxNativeTerminals = 32
+const maxNativeTerminals = MaxTerminalViewers
 
 // terminalCapacity runs under terminalLifecycle. Attach removes dead
 // sockets and may replace a reader, so only probe detached holders.
@@ -266,10 +713,14 @@ func (a *App) retireArchivedTerminals(ctx context.Context) {
 		}
 		for _, row := range batch.Rows {
 			var s apppb.Session
-			if row.Deleted || proto.Unmarshal(row.Data, &s) != nil || !s.NativeTerminal || !s.Unlisted {
+			if row.Deleted || proto.Unmarshal(row.Data, &s) != nil || !s.Unlisted {
 				continue
 			}
-			a.retireArchivedTerminal(ctx, s.Id)
+			if s.NativeTerminal {
+				a.retireArchivedTerminal(ctx, s.Id)
+			} else {
+				a.pluginTerminals.retire(s.Id)
+			}
 		}
 	}
 }
@@ -287,7 +738,7 @@ func (a *App) retireArchivedTerminal(ctx context.Context, id string) {
 	a.stopTerminalSocket(name)
 }
 
-func followTerminal(ctx context.Context, h *agentprocess.Held, ch state.Channel, titles *terminalTitleWatch) error {
+func followTerminal(ctx context.Context, h *agentprocess.Held, ch state.Channel, titles *terminalTitleWatch, stage func(blob, name string) (File, error)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	input := make(chan error, 1)
@@ -296,8 +747,16 @@ func followTerminal(ctx context.Context, h *agentprocess.Held, ch state.Channel,
 			switch act := in.Action.(type) {
 			case *apppb.TerminalInput_Data:
 				return h.WriteContext(ctx, act.Data)
+			case *apppb.TerminalInput_Automatic:
+				return h.WriteContext(ctx, act.Automatic)
 			case *apppb.TerminalInput_Size:
 				return h.Resize(int(act.Size.Cols), int(act.Size.Rows))
+			case *apppb.TerminalInput_Put:
+				file, err := stage(act.Put.GetBlob(), act.Put.GetName())
+				if err != nil {
+					return err
+				}
+				return h.WriteContext(ctx, []byte(shellQuoteTerminalPath(file.Path)))
 			case *apppb.TerminalInput_Stop:
 				h.Kill()
 			}

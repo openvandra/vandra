@@ -31,6 +31,9 @@ export async function openTerminal(
     send(action: NonNullable<MessageInitShape<typeof TerminalInputSchema>["action"]>) {
       return ch.send(toBinary(TerminalInputSchema, create(TerminalInputSchema, { action })));
     },
+    upload(file: Blob) {
+      return client.writeBlob("upload/", file);
+    },
     end: () => ch.abandon(),
   };
 }

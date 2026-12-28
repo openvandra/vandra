@@ -648,6 +648,7 @@ type App struct {
 	// TerminalHolds keeps the private sockets for native agent terminals.
 	TerminalHolds     string
 	terminalViewers   sync.Map
+	pluginTerminals   pluginTerminalTrack
 	terminalLifecycle sync.Mutex
 	terminalTitles    sync.Map
 	browse            *browsing
@@ -1341,6 +1342,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 			_, stops := as[Stopping](o.Agent)
 			_, fork := as[Forking](o.Agent)
 			terminal, _ := as[TerminalAgent](o.Agent)
+			_, liveTerminal := as[TerminalStreamer](o.Agent)
 			state, problem := cur.GetState(), cur.GetProblem()
 			if _, ok := as[Accounted](o.Agent); !ok {
 				// Nothing to ask: it is ready as offered.
@@ -1356,7 +1358,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), AgentAccounts: a.supportsAgentAccounts(o.ID), AgentAccountSwitch: a.supportsAgentAccountSwitch(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, OwnHiddenProviders: ownHiddenProviders,
 				OwnProvidersSupported: ownProvidersSupported, OwnProviders: ownProviders[o.ID], InlineFiles: inline != nil && inline.Interleaves(),
-				NewWorkDisabled: antigravityOff(o.ID, usesACP(mode)), Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: terminal != nil, SessionCapabilities: capabilitiesFor(o.ID, o.Agent)})
+				NewWorkDisabled: antigravityOff(o.ID, usesACP(mode)), Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: terminal != nil, LiveTerminal: liveTerminal && terminal == nil, SessionCapabilities: capabilitiesFor(o.ID, o.Agent)})
 			if err != nil {
 				return err
 			}

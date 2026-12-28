@@ -50,6 +50,19 @@ type Options struct {
 	Timeout time.Duration
 }
 
+// validPNG1x1 is a minimal valid 1x1 transparent PNG used to exercise terminal-put.
+var validPNG1x1 = []byte{
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+	0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+	0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+	0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41,
+	0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+	0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
+	0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+	0x42, 0x60, 0x82,
+}
+
 // ErrFailed says a check failed, as the report tells.
 var ErrFailed = errors.New("the plugin did not pass")
 
@@ -170,6 +183,108 @@ func (c *check) run(ctx context.Context) {
 		}
 	}
 	c.history(ctx, s)
+	c.terminalStream(ctx, s)
+}
+
+func (c *check) terminalStream(ctx context.Context, s app.SessionRef) {
+	if !c.p.Declares(reflect.TypeFor[app.TerminalStreamer]()) {
+		c.r.skip("terminal_stream", "not declared")
+		return
+	}
+	streamCtx, cancel := context.WithTimeout(ctx, c.o.Timeout)
+	defer cancel()
+	stream, err := c.p.OpenTerminal(streamCtx, s, app.TerminalOpenOptions{Cols: 80, Rows: 24})
+	if err != nil {
+		c.r.fail("terminal_stream", "open failed: %v", err)
+		return
+	}
+	defer func() { _ = stream.Close() }()
+	seen := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- stream.Stream(streamCtx, func(_ app.TerminalScreen) error {
+			select {
+			case seen <- struct{}{}:
+			default:
+			}
+			return nil
+		})
+	}()
+	select {
+	case <-seen:
+	case err := <-done:
+		if err != nil {
+			c.r.fail("terminal_stream", "ended before sending a screen: %v", err)
+		} else {
+			c.r.fail("terminal_stream", "ended before sending a screen")
+		}
+		return
+	case <-streamCtx.Done():
+		c.r.fail("terminal_stream", "no screen within %s", c.o.Timeout)
+		return
+	}
+	callOp := func(what string, do func(context.Context) error) bool {
+		err, over := c.call(streamCtx, do)
+		switch {
+		case !over:
+			c.r.fail("terminal_stream", "%s not answered after %s, nor once given up", what, c.o.Timeout)
+			return false
+		case err != nil:
+			c.r.fail("terminal_stream", "%s failed: %v", what, err)
+			return false
+		}
+		return true
+	}
+	if !callOp("resize", func(ctx context.Context) error { return stream.Resize(ctx, 100, 30, true) }) {
+		return
+	}
+	if !callOp("focus", func(ctx context.Context) error { return stream.Focus(ctx, true) }) {
+		return
+	}
+	if !callOp("facts", func(ctx context.Context) error {
+		return stream.UpdateFacts(ctx, app.TerminalFacts{
+			Display: app.TerminalDisplay{FG: "#e6e6e6", BG: "#1a1a1a", Cursor: "#e6e6e6", CellWidth: 8, CellHeight: 16},
+			Cols:    100,
+			Rows:    30,
+		})
+	}) {
+		return
+	}
+	putDir, err := os.MkdirTemp("", "vandra-plugincheck-put-")
+	if err != nil {
+		c.r.fail("terminal_stream", "create put temp dir: %v", err)
+		return
+	}
+	defer func() { _ = os.RemoveAll(putDir) }()
+	putPath := filepath.Join(putDir, "shot.png")
+	if err := os.WriteFile(putPath, validPNG1x1, 0o600); err != nil {
+		c.r.fail("terminal_stream", "write put fixture: %v", err)
+		return
+	}
+	if !callOp("put", func(ctx context.Context) error {
+		return stream.PutFile(ctx, app.File{
+			Path:      putPath,
+			Name:      "shot.png",
+			MediaType: "image/png",
+			Size:      int64(len(validPNG1x1)),
+		})
+	}) {
+		return
+	}
+	if !callOp("release", func(ctx context.Context) error { return stream.ReleaseSize(ctx) }) {
+		return
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil && !errors.Is(err, context.Canceled) {
+			c.r.fail("terminal_stream", "detach failed: %v", err)
+			return
+		}
+		c.r.ok("terminal_stream", "attached, resized, released, and detached cleanly")
+	case <-time.After(cancelWait):
+		c.r.fail("terminal_stream", "did not detach within %s after cancel", cancelWait)
+	}
 }
 
 // running watches the plugin a little longer for stopping by itself, and

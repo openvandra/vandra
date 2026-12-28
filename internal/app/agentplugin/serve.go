@@ -31,6 +31,7 @@ type Open func(ctx context.Context, init Init) (app.Agent, error)
 // agent has.
 const (
 	capTerminalTitle      = "terminal_title"
+	capTerminalStream     = "terminal_stream"
 	capModels             = "models"
 	capDiscoverModels     = "discoverModels"
 	capSessionModels      = "session_models"
@@ -81,7 +82,7 @@ const (
 
 // capabilities are all of the above: the ones a Node knows.
 var capabilities = []string{
-	capTerminalTitle, capModels, capDiscoverModels, capOwnProviders, capCommands, capAccount, capSteer, capCompact, capCompactNoModel,
+	capTerminalTitle, capTerminalStream, capModels, capDiscoverModels, capOwnProviders, capCommands, capAccount, capSteer, capCompact, capCompactNoModel,
 	capCompactGuide, capIdleCompact, capUsage, capContextWindows, capLinewise, capTitles, capReattach, capReceipts, capSubagent,
 	capSubagentState, capSubagentModel, capEngine, capPermit, capInstall, capShared, capTasking, capWaker, capDormant,
 	capArchiveStop, capCheckWakes, capPrune, capRecord, capCommandStop, capCommandPorts, capSignIn, capResting,
@@ -123,9 +124,10 @@ type server struct {
 	open       Open
 	c          *conn
 
-	mu     sync.Mutex
-	agent  app.Agent
-	detach bool
+	mu        sync.Mutex
+	agent     app.Agent
+	detach    bool
+	terminals sync.Map // out id → app.TerminalStream
 }
 
 func (s *server) current() (app.Agent, error) {
@@ -167,6 +169,54 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			return &apppb.PluginTerminalTitle{Conversation: conversation, Title: title}, nil
 		}
 		return nil, errors.New("terminal titles unavailable")
+	case "terminal-attach":
+		var in apppb.PluginTerminalAttach
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalAttach(ctx, a, &in)
+	case "terminal-input":
+		var in apppb.PluginTerminalInput
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalInput(ctx, &in)
+	case "terminal-resize":
+		var in apppb.PluginTerminalResize
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalResize(ctx, &in)
+	case "terminal-release":
+		var in apppb.PluginTerminalRelease
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalRelease(ctx, &in)
+	case "terminal-focus":
+		var in apppb.PluginTerminalFocus
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalFocus(ctx, &in)
+	case "terminal-facts":
+		var in apppb.PluginTerminalFacts
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalFacts(ctx, &in)
+	case "terminal-put":
+		var in apppb.PluginTerminalPut
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalPut(ctx, &in)
+	case "terminal-stop":
+		var in apppb.PluginTerminalStop
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalStop(ctx, &in)
 	case "transcript":
 		var in apppb.PluginSessionRef
 		if err := decode(params, &in); err != nil {
@@ -735,6 +785,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(forking && forkPoints, capForkPoints)
 	_, namer := a.(app.TerminalNamer)
 	has(namer, capTerminalTitle)
+	_, terminalStream := a.(app.TerminalStreamer)
+	has(terminalStream, capTerminalStream)
 	if t, ok := a.(app.TerminalAgent); ok {
 		out.TerminalProgram = t.TerminalProgram()
 		out.TerminalPromptFlag = t.TerminalPromptFlag()

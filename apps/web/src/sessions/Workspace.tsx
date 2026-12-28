@@ -1167,6 +1167,12 @@ export function Workspace({
                     client={client}
                     session={session?.id}
                     allowTerminal={!temporary}
+                    liveAgentTerminal={Boolean(
+                      session &&
+                        !session.nativeTerminal &&
+                        !session.unlisted &&
+                        agents.find((a) => a.id === session.agent)?.liveTerminal,
+                    )}
                     allowNodePath={!temporary}
                     onNodeMachine={desktopWindow() && selected.entry.key === entryKey}
                   >
