@@ -4239,8 +4239,11 @@ type Agent struct {
 	// agent_account_switch says an idle started session can switch between
 	// local accounts of this agent on this Node.
 	AgentAccountSwitch bool `protobuf:"varint,32,opt,name=agent_account_switch,json=agentAccountSwitch,proto3" json:"agent_account_switch,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// live_terminal says sessions of this agent can attach to a live terminal
+	// stream hosted by its plugin alongside the conversation.
+	LiveTerminal  bool `protobuf:"varint,33,opt,name=live_terminal,json=liveTerminal,proto3" json:"live_terminal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -4486,6 +4489,13 @@ func (x *Agent) GetAgentAccounts() bool {
 func (x *Agent) GetAgentAccountSwitch() bool {
 	if x != nil {
 		return x.AgentAccountSwitch
+	}
+	return false
+}
+
+func (x *Agent) GetLiveTerminal() bool {
+	if x != nil {
+		return x.LiveTerminal
 	}
 	return false
 }
@@ -29619,7 +29629,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x11AppliedPermission\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x03R\brevision\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\xe5\t\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\x8a\n" +
+	"\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12@\n" +
@@ -29655,7 +29666,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x11new_work_disabled\x18\x1d \x01(\bR\x0fnewWorkDisabled\x12U\n" +
 	"\x14session_capabilities\x18\x1e \x01(\v2\".vandra.app.v1.SessionCapabilitiesR\x13sessionCapabilities\x12%\n" +
 	"\x0eagent_accounts\x18\x1f \x01(\bR\ragentAccounts\x120\n" +
-	"\x14agent_account_switch\x18  \x01(\bR\x12agentAccountSwitchJ\x04\b\x05\x10\x06\"N\n" +
+	"\x14agent_account_switch\x18  \x01(\bR\x12agentAccountSwitch\x12#\n" +
+	"\rlive_terminal\x18! \x01(\bR\fliveTerminalJ\x04\b\x05\x10\x06\"N\n" +
 	"\x10AgentOwnProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +

@@ -1,4 +1,4 @@
-import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { CommandLineIcon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import type { NodeIdentity, SessionUsage as SessionUsageRow } from "@vandra/app";
@@ -174,6 +174,7 @@ import {
 } from "./Translation.tsx";
 import { TurnFailure } from "./TurnFailure.tsx";
 import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
+import { agentTerminalPage } from "./terminalPage.tsx";
 import { outgoingCopy } from "./translation.ts";
 import { sessionNote } from "./turnNote.ts";
 import {
@@ -1019,6 +1020,17 @@ export function SessionView({
             <>
               {/* Out of reach, the sidebar says so; this says only a catch-up. */}
               {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
+              {!temporary && !session.unlisted && agent?.liveTerminal && show && (
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={t("terminal.agent")}
+                  title={t("terminal.agent")}
+                  onClick={() => show(agentTerminalPage(client, session.id, updatePage))}
+                >
+                  <HugeiconsIcon icon={CommandLineIcon} strokeWidth={2} />
+                </Button>
+              )}
               {!temporary && !agent?.terminal && (
                 <TranslationButton
                   client={client}

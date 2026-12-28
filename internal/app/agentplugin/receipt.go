@@ -122,6 +122,8 @@ func (p *Plugin) arrive(method string, params json.RawMessage, answered bool) (h
 	switch method {
 	case "output/sign-in", "output/account-sign-in", "output/bridge", "output/bridge-limits":
 		return p.handle, nil
+	case "output/terminal":
+		return p.arriveTerminalOutput(params)
 	}
 	if !strings.HasPrefix(method, "output/") {
 		return p.handle, nil
