@@ -335,7 +335,10 @@ func (a *App) step(ctx context.Context, id string) error {
 			r.ResetEffort = s.GetResetEffort() && !compact
 			a.bridgeEffort(s.GetAgent(), &r)
 			r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))
-			r.Tools = a.offeredTools(guest != nil)
+			r.Tools = a.offeredTools(tx, guest != nil)
+			if guest == nil {
+				r.MCPServers = a.sessionMCPServers(tx, s.GetAgent(), s.GetCwd())
+			}
 			managed, err := a.guestManaged(tx, guest)
 			if err != nil {
 				return err
@@ -348,6 +351,7 @@ func (a *App) step(ctx context.Context, id string) error {
 					}
 				}
 				r.Tools = nil
+				r.MCPServers = nil
 			}
 			level := runAt(agent, &r)
 			start = &turn{entry: orig, level: level, managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q), afterAccountSwitch: a.isAccountSwitched(id),

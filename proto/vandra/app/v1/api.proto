@@ -14,6 +14,7 @@ import "vandra/app/v1/consensus.proto";
 import "vandra/app/v1/election.proto";
 import "vandra/app/v1/exit.proto";
 import "vandra/app/v1/limits.proto";
+import "vandra/app/v1/mcp_servers.proto";
 import "vandra/app/v1/plugin.proto";
 import "vandra/app/v1/prompts.proto";
 import "vandra/app/v1/provider_sync.proto";
@@ -197,6 +198,33 @@ service Vandra {
     callers: CALLER_KIND_DEVICE
     description:
       "The model providers the Node knows."
+  };
+
+  option (surface) = {
+    name: "mcp-servers"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.McpServer"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The external MCP servers configured for the Network or this Node, with secret values masked."
+  };
+
+  option (surface) = {
+    name: "mcp-settings"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.McpSettings"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Network-wide MCP settings, including built-in tool toggles and MCP Hub options."
+  };
+
+  option (surface) = {
+    name: "project-mcp-overrides"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ProjectMcpOverrides"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Per-project external MCP server enable/disable overrides on this Node, by directory."
   };
 
   option (surface) = {
@@ -3063,6 +3091,172 @@ service Vandra {
       callers: CALLER_KIND_NODE
       description:
         "Has this Node delete a provider that moved to the asking Node."
+    };
+  }
+
+  rpc McpServerList(.vandra.app.v1.ListMcpServers) returns (.vandra.app.v1.ListedMcpServers) {
+    option (method) = {
+      name: "mcpServer.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists the Network's configured external MCP servers with secret "
+        "header and environment values redacted."
+    };
+  }
+
+  rpc McpServerSave(.vandra.app.v1.SaveMcpServer) returns (.vandra.app.v1.SavedMcpServer) {
+    option (method) = {
+      name: "mcpServer.save"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Adds or updates an external MCP server across the Network and "
+        "returns the saved redacted definition."
+    };
+  }
+
+  rpc McpServerDelete(.vandra.app.v1.DeleteMcpServer) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "mcpServer.delete"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Deletes an external MCP server across the Network."
+    };
+  }
+
+  rpc McpServerTest(.vandra.app.v1.TestMcpServer) returns (.vandra.app.v1.McpServerTestResult) {
+    option (method) = {
+      name: "mcpServer.test"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Connects to a saved external MCP server on this Node, runs "
+        "initialize and tools/list, and reports health and offered tools."
+    };
+  }
+
+  rpc McpServerStamps(.vandra.app.v1.ListMcpServerStamps) returns (.vandra.app.v1.McpServerStamps) {
+    option (method) = {
+      name: "mcpServer.stamps"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Says which version of each external MCP server this Node holds."
+    };
+  }
+
+  rpc McpServerPull(.vandra.app.v1.PullMcpServers) returns (.vandra.app.v1.SharedMcpServers) {
+    option (method) = {
+      name: "mcpServer.pull"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the external MCP servers it lacks."
+    };
+  }
+
+  rpc McpServerChanged(.vandra.app.v1.McpServersChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "mcpServer.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the asking Node's external MCP servers changed."
+    };
+  }
+
+  rpc McpServerBuiltin(.vandra.app.v1.ListBuiltinMcpTools) returns (.vandra.app.v1.BuiltinMcpTools) {
+    option (method) = {
+      name: "mcpServer.builtin"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists Vandra's built-in internal MCP tools and which ones are currently disabled."
+    };
+  }
+
+  rpc McpSettingsGet(.vandra.app.v1.GetMcpSettings) returns (.vandra.app.v1.McpSettings) {
+    option (method) = {
+      name: "mcpSettings.get"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Reads the Network's MCP settings (built-in tool toggles and MCP Hub options)."
+    };
+  }
+
+  rpc McpSettingsSave(.vandra.app.v1.SaveMcpSettings) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "mcpSettings.save"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Saves the Network's MCP settings (built-in tool toggles and MCP Hub options)."
+    };
+  }
+
+  rpc McpSettingsShared(.vandra.app.v1.GetSharedMcpSettings) returns (.vandra.app.v1.McpSettings) {
+    option (method) = {
+      name: "mcpSettings.shared"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the Network's MCP settings as this Node holds them."
+    };
+  }
+
+  rpc McpSettingsChanged(.vandra.app.v1.McpSettingsChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "mcpSettings.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the Network's MCP settings changed."
+    };
+  }
+
+  rpc ProjectSetMcpOverrides(.vandra.app.v1.SetProjectMcpOverrides) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "project.setMcpOverrides"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Sets per-project external MCP server enable/disable overrides on this Node."
+    };
+  }
+
+  rpc ProjectListMcpOverrides(.vandra.app.v1.ListProjectMcpOverrides) returns (.vandra.app.v1.ListedProjectMcpOverrides) {
+    option (method) = {
+      name: "project.listMcpOverrides"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists per-project external MCP server overrides on this Node."
     };
   }
 

@@ -7,6 +7,7 @@ option go_package = "github.com/openvandra/vandra/internal/apppb";
 import "vandra/app/v1/agent_manage.proto";
 import "vandra/app/v1/app.proto";
 import "vandra/app/v1/bridge.proto";
+import "vandra/app/v1/mcp_servers.proto";
 
 // The agent plugin protocol connects a Node to an agent run as a plugin, a
 // process of its own. They speak JSON-RPC 2.0 over the plugin's standard
@@ -354,6 +355,30 @@ message PluginSessionRef {
   bool custom_model = 18;
   // The user cleared an explicit effort on the same model.
   bool reset_effort = 19;
+  // External MCP servers enabled for this session's agent, set for turns
+  // and pre-warmed sessions only.
+  repeated PluginMcpServer mcp_servers = 20;
+}
+
+// PluginMcpServer is an external MCP server the Node asks the agent to
+// attach alongside Vandra's own tools.
+message PluginMcpServer {
+  string id = 1;
+  string name = 2;
+  McpTransport transport = 3;
+  string command = 4;
+  repeated string args = 5;
+  string url = 6;
+  // secret_file holds a JSON object {"env": {...}, "headers": {...}}
+  // readable only by the user; empty when the server has no env or headers.
+  string secret_file = 7;
+  // secret_version identifies the contents of secret_file.
+  string secret_version = 8;
+  // disabled_tools lists tool names to omit from this server.
+  repeated string disabled_tools = 9;
+  // startup_timeout_sec and call_timeout_sec override timeouts in seconds (0 = default).
+  uint32 startup_timeout_sec = 10;
+  uint32 call_timeout_sec = 11;
 }
 
 // PluginProvider is where a turn's model runs, other than where the

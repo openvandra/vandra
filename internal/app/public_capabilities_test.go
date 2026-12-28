@@ -98,7 +98,7 @@ func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
 		"ui_show",
 	}
 	var got []string
-	for _, tool := range a.offeredTools(false) {
+	for _, tool := range a.offeredTools(nil, false) {
 		got = append(got, tool.Name)
 	}
 	slices.Sort(got)
@@ -112,7 +112,7 @@ func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
 			t.Errorf("%s: offered %v, declared for sessions %v", m.Name, offered, m.Callers.Has(api.BySession))
 		}
 	}
-	if tools := a.offeredTools(true); len(tools) != 0 {
+	if tools := a.offeredTools(nil, true); len(tools) != 0 {
 		t.Fatalf("a guest's turn is offered %d tools", len(tools))
 	}
 }

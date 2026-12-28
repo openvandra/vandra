@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -17,7 +18,10 @@ var extension []byte
 
 // toolPrefix starts the names pi knows the turn's tools by, which keeps
 // them apart from pi's own: the Node has a "read" too.
-const toolPrefix = "vandra_"
+const (
+	toolPrefix         = "vandra_"
+	maxTurnConfigBytes = 2 << 20
+)
 
 // writeExtension writes Vandra's extension under dir, where every pi the
 // Node runs loads it from, unless it is there already.
@@ -61,6 +65,7 @@ type turnTool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Parameters  json.RawMessage `json:"parameters"`
+	RawName     bool            `json:"rawName,omitempty"`
 }
 
 // newTurnConfig gives a turn a token of its own, which the extension's
@@ -79,10 +84,39 @@ func newTurnConfig(level string, tools []app.Tool) turnConfig {
 	return c
 }
 
-func (c turnConfig) env() ([]string, error) {
+// writeConfigFile writes c to a mode-0600 temporary JSON file so large tool
+// catalogs never exceed OS environment variable limits (E2BIG).
+func (c turnConfig) writeConfigFile(dir string) (string, error) {
 	b, err := json.Marshal(c)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return []string{"VANDRA_PI=" + string(b)}, nil
+	if len(b) > maxTurnConfigBytes {
+		return "", errors.New("pi: turn configuration exceeds size limit")
+	}
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", err
+		}
+	}
+	f, err := os.CreateTemp(dir, "vandra-pi-*.json")
+	if err != nil {
+		return "", err
+	}
+	path := f.Name()
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return "", err
+	}
+	if _, err := f.Write(b); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", err
+	}
+	return path, nil
 }

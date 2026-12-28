@@ -241,6 +241,7 @@ type keptSession struct {
 	Categories    map[string]string `json:"categories,omitempty"`
 	MCPSocket     string            `json:"mcpSocket,omitempty"`
 	MCPToken      string            `json:"mcpToken,omitempty"`
+	MCPKey        string            `json:"mcpKey,omitempty"`
 }
 
 type keptTurn struct {
@@ -613,6 +614,7 @@ func (o *openSessions) snapshot() map[string]keptSession {
 			ks.MCPSocket = s.mcp.socket
 			ks.MCPToken = s.mcp.token
 		}
+		ks.MCPKey = s.mcpKey
 		out[id] = ks
 	}
 	return out
@@ -637,7 +639,7 @@ func (o *openSessions) restore(id string, ks keptSession) {
 	o.m[id] = &openSession{
 		mode: ks.Mode, fallback: ks.Fallback, requested: ks.Requested,
 		config: cfg, categories: cats, namedModels: ks.NamedModels, pendingModels: ks.PendingModels,
-		kept: true, used: o.clock,
+		mcpKey: ks.MCPKey, kept: true, used: o.clock,
 	}
 }
 

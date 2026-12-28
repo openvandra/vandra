@@ -96,6 +96,9 @@ type SessionRef struct {
 	// Tools are what the Node offers the model, called through
 	// Output.Call. Set for turns only.
 	Tools []Tool
+	// MCPServers are external MCP servers enabled for the session's agent.
+	// Set for turns and pre-warmed sessions only.
+	MCPServers []MCPServer
 }
 
 // maxCopied bounds the parts a transcript copies from other files.
@@ -528,11 +531,14 @@ type App struct {
 	outboxPoke chan struct{}
 	// providersChanged says this Node's shared providers changed, to tell
 	// the other Nodes; providersPull, that another Node's did.
-	providersChanged, providersPull chan struct{}
-	providerCleanup                 chan struct{}
-	accountCleanups                 chan struct{}
-	accountOps                      map[string]*accountOpState
-	onBeforeActiveTurn              func(sessionID string)
+	providersChanged, providersPull                      chan struct{}
+	providerCleanup                                      chan struct{}
+	accountCleanups                                      chan struct{}
+	accountOps                                           map[string]*accountOpState
+	onBeforeActiveTurn                                   func(sessionID string)
+	mcpServersChanged, mcpServersPull, mcpSecretsChanged chan struct{}
+	mcpSettingsChanged, mcpSettingsPull                  chan struct{}
+	mcpHub                                               *mcpHub
 	// childDefaultsChanged says this Node's setting of what started
 	// sessions run changed; childDefaultsPull, that another Node's did.
 	childDefaultsChanged, childDefaultsPull chan struct{}
@@ -830,6 +836,11 @@ func New(offered ...Offered) *App {
 		providerCleanup:      make(chan struct{}, 1),
 		accountCleanups:      make(chan struct{}, 1),
 		accountOps:           map[string]*accountOpState{},
+		mcpServersChanged:    make(chan struct{}, 1),
+		mcpServersPull:       make(chan struct{}, 1),
+		mcpSecretsChanged:    make(chan struct{}, 1),
+		mcpSettingsChanged:   make(chan struct{}, 1),
+		mcpSettingsPull:      make(chan struct{}, 1),
 		routerChanged:        make(chan struct{}, 1),
 		inproc:               inprocRouters(),
 		routerPull:           make(chan struct{}, 1),
@@ -882,6 +893,7 @@ func New(offered ...Offered) *App {
 		devicesWake:          make(chan struct{}, 1),
 	}
 	a.refresh <- struct{}{}
+	a.mcpHub = newMCPHub(a)
 	a.voice.changed = make(chan struct{}, 1)
 	a.voice.pull = make(chan struct{}, 1)
 	a.voice.reprobe = make(chan struct{}, 1)
@@ -1030,6 +1042,16 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(stampsQuery, providerStamper{a})
 	r.HandleQuery(pullQuery, providerPuller{a})
 	r.HandleQuery(changedQuery, providersTold{a})
+	r.HandleQuery(mcpServerListQuery, mcpServerLister{a})
+	r.HandleQuery(mcpServerTestQuery, mcpServerTester{a})
+	r.HandleQuery(mcpServerBuiltinQuery, builtinMCPLister{a})
+	r.HandleQuery(mcpSettingsGetQuery, mcpSettingsGetter{a})
+	r.HandleQuery(mcpSettingsSharedQuery, mcpSettingsSharer{a})
+	r.HandleQuery(mcpSettingsChangedQuery, mcpSettingsTold{a})
+	r.HandleQuery(projectListOverridesName, projectMCPOverridesLister{a})
+	r.HandleQuery(mcpStampsQuery, mcpServerStamper{a})
+	r.HandleQuery(mcpPullQuery, mcpServerPuller{a})
+	r.HandleQuery(mcpChangedQuery, mcpServersTold{a})
 	r.HandleQuery(sharedRelaysQuery, relaysSharer{a})
 	r.HandleQuery(relaysChangedQuery, relaysTold{a})
 	r.HandleChannel(voiceDictateChannel, a.dictateVoice)
@@ -1135,6 +1157,9 @@ func (a *App) Run(ctx context.Context) error {
 		}
 		a.closeExitConns()
 		a.terminals.shutdown()
+		if a.mcpHub != nil {
+			a.mcpHub.close()
+		}
 		a.turns.closeAndWait()
 		a.closeOwned(context.Cause(ctx))
 		a.closeExitConns()
@@ -1236,8 +1261,11 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	a.turns.Go(func() { a.keysLoop(ctx) })
+	a.turns.Go(func() { a.mcpSecretsLoop(ctx) })
 	a.turns.Go(func() { a.secretsLoop(ctx) })
 	a.turns.Go(func() { a.providerSyncLoop(ctx) })
+	a.turns.Go(func() { a.mcpServerSyncLoop(ctx) })
+	a.turns.Go(func() { a.mcpSettingsSyncLoop(ctx) })
 	a.turns.Go(func() { a.providerCleanupLoop(ctx) })
 	a.turns.Go(func() { a.accountCleanupLoop(ctx) })
 	if a.ListModels {

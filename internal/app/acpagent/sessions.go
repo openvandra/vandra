@@ -17,6 +17,7 @@ const maxCommands = 256
 // openSession is a session open on the agent's program, as it last said.
 type openSession struct {
 	mcp            *mcpServer
+	mcpKey         string
 	mode           string
 	fallback       map[string]string
 	requested      string
@@ -72,6 +73,7 @@ func (o *openSessions) add(id string, setup acp.SessionSetup, fallback map[strin
 	if was := o.m[id]; was != nil {
 		s.stopped = was.stopped
 		s.mcp = was.mcp
+		s.mcpKey = was.mcpKey
 		s.effortDirty = was.effortDirty
 		for k, v := range was.defaultEfforts {
 			s.defaultEfforts[k] = v
@@ -457,11 +459,15 @@ func commandsOf(in []acp.AvailableCommand) []*apppb.Command {
 	return out
 }
 
-func (o *openSessions) setMCP(id string, m *mcpServer) {
+func (o *openSessions) setMCP(id string, m *mcpServer, key string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if s := o.m[id]; s != nil {
+		if s.mcp != nil && s.mcp != m {
+			s.mcp.close()
+		}
 		s.mcp = m
+		s.mcpKey = key
 	} else {
 		m.close()
 	}
@@ -474,6 +480,17 @@ func (o *openSessions) forget(id string) bool {
 	_, ok := o.m[id]
 	o.remove(id)
 	return ok
+}
+
+func (o *openSessions) drop(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		if s.mcp != nil {
+			s.mcp.close()
+		}
+		delete(o.m, id)
+	}
 }
 
 func (o *openSessions) closeMCP() {

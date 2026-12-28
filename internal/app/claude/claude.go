@@ -407,10 +407,15 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	}
 	if err == nil {
 		noteSession(socket, s.ID)
-		env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
-		args := a.args(s, settings)
-		resumes = slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--resume=") })
-		p, err = start(ctx, a.Holder, socket, a.Command, args, env, s.Cwd, s.Tools, false)
+		mcpConfig, cerr := writeMCPConfig(socket, s.MCPServers)
+		if cerr != nil {
+			err = cerr
+		} else {
+			env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
+			args := a.args(s, settings, mcpConfig)
+			resumes = slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--resume=") })
+			p, err = start(ctx, a.Holder, socket, a.Command, args, env, s.Cwd, s.Tools, false)
+		}
 	}
 	if err == nil {
 		if err = checkSettings(ctx, p, s); err != nil {
@@ -425,6 +430,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p.idleThreshold = s.IdleCompactThreshold
 		p.window = launch.window
 		p.model, p.effort, p.provider = s.Model, s.Effort, key
+		p.mcp.serversKey = app.MCPServersKey(s.MCPServers)
 		p.native = s.Native
 		p.installed = installed
 		p.environment, p.identity = launch.digest, launch.identity
@@ -500,6 +506,7 @@ func (a *Agent) finish(id string, cur *session) error {
 		err = errors.Join(err, endLeftover(context.Background(), socket))
 		if err == nil {
 			_ = os.Remove(socket + sessionFile)
+			_ = os.Remove(socket + mcpConfigSuffix)
 		} else {
 			// Still listed, to be stopped again.
 			a.markStray(id, socket)
@@ -550,7 +557,7 @@ func (a *Agent) idlest() string {
 	return id
 }
 
-func (a *Agent) args(s app.SessionRef, settings []string) []string {
+func (a *Agent) args(s app.SessionRef, settings []string, mcpConfig string) []string {
 	args := []string{
 		"--print", "--verbose",
 		"--input-format", "stream-json", "--output-format", "stream-json",
@@ -562,6 +569,9 @@ func (a *Agent) args(s app.SessionRef, settings []string) []string {
 	}
 	args = append(args, settingsArgs(s)...)
 	args = append(args, settings...)
+	if mcpConfig != "" {
+		args = append(args, "--mcp-config", mcpConfig)
+	}
 	if a.Files != "" {
 		args = append(args, "--add-dir", a.Files)
 	}

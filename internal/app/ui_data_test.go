@@ -117,7 +117,7 @@ func TestUIShowDataLimitsAndSecurity(t *testing.T) {
 
 func TestUIShowGuestHasNoTools(t *testing.T) {
 	f, _ := newMessagingFixture(t)
-	if len(f.app.offeredTools(true)) != 0 {
+	if len(f.app.offeredTools(nil, true)) != 0 {
 		t.Fatal("guest tools must be empty")
 	}
 }

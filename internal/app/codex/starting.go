@@ -38,7 +38,7 @@ func (a *Agent) startConnecting() *starting {
 		a.mu.Lock()
 		a.starting = nil
 		if err == nil {
-			a.rpc, a.loaded = r, map[string]string{}
+			a.rpc, a.loaded, a.loadedMCP = r, map[string]string{}, map[string]string{}
 		}
 		s.rpc, s.err = r, err
 		a.mu.Unlock()

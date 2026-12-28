@@ -224,31 +224,40 @@ func inProject(s *apppb.Session, dir string) bool {
 // and prompt.list list only what the token's scope reaches); agent.list
 // says only what any session of the Node may run with.
 var tokenScoped = map[string]bool{
-	"node.compactPolicy": true,
-	updateCheckQuery:     true,
-	updateInstallQuery:   true,
-	updateAllCommand:     true,
-	"api.catalogue":      true,
-	tokenSelfQuery:       true,
-	"session.list":       true,
-	"agent.list":         true,
-	agentOperationsQuery: true,
-	processListQuery:     true,
-	limitsListQuery:      true,
-	"request.list":       true,
-	promptListQuery:      true,
-	"session.search":     true,
-	"session.create":     true,
-	"request.answer":     true,
-	pluginConfigure:      true,
-	pluginOpQuery:        true,
-	pluginListQuery:      true,
-	pluginInfoQuery:      true,
-	pluginStatsQuery:     true,
-	pluginDisable:        true,
-	pluginRevoke:         true,
-	pluginRestart:        true,
-	pluginRetry:          true,
+	"node.compactPolicy":      true,
+	updateCheckQuery:          true,
+	updateInstallQuery:        true,
+	updateAllCommand:          true,
+	"api.catalogue":           true,
+	tokenSelfQuery:            true,
+	"session.list":            true,
+	"agent.list":              true,
+	agentOperationsQuery:      true,
+	processListQuery:          true,
+	limitsListQuery:           true,
+	"request.list":            true,
+	promptListQuery:           true,
+	"session.search":          true,
+	"session.create":          true,
+	"request.answer":          true,
+	pluginConfigure:           true,
+	pluginOpQuery:             true,
+	pluginListQuery:           true,
+	pluginInfoQuery:           true,
+	pluginStatsQuery:          true,
+	pluginDisable:             true,
+	pluginRevoke:              true,
+	pluginRestart:             true,
+	pluginRetry:               true,
+	mcpServerListQuery:        true,
+	mcpServerTestQuery:        true,
+	mcpServerBuiltinQuery:     true,
+	mcpSettingsGetQuery:       true,
+	projectListOverridesName:  true,
+	"mcpServer.save":          true,
+	"mcpServer.delete":        true,
+	"mcpSettings.save":        true,
+	"project.setMcpOverrides": true,
 }
 
 // authorizeUnnamed scopes the request of a method in tokenScoped.
@@ -288,6 +297,14 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 			return errTokenScope
 		}
 	case pluginDisable, pluginRevoke:
+		if scope.GetNetwork() == nil {
+			return errTokenScope
+		}
+	case mcpServerListQuery, mcpServerTestQuery, mcpServerBuiltinQuery, mcpSettingsGetQuery, projectListOverridesName, "project.setMcpOverrides":
+		if !a.wholeNode(scope) {
+			return errTokenScope
+		}
+	case "mcpServer.save", "mcpServer.delete", "mcpSettings.save":
 		if scope.GetNetwork() == nil {
 			return errTokenScope
 		}

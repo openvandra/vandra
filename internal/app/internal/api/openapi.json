@@ -1263,6 +1263,732 @@
         "x-vandra-level": "read"
       }
     },
+    "/api/mcpServer.builtin": {
+      "post": {
+        "description": "Lists Vandra's built-in internal MCP tools and which ones are currently disabled.",
+        "operationId": "mcpServer_builtin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "disabledTools": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "tools": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists Vandra's built-in internal MCP tools and which ones are currently disabled.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/mcpServer.delete": {
+      "post": {
+        "description": "Deletes an external MCP server across the Network.",
+        "operationId": "mcpServer_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Deletes an external MCP server across the Network.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/mcpServer.list": {
+      "post": {
+        "description": "Lists the Network's configured external MCP servers with secret header and environment values redacted.",
+        "operationId": "mcpServer_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node names the Node to query for a Network-scoped token; empty uses the Node receiving the call.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "servers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agents": {
+                            "description": "agents limits injection to the listed agent ids; empty means all agents.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "args": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "callTimeoutSec": {
+                            "description": "call_timeout_sec overrides per-tool-call timeout in seconds (0 = default, max 600).",
+                            "type": "integer"
+                          },
+                          "command": {
+                            "description": "command, args and env are used when transport is MCP_TRANSPORT_STDIO.",
+                            "type": "string"
+                          },
+                          "direct": {
+                            "description": "direct keeps this server attached directly to each agent even when the Network's MCP Hub is enabled (useful for cwd-sensitive stdio servers).",
+                            "type": "boolean"
+                          },
+                          "disabledTools": {
+                            "description": "disabled_tools lists tool names offered by this server to omit from agents and refuse when routed through Vandra's MCP Hub or Pi bridge.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "enabled": {
+                            "description": "enabled controls whether the server is injected into agent sessions.",
+                            "type": "boolean"
+                          },
+                          "env": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "hint": {
+                                  "description": "hint is the end of the secret, such as \"…a1b2\", when it is long enough to show some safely; empty otherwise.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "headers": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "hint": {
+                                  "description": "hint is the end of the secret, such as \"…a1b2\", when it is long enough to show some safely; empty otherwise.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "description": "id is 26 lowercase base32 characters.",
+                            "type": "string"
+                          },
+                          "idleTimeoutSec": {
+                            "description": "idle_timeout_sec controls how long Vandra's MCP Hub keeps an idle backend running before closing it (0 = default 300s, max 3600).",
+                            "type": "integer"
+                          },
+                          "keepAlive": {
+                            "description": "keep_alive keeps a Hub-managed backend running until config changes or the Node stops, ignoring idle_timeout_sec.",
+                            "type": "boolean"
+                          },
+                          "local": {
+                            "description": "local restricts this server and its secrets to this Node; it is never synced to other Nodes in the Network.",
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "description": "name is the unique server identifier exposed to agents (1..64 bytes, matching [a-zA-Z0-9][a-zA-Z0-9_-]*, never \"vandra\" or \"vandra_*\").",
+                            "type": "string"
+                          },
+                          "note": {
+                            "description": "note is an optional short description kept only for operators.",
+                            "type": "string"
+                          },
+                          "secretVersion": {
+                            "description": "secret_version names the local secret file on this Node; never shared with other Nodes or exposed to callers.",
+                            "type": "string"
+                          },
+                          "startupTimeoutSec": {
+                            "description": "startup_timeout_sec overrides startup timeout in seconds (0 = default, max 600).",
+                            "type": "integer"
+                          },
+                          "transport": {
+                            "enum": [
+                              "MCP_TRANSPORT_STDIO",
+                              "MCP_TRANSPORT_HTTP",
+                              "MCP_TRANSPORT_SSE"
+                            ],
+                            "type": "string"
+                          },
+                          "updatedMs": {
+                            "description": "updated_ms is when the server was last saved, in Unix milliseconds.",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "url": {
+                            "description": "url and headers are used when transport is MCP_TRANSPORT_HTTP or MCP_TRANSPORT_SSE.",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists the Network's configured external MCP servers with secret header and environment values redacted.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/mcpServer.save": {
+      "post": {
+        "description": "Adds or updates an external MCP server across the Network and returns the saved redacted definition.",
+        "operationId": "mcpServer_save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "agents": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "args": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "callTimeoutSec": {
+                    "type": "integer"
+                  },
+                  "command": {
+                    "type": "string"
+                  },
+                  "direct": {
+                    "type": "boolean"
+                  },
+                  "disabledTools": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "env": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "headers": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "idleTimeoutSec": {
+                    "type": "integer"
+                  },
+                  "keepAlive": {
+                    "type": "boolean"
+                  },
+                  "keepEnv": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "keepHeaders": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "local": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "startupTimeoutSec": {
+                    "type": "integer"
+                  },
+                  "transport": {
+                    "enum": [
+                      "MCP_TRANSPORT_STDIO",
+                      "MCP_TRANSPORT_HTTP",
+                      "MCP_TRANSPORT_SSE"
+                    ],
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "server": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agents": {
+                          "description": "agents limits injection to the listed agent ids; empty means all agents.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "args": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "callTimeoutSec": {
+                          "description": "call_timeout_sec overrides per-tool-call timeout in seconds (0 = default, max 600).",
+                          "type": "integer"
+                        },
+                        "command": {
+                          "description": "command, args and env are used when transport is MCP_TRANSPORT_STDIO.",
+                          "type": "string"
+                        },
+                        "direct": {
+                          "description": "direct keeps this server attached directly to each agent even when the Network's MCP Hub is enabled (useful for cwd-sensitive stdio servers).",
+                          "type": "boolean"
+                        },
+                        "disabledTools": {
+                          "description": "disabled_tools lists tool names offered by this server to omit from agents and refuse when routed through Vandra's MCP Hub or Pi bridge.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "enabled": {
+                          "description": "enabled controls whether the server is injected into agent sessions.",
+                          "type": "boolean"
+                        },
+                        "env": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "hint": {
+                                "description": "hint is the end of the secret, such as \"…a1b2\", when it is long enough to show some safely; empty otherwise.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "headers": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "hint": {
+                                "description": "hint is the end of the secret, such as \"…a1b2\", when it is long enough to show some safely; empty otherwise.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "id": {
+                          "description": "id is 26 lowercase base32 characters.",
+                          "type": "string"
+                        },
+                        "idleTimeoutSec": {
+                          "description": "idle_timeout_sec controls how long Vandra's MCP Hub keeps an idle backend running before closing it (0 = default 300s, max 3600).",
+                          "type": "integer"
+                        },
+                        "keepAlive": {
+                          "description": "keep_alive keeps a Hub-managed backend running until config changes or the Node stops, ignoring idle_timeout_sec.",
+                          "type": "boolean"
+                        },
+                        "local": {
+                          "description": "local restricts this server and its secrets to this Node; it is never synced to other Nodes in the Network.",
+                          "type": "boolean"
+                        },
+                        "name": {
+                          "description": "name is the unique server identifier exposed to agents (1..64 bytes, matching [a-zA-Z0-9][a-zA-Z0-9_-]*, never \"vandra\" or \"vandra_*\").",
+                          "type": "string"
+                        },
+                        "note": {
+                          "description": "note is an optional short description kept only for operators.",
+                          "type": "string"
+                        },
+                        "secretVersion": {
+                          "description": "secret_version names the local secret file on this Node; never shared with other Nodes or exposed to callers.",
+                          "type": "string"
+                        },
+                        "startupTimeoutSec": {
+                          "description": "startup_timeout_sec overrides startup timeout in seconds (0 = default, max 600).",
+                          "type": "integer"
+                        },
+                        "transport": {
+                          "enum": [
+                            "MCP_TRANSPORT_STDIO",
+                            "MCP_TRANSPORT_HTTP",
+                            "MCP_TRANSPORT_SSE"
+                          ],
+                          "type": "string"
+                        },
+                        "updatedMs": {
+                          "description": "updated_ms is when the server was last saved, in Unix milliseconds.",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "url": {
+                          "description": "url and headers are used when transport is MCP_TRANSPORT_HTTP or MCP_TRANSPORT_SSE.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Adds or updates an external MCP server across the Network and returns the saved redacted definition.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/mcpServer.test": {
+      "post": {
+        "description": "Connects to a saved external MCP server on this Node, runs initialize and tools/list, and reports health and offered tools.",
+        "operationId": "mcpServer_test",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "node": {
+                    "description": "node names the Node to run the probe on for a Network-scoped token; empty runs on the Node receiving the call.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "latencyMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "description": "state is \"ok\", \"auth\" (HTTP 401/403), or \"error\".",
+                      "type": "string"
+                    },
+                    "toolCount": {
+                      "type": "integer"
+                    },
+                    "tools": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "why": {
+                      "description": "why classifies failures: \"auth\", \"timeout\", \"refused\", \"http\", \"start\", \"protocol\", or empty on success.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Connects to a saved external MCP server on this Node, runs initialize and tools/list, and reports health and offered tools.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/mcpSettings.get": {
+      "post": {
+        "description": "Reads the Network's MCP settings (built-in tool toggles and MCP Hub options).",
+        "operationId": "mcpSettings_get",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "builtinDisabledTools": {
+                      "description": "builtin_disabled_tools disables selected built-in Vandra session tools (both hidden from models and refused on execution).",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "changedMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "hubEnabled": {
+                      "description": "hub_enabled aggregates non-direct external MCP servers through each Node's local MCP Hub (reusing stdio processes, enforcing disabled_tools, and optionally folding large tool sets on demand).",
+                      "type": "boolean"
+                    },
+                    "hubToolsOnDemand": {
+                      "description": "hub_tools_on_demand folds Hub tools behind find_tools and call_tool when more than 10 tools are exposed (default true when hub_enabled is on).",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads the Network's MCP settings (built-in tool toggles and MCP Hub options).",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/mcpSettings.save": {
+      "post": {
+        "description": "Saves the Network's MCP settings (built-in tool toggles and MCP Hub options).",
+        "operationId": "mcpSettings_save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "settings": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "builtinDisabledTools": {
+                        "description": "builtin_disabled_tools disables selected built-in Vandra session tools (both hidden from models and refused on execution).",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "changedMs": {
+                        "type": "integer"
+                      },
+                      "hubEnabled": {
+                        "description": "hub_enabled aggregates non-direct external MCP servers through each Node's local MCP Hub (reusing stdio processes, enforcing disabled_tools, and optionally folding large tool sets on demand).",
+                        "type": "boolean"
+                      },
+                      "hubToolsOnDemand": {
+                        "description": "hub_tools_on_demand folds Hub tools behind find_tools and call_tool when more than 10 tools are exposed (default true when hub_enabled is on).",
+                        "type": "boolean"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Saves the Network's MCP settings (built-in tool toggles and MCP Hub options).",
+        "x-vandra-level": "manage"
+      }
+    },
     "/api/node.checkUpdate": {
       "post": {
         "description": "Check the signed release for one Node without installing. Requires a Node or Network MANAGE token and operationId.",
@@ -2976,6 +3702,135 @@
         },
         "summary": "Ask to stop the agent process, keeping the session and history.",
         "x-vandra-level": "control"
+      }
+    },
+    "/api/project.listMcpOverrides": {
+      "post": {
+        "description": "Lists per-project external MCP server overrides on this Node.",
+        "operationId": "project_listMcpOverrides",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "overrides": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "changedMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "disableServers": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "enableServers": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists per-project external MCP server overrides on this Node.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/project.setMcpOverrides": {
+      "post": {
+        "description": "Sets per-project external MCP server enable/disable overrides on this Node.",
+        "operationId": "project_setMcpOverrides",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "overrides": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "changedMs": {
+                        "type": "integer"
+                      },
+                      "disableServers": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "enableServers": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Sets per-project external MCP server enable/disable overrides on this Node.",
+        "x-vandra-level": "manage"
       }
     },
     "/api/prompt.list": {

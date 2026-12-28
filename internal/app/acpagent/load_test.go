@@ -13,7 +13,7 @@ func TestOnlySessionsThatLoadAreOpenAndThoseBounded(t *testing.T) {
 	a := fake(t, fakeacp.Options{NoResume: true})
 	p := a.cur.Load()
 	for i := range maxOpen + 4 {
-		if _, err := a.load(ctx(t), p, fmt.Sprintf("missing-%d", i), "/w", nil); err == nil {
+		if _, err := a.load(ctx(t), p, fmt.Sprintf("missing-%d", i), "/w", nil, nil); err == nil {
 			t.Fatal("a missing session loaded")
 		}
 	}

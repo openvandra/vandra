@@ -18,7 +18,7 @@ func (c carry) current(p *process, s app.SessionRef, l launchEnvironment, instal
 	return c.sameRun && c.sameIdentity && p.identity != "" &&
 		p.provider == providerKey(s.Provider) && p.environment == l.digest &&
 		p.idleCompact == s.IdleCompact && p.idleThreshold == s.IdleCompactThreshold &&
-		p.mcp.key == toolsKey(s.Tools) && p.installed == installed
+		p.mcp.key == toolsKey(s.Tools) && p.mcp.serversKey == app.MCPServersKey(s.MCPServers) && p.installed == installed
 }
 
 // Only a possible replacement needs a fresh task check. Ask outside the

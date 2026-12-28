@@ -55,7 +55,7 @@ func (a *Agent) fill(s app.SessionRef, path string) {
 		defer a.loading.end(s.Native)
 		ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 		defer cancel()
-		if setup, err := a.load(ctx, p, s.Native, s.Cwd, nil); err == nil {
+		if setup, err := a.load(ctx, p, s.Native, s.Cwd, nil, nil); err == nil {
 			a.opened(p, s.Native, setup, false)
 		}
 	}()
@@ -65,7 +65,7 @@ func (a *Agent) fill(s app.SessionRef, path string) {
 // none yet, and leaving one it has as it is. held is the sink that holds
 // the session, a turn's, given it back once loaded; nil, the load holds
 // it alone.
-func (a *Agent) load(ctx context.Context, p *proc, native, cwd string, held sink, tools ...app.Tool) (acp.SessionSetup, error) {
+func (a *Agent) load(ctx context.Context, p *proc, native, cwd string, held sink, external []app.MCPServer, tools ...app.Tool) (acp.SessionSetup, error) {
 	path := a.transcriptPath(native)
 	w := io.Discard
 	var tmp *os.File
@@ -122,9 +122,13 @@ func (a *Agent) load(ctx context.Context, p *proc, native, cwd string, held sink
 	if err != nil {
 		return acp.SessionSetup{}, err
 	}
-	setup, err := p.p.LoadSession(ctx, native, cwd, answered, server)
+	servers, err := buildMCPServers(server, external, p.init.AgentCapabilities.McpCapabilities)
+	if err != nil {
+		return acp.SessionSetup{}, err
+	}
+	setup, err := p.p.LoadSession(ctx, native, cwd, answered, servers...)
 	if err == nil {
-		p.open.setMCP(native, m)
+		p.open.setMCP(native, m, app.MCPServersKey(external))
 		keep = true
 	}
 	if err != nil {

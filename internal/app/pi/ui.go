@@ -132,7 +132,15 @@ func (t *turn) run(ctx context.Context, m marked) string {
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
 	}
-	text, err := t.out.Call(ctx, m.Tool, args)
+	var (
+		text string
+		err  error
+	)
+	if res, cerr, handled := t.mcp.call(ctx, m.Tool, args); handled {
+		text, err = res, cerr
+	} else {
+		text, err = t.out.Call(ctx, m.Tool, args)
+	}
 	reply := struct {
 		OK   bool   `json:"ok"`
 		Text string `json:"text"`

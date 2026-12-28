@@ -17,7 +17,9 @@ const MAX_MODELS = 512;
 export default async function (pi) {
   let turn;
   try {
-    turn = JSON.parse(process.env.VANDRA_PI || "");
+    const file = process.env.VANDRA_PI_FILE;
+    const raw = file ? fs.readFileSync(file, "utf8") : process.env.VANDRA_PI || "";
+    turn = JSON.parse(raw);
   } catch {
     return;
   }
@@ -54,7 +56,7 @@ export default async function (pi) {
 
   for (const tool of turn.tools || []) {
     pi.registerTool({
-      name: PREFIX + tool.name,
+      name: tool.rawName ? tool.name : PREFIX + tool.name,
       label: tool.name,
       description: tool.description,
       parameters: tool.parameters,

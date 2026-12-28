@@ -40,6 +40,13 @@ func sessionOut(s app.SessionRef) *apppb.PluginSessionRef {
 	for _, t := range s.Tools {
 		out.Tools = append(out.Tools, &apppb.PluginTool{Name: t.Name, Description: t.Description, Schema: string(t.Schema)})
 	}
+	for _, m := range s.MCPServers {
+		out.McpServers = append(out.McpServers, &apppb.PluginMcpServer{
+			Id: m.ID, Name: m.Name, Transport: m.Transport, Command: m.Command, Args: m.Args, Url: m.URL,
+			SecretFile: m.SecretFile, SecretVersion: m.SecretVersion,
+			DisabledTools: m.DisabledTools, StartupTimeoutSec: m.StartupTimeoutSec, CallTimeoutSec: m.CallTimeoutSec,
+		})
+	}
 	return out
 }
 
@@ -53,6 +60,13 @@ func sessionIn(s *apppb.PluginSessionRef) app.SessionRef {
 	out.Provider = providerIn(s.GetProvider())
 	for _, t := range s.GetTools() {
 		out.Tools = append(out.Tools, app.Tool{Name: t.GetName(), Description: t.GetDescription(), Schema: json.RawMessage(t.GetSchema())})
+	}
+	for _, m := range s.GetMcpServers() {
+		out.MCPServers = append(out.MCPServers, app.MCPServer{
+			ID: m.GetId(), Name: m.GetName(), Transport: m.GetTransport(), Command: m.GetCommand(), Args: m.GetArgs(), URL: m.GetUrl(),
+			SecretFile: m.GetSecretFile(), SecretVersion: m.GetSecretVersion(),
+			DisabledTools: m.GetDisabledTools(), StartupTimeoutSec: m.GetStartupTimeoutSec(), CallTimeoutSec: m.GetCallTimeoutSec(),
+		})
 	}
 	return out
 }

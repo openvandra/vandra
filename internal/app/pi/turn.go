@@ -26,9 +26,11 @@ const (
 
 // turn is one pi process at work on a session for the Node.
 type turn struct {
-	p      *process
-	out    app.Output
-	config turnConfig
+	p          *process
+	out        app.Output
+	config     turnConfig
+	configFile string
+	mcp        *mcpBridge
 	// path is the session's file.
 	path string
 	live streaming
@@ -110,12 +112,22 @@ func (a *Agent) run(ctx context.Context, s app.SessionRef, out app.Output, act f
 		return errors.New("pi: a model ID cannot start with a dash")
 	}
 	config := newTurnConfig(lvl, s.Tools)
+	mcp := startMCPBridge(ctx, s.Cwd, s.MCPServers)
+	defer mcp.close()
+	config.Tools = append(config.Tools, mcp.tools()...)
 	var model string
 	config.Provider, model = providerFor(s.Provider, s.Model)
-	env, err := config.env()
+	configFile, err := config.writeConfigFile(a.Holds)
 	if err != nil {
 		return err
 	}
+	removeConfig := true
+	defer func() {
+		if removeConfig {
+			_ = os.Remove(configFile)
+		}
+	}()
+	env := []string{"VANDRA_PI_FILE=" + configFile}
 	args, forkAt, err := a.sessionArgs(s)
 	if err != nil {
 		return err
@@ -135,7 +147,8 @@ func (a *Agent) run(ctx context.Context, s app.SessionRef, out app.Output, act f
 	if err != nil {
 		return err
 	}
-	t := &turn{p: p, out: out, config: config, ready: make(chan struct{}), settled: make(chan bool, 1)}
+	removeConfig = false
+	t := &turn{p: p, out: out, config: config, configFile: configFile, mcp: mcp, ready: make(chan struct{}), settled: make(chan bool, 1)}
 	looping := make(chan struct{})
 	go func() {
 		defer close(looping)
@@ -213,7 +226,17 @@ func (a *Agent) run(ctx context.Context, s app.SessionRef, out app.Output, act f
 		_ = out.Commands(list)
 	}
 
-	tag, _ := json.Marshal(keptTurn{Config: config, Path: t.path})
+	kept := keptTurn{
+		Config:     turnConfig{Token: config.Token, Level: config.Level},
+		Path:       t.path,
+		ConfigFile: configFile,
+	}
+	if mcp != nil {
+		kept.Cwd = s.Cwd
+		kept.MCPServers = s.MCPServers
+		kept.MCPTools = mcp.toolNames()
+	}
+	tag, _ := json.Marshal(kept)
 	if err := p.h.SetTag(tag); err != nil {
 		return err
 	}
