@@ -1073,6 +1073,54 @@ func TestLaunchdRepairStrictOwnershipPermissionsRollbackAndNoAutoStart(t *testin
 		}
 	})
 
+	t.Run("does not bring back the crash count after another install", func(t *testing.T) {
+		for _, stale := range []bool{false, true} {
+			l, exe := makeManagedLaunchdTestService(t, dataDir)
+			if stale {
+				// Repair then rewrites the definition as well as the count.
+				l.exe = "/old/moved/vandra"
+			}
+			installFakePlist(t, l)
+			l.exe = exe
+			original, err := os.ReadFile(l.plist)
+			if err != nil {
+				t.Fatal(err)
+			}
+			statePath := filepath.Join(l.logs, launchdStateFile)
+			if err := os.WriteFile(statePath, []byte(`{"consecutive_failures":5}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			replaced := append(bytes.Clone(original), '\n')
+			prints := 0
+			l.command = func(name string, args ...string) ([]byte, error) {
+				switch args[0] {
+				case "print":
+					prints++
+					if prints == 2 {
+						if err := writeFileAtomic(l.plist, replaced, 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+					return []byte("state = not running\nruns = 3\nlast exit code = 1\n"), nil
+				case "bootout", "bootstrap":
+					t.Errorf("repair ran %s on a replaced definition", args[0])
+					return nil, nil
+				default:
+					return []byte("disabled services = {\n}\n"), nil
+				}
+			}
+			if _, err := l.repair(); err == nil || !strings.Contains(err.Error(), "the plist was replaced") {
+				t.Fatalf("repair err = %v", err)
+			}
+			if _, err := os.Lstat(statePath); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("repair brought back the crash count: %v", err)
+			}
+			if got, err := os.ReadFile(l.plist); err != nil || !bytes.Equal(got, replaced) {
+				t.Fatalf("repair changed the replaced definition: %q, %v", got, err)
+			}
+		}
+	})
+
 	t.Run("removes corrupt crash state file during repair", func(t *testing.T) {
 		l, _ := makeManagedLaunchdTestService(t, dataDir)
 		installFakePlist(t, l)

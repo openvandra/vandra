@@ -218,7 +218,7 @@ vandra service uninstall
 - `vandra service repair [--dir DIR] [--json]` updates an unmodified Vandra
   LaunchAgent definition when the `vandra` executable path has changed and
   resets the crash-loop counter. It refuses while the service is running
-  (run `vandra service stop` first), does not modify Node data, and leaves
+  (run `vandra service stop --force` first), does not modify Node data, and leaves
   broken, modified, legacy, or unrecognized plist files untouched (back
   them up, then run `vandra service uninstall` and `vandra service install`).
   If the service was unloaded, `repair` leaves it stopped; run

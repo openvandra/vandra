@@ -734,7 +734,7 @@ func (s *launchdService) repair() (string, error) {
 				Result: "refused",
 				State:  "running",
 				PID:    info.pid,
-				Detail: "service is running; run \"vandra service stop\" before repairing",
+				Detail: "service is running; run \"vandra service stop --force\" before repairing",
 			})
 		}
 		if info.state == "waiting" {
@@ -750,7 +750,7 @@ func (s *launchdService) repair() (string, error) {
 				Action: "repair",
 				Result: "refused",
 				State:  "unknown",
-				Detail: "cannot confirm the service is stopped from launchctl print; check \"vandra service status\" or run \"vandra service stop\" first",
+				Detail: "cannot confirm the service is stopped from launchctl print; check \"vandra service status\" or run \"vandra service stop --force\" first",
 			})
 		}
 	}
@@ -944,10 +944,12 @@ func (s *launchdService) repair() (string, error) {
 	rollback := func() []string {
 		var notes []string
 		plistOK := true
+		plistReplaced := false
 		if plistWritten {
 			curBytes, curInfo, rErr := readRegularFile(s.plist)
 			if rErr != nil || (writtenPlistInfo != nil && !os.SameFile(writtenPlistInfo, curInfo)) || !bytes.Equal(curBytes, repairedBytes) {
 				plistOK = false
+				plistReplaced = true
 				notes = append(notes, "rollback skipped restoring plist because it was modified concurrently")
 			} else if err := writeFileAtomic(s.plist, origPlistBytes, origPlistMode); err != nil {
 				plistOK = false
@@ -955,9 +957,16 @@ func (s *launchdService) repair() (string, error) {
 			} else {
 				notes = append(notes, "restored previous plist")
 			}
+		} else if curBytes, curInfo, err := readRegularFile(s.plist); err != nil || !os.SameFile(origPlistInfo, curInfo) || !bytes.Equal(curBytes, origPlistBytes) {
+			plistReplaced = true
+			plistOK = false
 		}
 		if stateRemoved && hadOrigState {
-			if _, stErr := os.Lstat(statePath); !errors.Is(stErr, os.ErrNotExist) {
+			// Whoever replaced the definition also reset the crash count for
+			// it. The old count would stop their service from starting.
+			if plistReplaced {
+				notes = append(notes, "rollback skipped restoring crash state because the plist was replaced")
+			} else if _, stErr := os.Lstat(statePath); !errors.Is(stErr, os.ErrNotExist) {
 				notes = append(notes, "rollback skipped restoring crash state because a new file exists")
 			} else if err := writeFileAtomic(statePath, origStateBytes, origStateMode); err != nil {
 				notes = append(notes, fmt.Sprintf("rollback failed to restore crash state: %v", err))
@@ -1027,7 +1036,7 @@ func (s *launchdService) repair() (string, error) {
 		case !reLoaded:
 			detail = "service was unloaded before repair could reload it"
 		default:
-			detail = "service state changed before repair could reload it; run \"vandra service stop\" first"
+			detail = "service state changed before repair could reload it; run \"vandra service stop --force\" first"
 		}
 		if len(notes) > 0 {
 			detail += " (" + strings.Join(notes, "; ") + ")"
