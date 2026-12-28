@@ -48,10 +48,12 @@ export const agentMark = (id: string) => marks[id] ?? BotIcon;
 
 // agentIcon is an agent's mark, by its id: coloured brand SVGs for known
 // vendors, monochrome glyphs otherwise.
-export const agentIcon = (id: string) => {
+export const agentIcon = (id: string, className?: string) => {
   const vendor = vendorForAgent(id);
-  if (vendor) return <VendorIcon vendor={vendor} />;
-  return <HugeiconsIcon icon={agentMark(id)} strokeWidth={2} />;
+  if (vendor) return <VendorIcon vendor={vendor} {...(className ? { className } : {})} />;
+  return (
+    <HugeiconsIcon icon={agentMark(id)} strokeWidth={2} {...(className ? { className } : {})} />
+  );
 };
 
 export const agentName = (agents: Agent[], id: string) =>

@@ -91,7 +91,13 @@ function ProviderLink({
       className={strong ? undefined : "text-muted-foreground"}
     >
       <ItemMedia variant="icon">
-        {place.node ? <NodeIcon os={place.node.os} /> : <ProviderIcon id={place.preset?.id} />}
+        {place.node ? (
+          <NodeIcon os={place.node.os} />
+        ) : place.preset?.agent ? (
+          agentIcon(place.preset.agent)
+        ) : (
+          <ProviderIcon id={place.preset?.id} />
+        )}
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className={strong ? undefined : "font-normal"}>

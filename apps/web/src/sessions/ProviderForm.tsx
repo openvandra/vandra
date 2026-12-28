@@ -42,6 +42,7 @@ import { Masked, MaskedText, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PrivateError } from "../shared/PrivateError.tsx";
+import { agentIcon } from "./agentIcon.tsx";
 import { PlanLimitsList } from "./PlanLimits.tsx";
 import { ProviderModels } from "./ProviderModels.tsx";
 import { ProviderTargetFields } from "./ProviderTargetFields.tsx";
@@ -269,7 +270,11 @@ export function ProviderForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-6">
       <div className="flex items-center gap-3">
-        <ProviderIcon id={preset?.id} className="size-5 shrink-0" />
+        {preset?.agent ? (
+          agentIcon(preset.agent, "size-5 shrink-0")
+        ) : (
+          <ProviderIcon id={preset?.id} className="size-5 shrink-0" />
+        )}
         <div className="flex min-w-0 flex-col">
           <Heading className="font-medium">
             {providerLabel(

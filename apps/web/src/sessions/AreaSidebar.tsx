@@ -21,6 +21,7 @@ import type { NodeClient } from "../node/nodes.ts";
 import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
+import { agentIcon } from "./agentIcon.tsx";
 import type { Area } from "./area.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { NetworkMark } from "./NetworkMark.tsx";
@@ -274,7 +275,13 @@ export function AreaSidebar({
       return {
         id: placeKey(p),
         label: providerLabel(p.name, !!p.node, masked),
-        icon: p.node ? <NodeIcon os={p.node.os} /> : <ProviderIcon id={p.preset?.id} />,
+        icon: p.node ? (
+          <NodeIcon os={p.node.os} />
+        ) : p.preset?.agent ? (
+          agentIcon(p.preset.agent)
+        ) : (
+          <ProviderIcon id={p.preset?.id} />
+        ),
         ...(p.node && off
           ? { count: ownOffLabel(p.node) }
           : p.provider && tightestWindow(accountLimits(limits, p.provider))
