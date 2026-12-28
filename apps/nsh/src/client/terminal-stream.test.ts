@@ -25,6 +25,7 @@ function fixture() {
     send: async (action) => {
       sent.push(action);
     },
+    upload: async () => "upload/test",
     end: () => {
       end++;
       reject?.(new Error("Closed"));
