@@ -18,13 +18,13 @@ func TestCompatibleCatalogListings(t *testing.T) {
 		{Name: chat, BaseURL: srv.URL + "/v1", Auth: bearer},
 	}}
 	ds := []string{dMessages, dResponses, chat}
-	listed, failed := listDialects(t.Context(), u, ds, secret)
+	listed, _, failed := listDialects(t.Context(), u, ds, secret)
 	if len(failed) != 0 || !slices.Equal(listed[dMessages], []string{"claude-a", "claude-b"}) ||
 		!slices.Equal(listed[chat], []string{"gpt-x"}) || !slices.Equal(listed[dResponses], listed[chat]) || asked.Load() != 2 {
 		t.Fatalf("listed %v, errors %v, requests %d", listed, failed, asked.Load())
 	}
 	u.Dialects[0].Models.How = upstream.ModelsNone
-	listed, failed = listDialects(t.Context(), u, ds, "wrong")
+	listed, _, failed = listDialects(t.Context(), u, ds, "wrong")
 	if len(listed) != 0 || len(failed) != 3 || asked.Load() != 3 {
 		t.Fatalf("listed %v, errors %v, requests %d", listed, failed, asked.Load())
 	}

@@ -1,5 +1,11 @@
 import { create } from "@bufbuild/protobuf";
-import { AgentSchema, AgentState, ProviderKind, ProviderSchema } from "@vandra/app";
+import {
+  AgentSchema,
+  AgentState,
+  ProviderKind,
+  ProviderModelMode,
+  ProviderSchema,
+} from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import { t } from "../shared/messages.ts";
 import { choiceLabel } from "./choiceLabel.ts";
@@ -105,6 +111,7 @@ describe("picker groups", () => {
       create(ProviderSchema, {
         id: "r",
         name: "Relay",
+        modelMode: ProviderModelMode.PICKED,
         models: { "anthropic.messages": { ids: ["kimi-k2"] } },
       }),
     ];
@@ -394,6 +401,7 @@ describe("typed model ids", () => {
   const relay = create(ProviderSchema, {
     id: "r",
     name: "Relay",
+    modelMode: ProviderModelMode.PICKED,
     models: { "anthropic.messages": { ids: ["kimi-k2"] } },
   });
   const here = { agent: "a", provider: "" };

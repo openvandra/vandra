@@ -224,31 +224,32 @@ func inProject(s *apppb.Session, dir string) bool {
 // and prompt.list list only what the token's scope reaches); agent.list
 // says only what any session of the Node may run with.
 var tokenScoped = map[string]bool{
-	"node.compactPolicy": true,
-	updateCheckQuery:     true,
-	updateInstallQuery:   true,
-	updateAllCommand:     true,
-	"api.catalogue":      true,
-	tokenSelfQuery:       true,
-	"session.list":       true,
-	"agent.list":         true,
-	agentOperationsQuery: true,
-	processListQuery:     true,
-	limitsListQuery:      true,
-	"request.list":       true,
-	promptListQuery:      true,
-	"session.search":     true,
-	"session.create":     true,
-	"request.answer":     true,
-	pluginConfigure:      true,
-	pluginOpQuery:        true,
-	pluginListQuery:      true,
-	pluginInfoQuery:      true,
-	pluginStatsQuery:     true,
-	pluginDisable:        true,
-	pluginRevoke:         true,
-	pluginRestart:        true,
-	pluginRetry:          true,
+	"node.compactPolicy":         true,
+	updateCheckQuery:             true,
+	updateInstallQuery:           true,
+	updateAllCommand:             true,
+	"api.catalogue":              true,
+	tokenSelfQuery:               true,
+	"session.list":               true,
+	"agent.list":                 true,
+	agentOperationsQuery:         true,
+	processListQuery:             true,
+	limitsListQuery:              true,
+	"request.list":               true,
+	promptListQuery:              true,
+	"session.search":             true,
+	"session.create":             true,
+	"request.answer":             true,
+	pluginConfigure:              true,
+	pluginOpQuery:                true,
+	pluginListQuery:              true,
+	pluginInfoQuery:              true,
+	pluginStatsQuery:             true,
+	pluginDisable:                true,
+	pluginRevoke:                 true,
+	pluginRestart:                true,
+	pluginRetry:                  true,
+	providerRefreshModelsCommand: true,
 }
 
 // authorizeUnnamed scopes the request of a method in tokenScoped.
@@ -291,7 +292,7 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if scope.GetNetwork() == nil {
 			return errTokenScope
 		}
-	case "node.compactPolicy", agentOperationsQuery:
+	case "node.compactPolicy", agentOperationsQuery, providerRefreshModelsCommand:
 		if !a.wholeNode(scope) {
 			return errTokenScope
 		}

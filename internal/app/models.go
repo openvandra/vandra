@@ -297,7 +297,8 @@ func (a *App) providerModels(tx state.Tx, agent string, p *apppb.Provider, d str
 		}
 		return bridgeOffered(tx, p)
 	}
-	if offered := modelsFor(p, d); len(offered) > 0 {
+	offered := modelsFor(p, d)
+	if len(offered) > 0 || isRestrictedModelMode(p.GetModelMode()) {
 		var list []*apppb.Model
 		for _, id := range offered {
 			list = append(list, &apppb.Model{Id: id})

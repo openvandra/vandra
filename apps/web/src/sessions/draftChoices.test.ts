@@ -5,6 +5,7 @@ import {
   AgentState,
   ModelSchema,
   ProviderKind,
+  ProviderModelMode,
   ProviderSchema,
 } from "@vandra/app";
 import { expect, it } from "vitest";
@@ -25,6 +26,7 @@ const providers = [
   create(ProviderSchema, {
     id: "relay",
     dialects: ["openai.responses"],
+    modelMode: ProviderModelMode.PICKED,
     models: { "openai.responses": { ids: ["relay-model"] } },
   }),
 ];

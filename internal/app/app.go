@@ -556,6 +556,8 @@ type App struct {
 	childSweep childSweep
 	// providersListed says an endpoint is to have its models listed.
 	providersListed chan struct{}
+	// refreshSem bounds Node-wide concurrent upstream /models refreshes.
+	refreshSem chan struct{}
 	// keysChanged says a provider's key was written anew, and the one it
 	// replaces is to be removed.
 	keysChanged chan struct{}
@@ -838,6 +840,7 @@ func New(offered ...Offered) *App {
 		antigravityChanged:   make(chan struct{}, 1),
 		antigravityPull:      make(chan struct{}, 1),
 		providersListed:      make(chan struct{}, 1),
+		refreshSem:           make(chan struct{}, maxRefreshParallel),
 		keysChanged:          make(chan struct{}, 1),
 		retracks:             map[string]int{},
 		retries:              map[string]time.Time{},
@@ -1024,6 +1027,7 @@ func (a *App) Register(srv *state.State) error {
 	r.Handle(openQuery, resultCommand(opener{a}.Query))
 	r.HandleUnlocked(releaseQuery, unlockedCommand(releaser{a}.Query))
 	r.HandleQuery(providerModelsQuery, providerModelLister{a})
+	r.HandleUnlocked(providerRefreshModelsCommand, unlockedCommand(providerModelsRefresher{a}.Query), state.WithDeadline(apiCallLimit))
 	r.HandleQuery(providerCatalogQuery, providerCatalogLister{a})
 	r.HandleQuery(providerResolveQuery, providerResolver{})
 	r.HandleQuery("provider.cleanup", providerCleaner{a})

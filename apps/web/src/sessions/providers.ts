@@ -7,9 +7,16 @@ import {
   ModelSchema,
   type Provider,
   ProviderKind,
+  ProviderModelMode,
 } from "@vandra/app";
 import { maskText, placeholder } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import {
+  formatContextWindow,
+  isFreeModel,
+  patternMatchedIds,
+  sortModelIdsNewestFirst,
+} from "./modelOrder.ts";
 
 type ProviderAccess = Pick<Provider, "kind" | "dialects"> & Partial<Pick<Provider, "agent">>;
 
@@ -68,28 +75,70 @@ export const spokenDialects = (agents: Agent[]): string[] => [
 ];
 
 // offeredTo are the model ids p offers agent through the dialect agent
-// reaches it through: those chosen, else those listed. Another Node's
-// agent's provider, which serves none here, lists every one chosen.
+// reaches it through, honoring modelMode and modelPatterns, sorted newest first.
 function offeredTo(agent: Agent, p: Provider): string[] {
   const d = dialectOf(agent, p);
-  if (d === undefined) return [...new Set(Object.values(p.models).flatMap((m) => m.ids))];
-  const chosen = p.models[d]?.ids ?? [];
-  return chosen.length > 0 ? chosen : (p.listed[d]?.ids ?? []);
+  const mode = p.modelMode;
+  const metaMap = p.modelMeta;
+  if (mode === ProviderModelMode.NONE) return [];
+  if (d === undefined) {
+    return sortModelIdsNewestFirst(
+      [...new Set(Object.values(p.models).flatMap((m) => m.ids))],
+      metaMap,
+    );
+  }
+  const listed = p.listed[d]?.ids ?? [];
+  if (mode === ProviderModelMode.FREE) {
+    return sortModelIdsNewestFirst(
+      listed.filter((id) => isFreeModel(id, metaMap[id])),
+      metaMap,
+    );
+  }
+  if (mode === ProviderModelMode.PICKED) {
+    const chosen = p.models[d]?.ids ?? [];
+    if (p.modelPatterns.length === 0) return chosen;
+    const matched = patternMatchedIds(p.modelPatterns, listed, metaMap);
+    const extra = sortModelIdsNewestFirst(
+      listed.filter((id) => matched.has(id) && !chosen.includes(id)),
+      metaMap,
+    );
+    return [...chosen, ...extra];
+  }
+  return sortModelIdsNewestFirst(listed, metaMap);
 }
 
 // modelsWith are the models a session of agent can use with provider: the
-// ones it lists, after the default, or else the agent's own. A local agent
-// account uses strictly its own observed models and never borrows agent.models.
+// ones it lists, after the default, or else the agent's own when the provider
+// has not narrowed the selection (NONE, FREE, and PICKED keep empty results).
+// A local agent account uses strictly its own observed models and never
+// borrows agent.models.
 export function modelsWith(agent: Agent, provider: Provider | undefined): Model[] {
   if (!provider) return agent.models;
   if (provider.kind === ProviderKind.AGENT_ACCOUNT) return provider.accountModels;
+  if (provider.modelMode === ProviderModelMode.NONE) return [];
   // Through a provider a model is named: the agent's default is the
   // account's to choose, which the Node does not know.
   const offered = offeredTo(agent, provider);
-  if (offered.length === 0) return agent.models.filter((m) => m.id !== "");
-  return offered.map((id) =>
-    create(ModelSchema, { id, name: id, family: provider.families[id] ?? "" }),
-  );
+  if (offered.length === 0) {
+    if (
+      provider.modelMode === ProviderModelMode.FREE ||
+      provider.modelMode === ProviderModelMode.PICKED
+    ) {
+      return [];
+    }
+    return agent.models.filter((m) => m.id !== "");
+  }
+  return offered.map((id) => {
+    const meta = provider.modelMeta[id];
+    const cw = formatContextWindow(meta?.contextWindow);
+    const detail = [cw, meta?.price].filter(Boolean).join(" · ");
+    return create(ModelSchema, {
+      id,
+      name: id,
+      family: provider.families[id] ?? "",
+      ...(meta?.price ? { price: detail } : cw ? { description: cw } : {}),
+    });
+  });
 }
 
 // modelsForChoice returns the models for choice's provider id: agent's own

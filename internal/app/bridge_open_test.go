@@ -36,7 +36,8 @@ func bridgeNodes(t *testing.T) (one, two *fixture, oneNodes, twoNodes *testNodes
 	one, two, oneNodes, twoNodes = newNodeFixtures(t, withBridges(t), withPlain(t))
 	two.must("provider.save", &apppb.SaveProvider{Id: relay, Name: "Relay", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
 		Target: manualTarget("https://relay.example", apppb.BaseMode_BASE_MODE_CHECKED), Dialects: []string{"anthropic.messages"},
-		Models: map[string]*apppb.ModelIds{"anthropic.messages": {Ids: []string{"m-2", "m-1"}}}, Secret: relaySecret})
+		ModelMode: apppb.ProviderModelMode_PROVIDER_MODEL_MODE_PICKED,
+		Models:    map[string]*apppb.ModelIds{"anthropic.messages": {Ids: []string{"m-2", "m-1"}}}, Secret: relaySecret})
 	two.must("provider.save", &apppb.SaveProvider{Id: account, Name: "Account", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, Secret: tokenSecret})
 	two.must("provider.save", &apppb.SaveProvider{Id: onward, Name: "Onward", Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: oneNodes.self.String(), Engine: "gate"})
 	return one, two, oneNodes, twoNodes

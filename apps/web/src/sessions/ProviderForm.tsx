@@ -11,6 +11,7 @@ import {
   type Provider,
   ProviderKind,
   type ProviderLimits,
+  ProviderModelMode,
   type ProviderResolution,
   ProviderTargetSchema,
   resolveProvider,
@@ -42,6 +43,7 @@ import { Masked, MaskedText, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PrivateError } from "../shared/PrivateError.tsx";
+import { markModelsSeen } from "./modelOrder.ts";
 import { PlanLimitsList } from "./PlanLimits.tsx";
 import { ProviderModels } from "./ProviderModels.tsx";
 import { ProviderTargetFields } from "./ProviderTargetFields.tsx";
@@ -151,6 +153,12 @@ export function ProviderForm({
   const [models, setModels] = useState<Chosen>(() =>
     Object.fromEntries(Object.entries(provider?.models ?? {}).map(([d, m]) => [d, m.ids])),
   );
+  const [modelMode, setModelMode] = useState<ProviderModelMode>(
+    () => provider?.modelMode || ProviderModelMode.ALL,
+  );
+  const [modelPatterns, setModelPatterns] = useState<string[]>(() => [
+    ...(provider?.modelPatterns ?? []),
+  ]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -240,11 +248,18 @@ export function ProviderForm({
           secret: agentAccount || keyless ? "" : secret.trim(),
           noKey: agentAccount ? false : keyless,
           // Models of a dialect no longer used go with it.
-          models: endpoint ? chosenFor(models, dialects) : {},
+          models:
+            endpoint && modelMode === ProviderModelMode.PICKED ? chosenFor(models, dialects) : {},
+          modelMode: endpoint ? modelMode : ProviderModelMode.UNSPECIFIED,
+          modelPatterns: endpoint && modelMode === ProviderModelMode.PICKED ? modelPatterns : [],
         }),
     });
     setBusy(false);
     if (!out.ok) return setError(failureText(out.failure));
+    if (endpoint && provider) {
+      const seenIds = Object.values(provider.listed).flatMap((m) => m.ids);
+      markModelsSeen(out.id, seenIds);
+    }
     if (out.id !== provider?.id) navigate({ ...route, selection: { id: out.id } });
     setSecret("");
   };
@@ -602,10 +617,16 @@ export function ProviderForm({
                 listed: Object.fromEntries(
                   Object.entries(provider.listed).map(([d, m]) => [d, m.ids]),
                 ),
+                listedMs: provider.listedMs,
+                modelMeta: provider.modelMeta,
               }
             : {})}
+          mode={modelMode}
           chosen={models}
+          patterns={modelPatterns}
+          onModeChange={setModelMode}
           onChange={setModels}
+          onPatternsChange={setModelPatterns}
         />
       )}
       <div className="flex flex-wrap items-center gap-2">

@@ -1,6 +1,6 @@
 // maxChosen is as many models as a provider offers through a dialect, as
 // the Node allows.
-export const maxChosen = 32;
+export const maxChosen = 128;
 
 // Chosen are the models offered through each dialect, by dialect.
 export type Chosen = Record<string, string[]>;
@@ -48,6 +48,50 @@ export function toggled(chosen: Chosen, d: string, id: string): Chosen {
   const now = of(chosen, d);
   if (now.includes(id)) return { ...chosen, [d]: now.filter((m) => m !== id) };
   return now.length < maxChosen ? { ...chosen, [d]: [...now, id] } : chosen;
+}
+
+// isModelPicked reports whether model is selected in any of its dialects.
+export function isModelPicked(chosen: Chosen, model: ListedModel): boolean {
+  return model.dialects.some((d) => of(chosen, d).includes(model.id));
+}
+
+// toggleModel toggles model across all dialects that can serve it.
+export function toggleModel(chosen: Chosen, model: ListedModel, on?: boolean): Chosen {
+  const targetOn = on ?? !isModelPicked(chosen, model);
+  let next = chosen;
+  for (const d of model.dialects) {
+    const has = of(next, d).includes(model.id);
+    if (targetOn && !has) next = toggled(next, d, model.id);
+    if (!targetOn && has) next = toggled(next, d, model.id);
+  }
+  return next;
+}
+
+// pickAllModels selects or unselects every model in list across its dialects.
+export function pickAllModels(chosen: Chosen, models: readonly ListedModel[], on: boolean): Chosen {
+  let next = chosen;
+  const dialects = [...new Set(models.flatMap((m) => m.dialects))];
+  for (const d of dialects) {
+    const ids = models.filter((m) => m.dialects.includes(d)).map((m) => m.id);
+    next = choseAll(next, d, ids, on);
+  }
+  return next;
+}
+
+// addCustomModelIds parses comma- or newline-separated model ids and selects
+// them across all served dialects.
+export function addCustomModelIds(chosen: Chosen, raw: string, served: string[]): Chosen {
+  const ids = raw
+    .split(/[,\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  let next = chosen;
+  for (const id of ids) {
+    for (const d of served) {
+      if (!of(next, d).includes(id)) next = toggled(next, d, id);
+    }
+  }
+  return next;
 }
 
 // allChosen says whether ids, as through d, count as all chosen: each is,

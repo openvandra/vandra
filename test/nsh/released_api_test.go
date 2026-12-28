@@ -78,6 +78,7 @@ var passed = map[string]bool{
 // webOnly are methods newer than some released Node that packages/app sends
 // for the web client, which a Node serves itself, by the function that does.
 var webOnly = map[string]string{
+	"provider.refreshModels":  "refreshProviderModels",
 	"provider.signIn":         "signInProvider",
 	"session.archiveLeaf":     ".archiveLeaf(",
 	"session.archiveReviewed": ".archiveReviewed(",

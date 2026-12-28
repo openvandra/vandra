@@ -1,22 +1,31 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/Bowl42/modelwire/neutral"
+	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 
 const (
+	providerRefreshModelsCommand = "provider.refreshModels"
 	// listEvery is how often an endpoint's models are listed again.
-	listEvery = 6 * time.Hour
+	listEvery = 1 * time.Hour
 	// listRetry is how soon a listing that failed is tried again.
 	listRetry = 10 * time.Minute
+	// maxRefreshParallel bounds concurrent upstream /models requests on Refresh all.
+	maxRefreshParallel = 4
 )
 
 // keepListed carries the models old listed for p's dialects over to p,
@@ -36,6 +45,9 @@ func (a *App) keepListed(p, old *apppb.Provider, keyChanged bool) {
 		}
 	}
 	p.ListedMs = old.GetListedMs()
+	if len(old.GetModelMeta()) > 0 {
+		p.ModelMeta = maps.Clone(old.GetModelMeta())
+	}
 	if keyChanged || !slices.Equal(old.GetDialects(), p.GetDialects()) {
 		p.ListedMs = 0
 		signal(a.providersListed)
@@ -103,26 +115,54 @@ func (a *App) listDue(ctx context.Context, failed map[string]time.Time) time.Dur
 	return next
 }
 
+func unionListedIDs(listed map[string]*apppb.ModelIds) map[string]bool {
+	out := map[string]bool{}
+	for _, list := range listed {
+		for _, id := range list.GetIds() {
+			out[id] = true
+		}
+	}
+	return out
+}
+
 // listEndpoint lists the models of endpoint p, as it is now, for each of
 // its dialects and keeps them, unless it changed meanwhile; a dialect
 // whose list fails keeps what it last listed.
 func (a *App) listEndpoint(ctx context.Context, p *apppb.Provider) bool {
+	_, ok := a.listEndpointResult(ctx, p)
+	return ok
+}
+
+func (a *App) listEndpointResult(ctx context.Context, p *apppb.Provider) (*apppb.ProviderModelRefresh, bool) {
+	res := &apppb.ProviderModelRefresh{
+		Id:     p.GetId(),
+		Name:   p.GetName(),
+		Errors: map[string]string{},
+	}
 	p, secret, err := a.endpointKey(ctx, p.GetId())
 	if err != nil || p == nil {
-		return false
+		res.Errors["endpoint"] = "provider or key unavailable"
+		return res, false
 	}
+	res.Name = p.GetName()
 	u, err := resolveTarget(p.GetTarget(), p.GetDialects())
 	if err != nil {
 		slog.Info("a provider's target no longer resolves", "provider", p.GetName(), "err", err)
-		return false
+		res.Errors["target"] = err.Error()
+		return res, false
 	}
+	hadBefore := p.GetListedMs() > 0
+	before := unionListedIDs(p.GetListed())
+
 	c, cancel := context.WithTimeout(ctx, modelsTimeout)
 	defer cancel()
-	got, failed := listDialects(c, u, p.GetDialects(), secret)
+	got, observed, failed := listDialects(c, u, p.GetDialects(), secret)
 	for d, err := range failed {
 		slog.Info("listing a provider's models failed", "provider", p.GetName(), "dialect", d, "err", err)
+		res.Errors[d] = err.Error()
 	}
 	ok := len(failed) == 0
+	var finalListed map[string]*apppb.ModelIds
 	err = a.srv.Update(ctx, func(tx state.Tx) error {
 		now, err := loadProvider(tx, p.GetId())
 		if isNotFound(err) || err == nil && (!proto.Equal(now.GetTarget(), p.GetTarget()) || !slices.Equal(now.GetDialects(), p.GetDialects())) {
@@ -140,7 +180,8 @@ func (a *App) listEndpoint(ctx context.Context, p *apppb.Provider) bool {
 			}
 		}
 		now.Listed = listed
-		a.setFamilies(now)
+		finalListed = listed
+		a.setFamiliesAndMeta(now, observed)
 		if ok {
 			now.ListedMs = time.Now().UnixMilli()
 		}
@@ -150,16 +191,137 @@ func (a *App) listEndpoint(ctx context.Context, p *apppb.Provider) bool {
 		}
 		return tx.Put(providers, now.GetId(), b)
 	})
-	return ok && err == nil
+	if err != nil {
+		res.Errors["store"] = err.Error()
+		return res, false
+	}
+	after := unionListedIDs(finalListed)
+	res.Count = int32(len(after))
+	if hadBefore && len(got) > 0 {
+		for id := range after {
+			if !before[id] {
+				res.Added = append(res.Added, id)
+			}
+		}
+		for id := range before {
+			if !after[id] {
+				res.Removed = append(res.Removed, id)
+			}
+		}
+		slices.Sort(res.Added)
+		slices.Sort(res.Removed)
+	}
+	if len(res.Errors) == 0 {
+		res.Errors = nil
+	}
+	return res, ok
 }
 
-// setFamilies names the family of each model p offers or lists, where the
-// prices know it.
+type providerModelsRefresher struct{ a *App }
+
+func (q providerModelsRefresher) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+	var m apppb.RefreshProviderModels
+	if err := proto.Unmarshal(args, &m); err != nil {
+		return nil, invalid("malformed provider.refreshModels payload")
+	}
+	id := strings.TrimSpace(m.GetId())
+	var targets []*apppb.Provider
+	if id != "" {
+		if !validID(id) {
+			return nil, invalid("provider id must be 26 lowercase base32 characters")
+		}
+		var found *apppb.Provider
+		if err := q.a.srv.Update(ctx, func(tx state.Tx) error {
+			p, err := loadProvider(tx, id)
+			if err != nil {
+				return err
+			}
+			if p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
+				return invalid("only endpoint providers list upstream models")
+			}
+			found = p
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		targets = []*apppb.Provider{found}
+	} else {
+		if err := q.a.eachEntity(ctx, providers, func(b []byte) {
+			p := &apppb.Provider{}
+			if proto.Unmarshal(b, p) == nil && p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
+				targets = append(targets, p)
+			}
+		}); err != nil {
+			return nil, err
+		}
+		slices.SortFunc(targets, func(x, y *apppb.Provider) int {
+			if c := cmp.Compare(x.GetName(), y.GetName()); c != 0 {
+				return c
+			}
+			return cmp.Compare(x.GetId(), y.GetId())
+		})
+	}
+
+	results := make([]*apppb.ProviderModelRefresh, len(targets))
+	if len(targets) == 0 {
+		return proto.Marshal(&apppb.RefreshedProviderModels{Results: results})
+	}
+	sem := q.a.refreshSem
+	if sem == nil {
+		sem = make(chan struct{}, maxRefreshParallel)
+	}
+	var next atomic.Int64
+	workers := min(maxRefreshParallel, len(targets))
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				idx := int(next.Add(1) - 1)
+				if idx >= len(targets) {
+					return
+				}
+				prov := targets[idx]
+				if err := ctx.Err(); err != nil {
+					results[idx] = &apppb.ProviderModelRefresh{
+						Id:     prov.GetId(),
+						Name:   prov.GetName(),
+						Errors: map[string]string{"context": err.Error()},
+					}
+					continue
+				}
+				select {
+				case sem <- struct{}{}:
+					results[idx], _ = q.a.listEndpointResult(ctx, prov)
+					<-sem
+				case <-ctx.Done():
+					results[idx] = &apppb.ProviderModelRefresh{
+						Id:     prov.GetId(),
+						Name:   prov.GetName(),
+						Errors: map[string]string{"context": ctx.Err().Error()},
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	return proto.Marshal(&apppb.RefreshedProviderModels{Results: results})
+}
+
+// setFamilies names the family and refreshes catalog metadata of each model
+// p offers or lists, where known.
 func (a *App) setFamilies(p *apppb.Provider) {
+	a.setFamiliesAndMeta(p, nil)
+}
+
+func (a *App) setFamiliesAndMeta(p *apppb.Provider, observed map[string]neutral.ModelInfo) {
 	c := a.prices.Load()
 	p.Families = nil
+	var allIDs []string
 	for _, list := range slices.Concat(slices.Collect(maps.Values(p.GetModels())), slices.Collect(maps.Values(p.GetListed()))) {
 		for _, id := range list.GetIds() {
+			allIDs = append(allIDs, id)
 			if f := c.Family(id); f != "" {
 				if p.Families == nil {
 					p.Families = map[string]string{}
@@ -168,15 +330,31 @@ func (a *App) setFamilies(p *apppb.Provider) {
 			}
 		}
 	}
+	cat, _ := modelCatalog()
+	p.ModelMeta = buildModelMeta(allIDs, p.GetModelMeta(), observed, p.GetTarget().GetCatalog().GetProvider(), cat, c)
 }
 
-// refreshFamilies names the families of endpoints' models again where the
-// prices in use name them otherwise, as when the Node starts or the prices
-// change.
+func modelMetaEqual(a, b map[string]*apppb.ProviderModelMeta) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, va := range a {
+		vb, ok := b[k]
+		if !ok || !proto.Equal(va, vb) {
+			return false
+		}
+	}
+	return true
+}
+
+// refreshFamilies names the families and metadata of endpoints' models again
+// where the catalog or prices in use name them otherwise, as when the Node
+// starts or the prices change.
 func (a *App) refreshFamilies(ctx context.Context, endpoints []*apppb.Provider) {
 	for _, p := range endpoints {
 		was := p.GetFamilies()
-		if a.setFamilies(p); maps.Equal(was, p.GetFamilies()) {
+		wasMeta := p.GetModelMeta()
+		if a.setFamilies(p); maps.Equal(was, p.GetFamilies()) && modelMetaEqual(wasMeta, p.GetModelMeta()) {
 			continue
 		}
 		err := a.srv.Update(ctx, func(tx state.Tx) error {
