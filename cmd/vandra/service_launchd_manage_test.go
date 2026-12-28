@@ -232,6 +232,33 @@ func TestLaunchdStartIdempotentConfirmationAndGuardrails(t *testing.T) {
 		}
 	})
 
+	t.Run("a job just launched is given time to confirm its health", func(t *testing.T) {
+		l, _ := makeManagedLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		l.command = func(name string, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "print":
+				return []byte("state = running\npid = 4321\n"), nil
+			case "print-disabled":
+				return []byte("disabled services = {\n}\n"), nil
+			default:
+				t.Fatalf("start changed a job that was already running: %v", args)
+				return nil, nil
+			}
+		}
+		probes := 0
+		l.probeHealth = func(dir string) (node.HealthInfo, error) {
+			probes++
+			if probes < 3 {
+				return node.HealthInfo{}, errors.New("not running")
+			}
+			return node.HealthInfo{Status: "ok", Runner: node.RunnerService, PID: 4321, Dir: dir}, nil
+		}
+		if out, err := l.start(); err != nil || !strings.HasPrefix(out, "started: running, pid 4321") {
+			t.Fatalf("start = %q, %v", out, err)
+		}
+	})
+
 	t.Run("already running path refuses if re-inspection is not confirmed running", func(t *testing.T) {
 		l, _ := makeManagedLaunchdTestService(t, dataDir)
 		installFakePlist(t, l)
@@ -605,6 +632,32 @@ func TestLaunchdStopForceIdleUncertainAndIdempotent(t *testing.T) {
 		l.force = true
 		if _, err := l.stop(); err == nil {
 			t.Fatal("unreadable stop with --force and failing bootout must return error")
+		}
+	})
+
+	t.Run("an unreadable definition blocks stop unless forced without --dir", func(t *testing.T) {
+		for _, tc := range []struct {
+			force, dir, stops bool
+		}{{false, false, false}, {true, true, false}, {true, false, true}} {
+			l, _, loaded := setupRunning(t)
+			target := l.plist + ".target"
+			if err := os.Rename(l.plist, target); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, l.plist); err != nil {
+				t.Fatal(err)
+			}
+			l.force = tc.force
+			if tc.dir {
+				l.expectedDir = dataDir
+			}
+			_, err := l.stop()
+			if (err == nil) != tc.stops || *loaded == tc.stops {
+				t.Fatalf("%+v: err=%v loaded=%v", tc, err, *loaded)
+			}
+			if !tc.stops && !strings.Contains(err.Error(), "symlink") {
+				t.Fatalf("%+v: err=%v", tc, err)
+			}
 		}
 	})
 

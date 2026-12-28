@@ -247,7 +247,8 @@ func (s *launchdService) start() (string, error) {
 			return s.formatAction(actionFromStatus("start", "already running", st), nil)
 		}
 		if st.State == "running" {
-			return fail(actionFromStatus("start", "failed", st))
+			// It may have only just been launched.
+			return s.waitForStart()
 		}
 		return fail(actionFromStatus("start", "refused", st))
 	}
@@ -456,11 +457,15 @@ func (s *launchdService) stop() (string, error) {
 
 	plistBytes, _, plistErr := readRegularFile(s.plist)
 	hasPlist := plistErr == nil
-	if plistErr != nil && !errors.Is(plistErr, os.ErrNotExist) {
-		return fail(launchdActionResult{Action: "stop", Result: "failed", State: "wrong directory", Detail: plistErr.Error()})
-	}
+	unreadablePlist := plistErr != nil && !errors.Is(plistErr, os.ErrNotExist)
 
 	loaded, notLoaded, info, printOut, printErr := s.inspectPrint()
+
+	// Unloading the job does not need its definition, so --force can still stop
+	// what is loaded unless a directory has to be verified first.
+	if unreadablePlist && (!s.force || s.expectedDir != "" || notLoaded) {
+		return fail(launchdActionResult{Action: "stop", Result: "failed", State: "wrong directory", Detail: plistErr.Error()})
+	}
 
 	if !hasPlist && notLoaded {
 		return fail(launchdActionResult{
