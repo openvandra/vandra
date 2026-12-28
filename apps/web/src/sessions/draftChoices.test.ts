@@ -218,6 +218,50 @@ it("uses the level marked default rather than the first level", () => {
   });
 });
 
+it("applies a configured per-agent default permission over the last conversation", () => {
+  const agents = [
+    create(AgentSchema, {
+      id: "claude",
+      permissions: [{ id: "default", default: true }, { id: "dangerous" }],
+    }),
+    create(AgentSchema, {
+      id: "codex",
+      permissions: [{ id: "default", default: true }, { id: "full" }, { id: "dangerous" }],
+    }),
+  ];
+  const used = [
+    { agent: "claude", provider: "", model: "", effort: "", permission: "default" },
+    { agent: "codex", provider: "", model: "", effort: "", permission: "full" },
+  ];
+  const defaults = { claude: "dangerous" };
+
+  // Configured default overrides last conversation's permission for claude.
+  const initial = draftChoices(agents, [], used, {}, false, defaults);
+  expect(initial).toMatchObject({ agent: "claude", permission: "dangerous" });
+
+  // An explicit pick in the current draft still wins over the configured default.
+  expect(draftChoices(agents, [], used, { permission: "default" }, false, defaults)).toMatchObject({
+    agent: "claude",
+    permission: "default",
+  });
+
+  // Switching to an agent without a configured default falls back to its last conversation.
+  const switched = changeDraftChoice(agents, [], used, initial, "agent", "codex", defaults);
+  expect(switched).toMatchObject({ agent: "codex", permission: "full" });
+
+  // Switching back to claude restores claude's configured default.
+  expect(changeDraftChoice(agents, [], used, switched, "agent", "claude", defaults)).toMatchObject({
+    agent: "claude",
+    permission: "dangerous",
+  });
+
+  // An unsupported configured level falls back to the agent's default permission.
+  expect(draftChoices(agents, [], used, {}, false, { claude: "removed" })).toMatchObject({
+    agent: "claude",
+    permission: "default",
+  });
+});
+
 it("never auto-stands-in a local agent account when default is signed out or turned off", () => {
   const agyOut = create(AgentSchema, {
     id: "agy-acp",

@@ -39,6 +39,7 @@ import { AccessTokens } from "./AccessTokens.tsx";
 import { AntigravitySettings } from "./AntigravitySettings.tsx";
 import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
+import { DefaultPermissionsSettings } from "./DefaultPermissionsSettings.tsx";
 import { ExitSettings } from "./ExitSettings.tsx";
 import { Manuals } from "./Manuals.tsx";
 import { type NodeModel, networkAntigravity } from "./nodeModels.ts";
@@ -122,6 +123,7 @@ export function SettingsPage({
                 client={entry.client}
                 held={networkAntigravity(models.values())}
               />
+              <DefaultPermissionsSettings agents={networkChoices(models.values()).agents} />
               <ChildDefaultsSettings client={entry.client} {...networkChoices(models.values())} />
             </FieldGroup>
           </div>

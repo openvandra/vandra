@@ -444,6 +444,10 @@ export const ko = {
   "childDefaults.agent": "에이전트",
   "childDefaults.sameAgent": "시작하는 세션과 동일",
   "childDefaults.modelAndEffort": "모델 및 노력도",
+  "defaultPermissions.title": "기본 권한 수준",
+  "defaultPermissions.description":
+    "이 기기에서 새 대화를 직접 시작할 때 각 에이전트에 미리 선택되는 권한 수준입니다. 에이전트가 시작하는 대화에는 적용되지 않습니다.",
+  "defaultPermissions.lastUsed": "이전 대화 따르기",
   "childDefaults.auto": "자동",
   "childDefaults.effortOf": "{agent} · 노력도",
   "childDefaults.reset": "네트워크 기본값으로 복원",
