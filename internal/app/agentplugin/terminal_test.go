@@ -15,6 +15,11 @@ import (
 	"github.com/openvandra/vandra/internal/apppb"
 )
 
+type resizeEvent struct {
+	cols, rows int
+	typing     bool
+}
+
 type fakeTermAgent struct {
 	testAgent
 	mu      sync.Mutex
@@ -22,16 +27,16 @@ type fakeTermAgent struct {
 	initial []byte
 }
 
-func (a *fakeTermAgent) OpenTerminal(_ context.Context, s app.SessionRef, cols, rows int) (app.TerminalStream, error) {
+func (a *fakeTermAgent) OpenTerminal(_ context.Context, s app.SessionRef, opts app.TerminalOpenOptions) (app.TerminalStream, error) {
 	st := &fakeTermStream{
-		session: s,
-		cols:    cols,
-		rows:    rows,
-		initial: a.initial,
-		wrote:   make(chan []byte, 4),
-		resized: make(chan [2]int, 4),
-		stopped: make(chan struct{}),
-		closed:  make(chan struct{}),
+		session:  s,
+		opts:     opts,
+		initial:  a.initial,
+		wrote:    make(chan []byte, 4),
+		resized:  make(chan resizeEvent, 4),
+		released: make(chan struct{}, 4),
+		stopped:  make(chan struct{}),
+		closed:   make(chan struct{}),
 	}
 	a.mu.Lock()
 	a.streams = append(a.streams, st)
@@ -41,14 +46,14 @@ func (a *fakeTermAgent) OpenTerminal(_ context.Context, s app.SessionRef, cols, 
 
 type fakeTermStream struct {
 	session app.SessionRef
-	cols    int
-	rows    int
+	opts    app.TerminalOpenOptions
 	initial []byte
 
-	wrote   chan []byte
-	resized chan [2]int
-	stopped chan struct{}
-	closed  chan struct{}
+	wrote    chan []byte
+	resized  chan resizeEvent
+	released chan struct{}
+	stopped  chan struct{}
+	closed   chan struct{}
 
 	stopOnce  sync.Once
 	closeOnce sync.Once
@@ -83,9 +88,18 @@ func (s *fakeTermStream) Write(ctx context.Context, data []byte) error {
 	}
 }
 
-func (s *fakeTermStream) Resize(ctx context.Context, cols, rows int) error {
+func (s *fakeTermStream) Resize(ctx context.Context, cols, rows int, typing bool) error {
 	select {
-	case s.resized <- [2]int{cols, rows}:
+	case s.resized <- resizeEvent{cols: cols, rows: rows, typing: typing}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *fakeTermStream) ReleaseSize(ctx context.Context) error {
+	select {
+	case s.released <- struct{}{}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -153,7 +167,7 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 
 	// 1. Detach on cancel must close stream without calling Stop(), and auto-chunk large screens.
 	attachCtx, detach := context.WithCancel(ctx)
-	stream, err := p.OpenTerminal(attachCtx, app.SessionRef{ID: "s1", Native: "n1"}, 80, 24)
+	stream, err := p.OpenTerminal(attachCtx, app.SessionRef{ID: "s1", Native: "n1"}, app.TerminalOpenOptions{Cols: 80, Rows: 24})
 	if err != nil {
 		t.Fatalf("OpenTerminal: %v", err)
 	}
@@ -197,16 +211,19 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	if err := stream.Write(attachCtx, make([]byte, app.MaxTerminalInput+1)); err == nil {
 		t.Fatal("oversized Write should fail")
 	}
-	if err := stream.Resize(attachCtx, 0, 24); err == nil {
+	if err := stream.Resize(attachCtx, 0, 24, false); err == nil {
 		t.Fatal("zero-col Resize should fail")
 	}
-	if err := stream.Resize(attachCtx, 1001, 24); err == nil {
+	if err := stream.Resize(attachCtx, app.MaxTerminalDimension+1, 24, false); err == nil {
 		t.Fatal("oversized Resize should fail")
 	}
 
-	// Working input & resize.
-	if err := stream.Resize(attachCtx, 120, 40); err != nil {
+	// Working input, typing resize, and release.
+	if err := stream.Resize(attachCtx, 120, 40, true); err != nil {
 		t.Fatalf("Resize: %v", err)
+	}
+	if err := stream.ReleaseSize(attachCtx); err != nil {
+		t.Fatalf("ReleaseSize: %v", err)
 	}
 	if err := stream.Write(attachCtx, []byte("hello")); err != nil {
 		t.Fatalf("Write: %v", err)
@@ -219,11 +236,16 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	agent.mu.Lock()
 	first := agent.streams[0]
 	agent.mu.Unlock()
-	if gotSize := <-first.resized; gotSize != [2]int{120, 40} {
-		t.Fatalf("resized = %v, want [120 40]", gotSize)
+	if gotSize := <-first.resized; gotSize != (resizeEvent{cols: 120, rows: 40, typing: true}) {
+		t.Fatalf("resized = %+v, want {120 40 true}", gotSize)
 	}
-	if first.session.ID != "s1" || first.session.Native != "n1" || first.cols != 80 || first.rows != 24 {
-		t.Fatalf("unexpected open params: session=%+v cols=%d rows=%d", first.session, first.cols, first.rows)
+	select {
+	case <-first.released:
+	case <-time.After(time.Second):
+		t.Fatal("ReleaseSize did not reach plugin stream")
+	}
+	if first.session.ID != "s1" || first.session.Native != "n1" || first.opts != (app.TerminalOpenOptions{Cols: 80, Rows: 24}) {
+		t.Fatalf("unexpected open params: session=%+v opts=%+v", first.session, first.opts)
 	}
 
 	// Detach via cancel: Close() runs, Stop() does NOT run.
@@ -240,8 +262,35 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 		t.Fatalf("Stop called %d times on detach, want 0", first.stopCount.Load())
 	}
 
-	// 2. Explicit Stop() ends cleanly with running=false.
-	stream2, err := p.OpenTerminal(ctx, app.SessionRef{ID: "s1", Native: "n1"}, 90, 30)
+	// 2. Observe mode delivers screens while rejecting Write and Stop.
+	obsCtx, obsDetach := context.WithCancel(ctx)
+	obsStream, err := p.OpenTerminal(obsCtx, app.SessionRef{ID: "s1", Native: "n1"}, app.TerminalOpenOptions{Cols: 80, Rows: 24, Observe: true})
+	if err != nil {
+		t.Fatalf("observe OpenTerminal: %v", err)
+	}
+	defer func() { _ = obsStream.Close() }()
+	obsScreens := make(chan app.TerminalScreen, 8)
+	obsDone := make(chan error, 1)
+	go func() {
+		obsDone <- obsStream.Stream(obsCtx, func(sc app.TerminalScreen) error {
+			obsScreens <- sc
+			return nil
+		})
+	}()
+	<-obsScreens
+	if err := obsStream.Write(obsCtx, []byte("no")); err == nil {
+		t.Fatal("Write in observe mode should fail")
+	}
+	if err := obsStream.Stop(obsCtx); err == nil {
+		t.Fatal("Stop in observe mode should fail")
+	}
+	obsDetach()
+	if err := <-obsDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("observe detach err = %v, want context.Canceled", err)
+	}
+
+	// 3. Explicit Stop() ends cleanly with running=false.
+	stream2, err := p.OpenTerminal(ctx, app.SessionRef{ID: "s1", Native: "n1"}, app.TerminalOpenOptions{Cols: 90, Rows: 30})
 	if err != nil {
 		t.Fatalf("second OpenTerminal: %v", err)
 	}
@@ -261,7 +310,6 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	if err := <-done2; err != nil {
 		t.Fatalf("stream2 err = %v, want nil", err)
 	}
-	// Drain until the final running=false frame.
 	var sawEnd bool
 	for len(screens2) > 0 {
 		if sc := <-screens2; !sc.Running {

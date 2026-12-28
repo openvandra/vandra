@@ -14,21 +14,26 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+type liveResize struct {
+	cols, rows int
+	typing     bool
+}
+
 type liveTerminalTestAgent struct {
 	*gate
 	mu      sync.Mutex
 	streams []*liveTestStream
 }
 
-func (a *liveTerminalTestAgent) OpenTerminal(_ context.Context, s SessionRef, cols, rows int) (TerminalStream, error) {
+func (a *liveTerminalTestAgent) OpenTerminal(_ context.Context, s SessionRef, opts TerminalOpenOptions) (TerminalStream, error) {
 	st := &liveTestStream{
-		session: s,
-		cols:    cols,
-		rows:    rows,
-		wrote:   make(chan []byte, 4),
-		resized: make(chan [2]int, 4),
-		stopped: make(chan struct{}),
-		closed:  make(chan struct{}),
+		session:  s,
+		opts:     opts,
+		wrote:    make(chan []byte, 4),
+		resized:  make(chan liveResize, 4),
+		released: make(chan struct{}, 4),
+		stopped:  make(chan struct{}),
+		closed:   make(chan struct{}),
 	}
 	a.mu.Lock()
 	a.streams = append(a.streams, st)
@@ -38,10 +43,10 @@ func (a *liveTerminalTestAgent) OpenTerminal(_ context.Context, s SessionRef, co
 
 type liveTestStream struct {
 	session   SessionRef
-	cols      int
-	rows      int
+	opts      TerminalOpenOptions
 	wrote     chan []byte
-	resized   chan [2]int
+	resized   chan liveResize
+	released  chan struct{}
 	stopped   chan struct{}
 	closed    chan struct{}
 	stopOnce  sync.Once
@@ -77,9 +82,18 @@ func (s *liveTestStream) Write(ctx context.Context, data []byte) error {
 	}
 }
 
-func (s *liveTestStream) Resize(ctx context.Context, cols, rows int) error {
+func (s *liveTestStream) Resize(ctx context.Context, cols, rows int, typing bool) error {
 	select {
-	case s.resized <- [2]int{cols, rows}:
+	case s.resized <- liveResize{cols: cols, rows: rows, typing: typing}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *liveTestStream) ReleaseSize(ctx context.Context) error {
+	select {
+	case s.released <- struct{}{}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -136,17 +150,18 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Partial or out-of-range initial dimensions are rejected.
+	// Partial, out-of-range, or workspace observe requests are rejected.
 	for _, bad := range []*apppb.TerminalOpen{
 		{Session: sidA, Native: true, Cols: 80},
 		{Session: sidA, Native: true, Rows: 24},
-		{Session: sidA, Native: true, Cols: 1001, Rows: 24},
+		{Session: sidA, Native: true, Cols: MaxTerminalDimension + 1, Rows: 24},
+		{Session: sidA, Observe: true},
 	} {
 		b, _ := proto.Marshal(bad)
 		err := f.app.viewTerminal(f.ctx, member, b, newPipeChannel())
 		var r *state.Rejection
 		if !errors.As(err, &r) || r.Code != "invalid" {
-			t.Fatalf("bad size %+v: got %v, want invalid", bad, err)
+			t.Fatalf("bad open %+v: got %v, want invalid", bad, err)
 		}
 	}
 
@@ -188,23 +203,32 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 		t.Fatalf("initial screen = %+v", first)
 	}
 
-	// A second permanent device can attach concurrently alongside the first viewer.
+	// A second permanent device can attach concurrently in observe mode; writes are rejected.
 	secondMember := peerOf(4, keywire.RoleMember)
 	devices.stand(secondMember.Key.String(), "member")
-	chConcurrent := newPipeChannel()
-	doneConcurrent := make(chan error, 1)
-	go func() { doneConcurrent <- f.app.viewTerminal(ctx, secondMember, openReq, chConcurrent) }()
-	if sc := readScreen(chConcurrent); string(sc.Data) != "ready" || !sc.Running {
-		t.Fatalf("concurrent viewer initial screen = %+v", sc)
+	obsReq, _ := proto.Marshal(&apppb.TerminalOpen{Session: sidA, Native: true, Cols: 48, Rows: 20, Observe: true})
+	chObs := newPipeChannel()
+	doneObs := make(chan error, 1)
+	go func() { doneObs <- f.app.viewTerminal(ctx, secondMember, obsReq, chObs) }()
+	if sc := readScreen(chObs); string(sc.Data) != "ready" || !sc.Running {
+		t.Fatalf("observe viewer initial screen = %+v", sc)
 	}
-	close(chConcurrent.toServer)
-	if err := <-doneConcurrent; err != nil {
-		t.Fatalf("concurrent viewer detach err = %v, want nil", err)
+	badWrite, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Data{Data: []byte("blocked")}})
+	chObs.toServer <- badWrite
+	if err := <-doneObs; err == nil {
+		t.Fatal("observe viewer write should be rejected")
+	} else {
+		var r *state.Rejection
+		if !errors.As(err, &r) || r.Code != "invalid" {
+			t.Fatalf("observe write err = %v, want invalid", err)
+		}
 	}
 
-	// Resize + input forwarded cleanly to the first viewer's stream.
-	sizeFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Size{Size: &apppb.TerminalSize{Cols: 110, Rows: 35}}})
+	// Typing resize + release + input forwarded cleanly to the first viewer's stream.
+	sizeFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Size{Size: &apppb.TerminalSize{Cols: 110, Rows: 35, Typing: true}}})
 	ch.toServer <- sizeFrame
+	releaseFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Release{Release: true}})
+	ch.toServer <- releaseFrame
 	dataFrame, _ := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Data{Data: []byte("ping")}})
 	ch.toServer <- dataFrame
 	echo := readScreen(ch)
@@ -214,12 +238,21 @@ func TestPluginTerminalStreamSecurityAndLifecycle(t *testing.T) {
 
 	liveAgent.mu.Lock()
 	st1 := liveAgent.streams[0]
+	stObs := liveAgent.streams[1]
 	liveAgent.mu.Unlock()
-	if st1.cols != 96 || st1.rows != 28 {
-		t.Fatalf("initial size = (%d, %d), want (96, 28)", st1.cols, st1.rows)
+	if st1.opts != (TerminalOpenOptions{Cols: 96, Rows: 28}) {
+		t.Fatalf("initial opts = %+v, want {96 28 false}", st1.opts)
 	}
-	if got := <-st1.resized; got != [2]int{110, 35} {
-		t.Fatalf("resize = %v, want [110 35]", got)
+	if !stObs.opts.Observe || stObs.opts.Cols != 48 || stObs.opts.Rows != 20 {
+		t.Fatalf("observe opts = %+v", stObs.opts)
+	}
+	if got := <-st1.resized; got != (liveResize{cols: 110, rows: 35, typing: true}) {
+		t.Fatalf("resize = %+v, want {110 35 true}", got)
+	}
+	select {
+	case <-st1.released:
+	case <-time.After(time.Second):
+		t.Fatal("release frame did not reach stream")
 	}
 
 	// Closing viewer detaches cleanly without stopping the underlying process.

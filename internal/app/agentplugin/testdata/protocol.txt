@@ -704,6 +704,7 @@ message PluginTasked.known = 2 optional bool
 message PluginTasked.tasked = 1 optional bool
 message PluginTerminalAttach
 message PluginTerminalAttach.cols = 3 optional uint32
+message PluginTerminalAttach.observe = 5 optional bool
 message PluginTerminalAttach.out = 1 optional string
 message PluginTerminalAttach.rows = 4 optional uint32
 message PluginTerminalAttach.session = 2 optional PluginSessionRef
@@ -716,10 +717,13 @@ message PluginTerminalOutput.out = 1 optional string
 message PluginTerminalOutput.restart = 4 optional bool
 message PluginTerminalOutput.running = 3 optional bool
 message PluginTerminalOutput.shell = 5 optional string
+message PluginTerminalRelease
+message PluginTerminalRelease.out = 1 optional string
 message PluginTerminalResize
 message PluginTerminalResize.cols = 2 optional uint32
 message PluginTerminalResize.out = 1 optional string
 message PluginTerminalResize.rows = 3 optional uint32
+message PluginTerminalResize.typing = 4 optional bool
 message PluginTerminalStop
 message PluginTerminalStop.out = 1 optional string
 message PluginTerminalTitle
@@ -923,9 +927,11 @@ node-calls subagent call modelOnly session
 node-calls subagent call session
 node-calls subagent call session stateOnly
 node-calls take-over native
+node-calls terminal-attach cols observe out rows session
 node-calls terminal-attach cols out rows session
 node-calls terminal-input data out
-node-calls terminal-resize cols out rows
+node-calls terminal-release out
+node-calls terminal-resize cols out rows typing
 node-calls terminal-stop out
 node-calls terminal_title conversation pid
 node-calls transcript id

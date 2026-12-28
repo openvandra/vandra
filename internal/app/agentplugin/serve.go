@@ -187,6 +187,12 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.serveTerminalResize(ctx, &in)
+	case "terminal-release":
+		var in apppb.PluginTerminalRelease
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return s.serveTerminalRelease(ctx, &in)
 	case "terminal-stop":
 		var in apppb.PluginTerminalStop
 		if err := decode(params, &in); err != nil {

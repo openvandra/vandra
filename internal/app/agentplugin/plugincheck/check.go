@@ -180,7 +180,7 @@ func (c *check) terminalStream(ctx context.Context, s app.SessionRef) {
 	}
 	streamCtx, cancel := context.WithTimeout(ctx, c.o.Timeout)
 	defer cancel()
-	stream, err := c.p.OpenTerminal(streamCtx, s, 80, 24)
+	stream, err := c.p.OpenTerminal(streamCtx, s, app.TerminalOpenOptions{Cols: 80, Rows: 24})
 	if err != nil {
 		c.r.fail("terminal_stream", "open failed: %v", err)
 		return
@@ -210,8 +210,12 @@ func (c *check) terminalStream(ctx context.Context, s app.SessionRef) {
 		c.r.fail("terminal_stream", "no screen within %s", c.o.Timeout)
 		return
 	}
-	if err := stream.Resize(streamCtx, 100, 30); err != nil {
+	if err := stream.Resize(streamCtx, 100, 30, true); err != nil {
 		c.r.fail("terminal_stream", "resize failed: %v", err)
+		return
+	}
+	if err := stream.ReleaseSize(streamCtx); err != nil {
+		c.r.fail("terminal_stream", "release failed: %v", err)
 		return
 	}
 	cancel()
@@ -221,7 +225,7 @@ func (c *check) terminalStream(ctx context.Context, s app.SessionRef) {
 			c.r.fail("terminal_stream", "detach failed: %v", err)
 			return
 		}
-		c.r.ok("terminal_stream", "attached, resized, and detached cleanly")
+		c.r.ok("terminal_stream", "attached, resized, released, and detached cleanly")
 	case <-time.After(cancelWait):
 		c.r.fail("terminal_stream", "did not detach within %s after cancel", cancelWait)
 	}

@@ -15,16 +15,22 @@ message TerminalOpen {
   // Optional initial viewport dimensions for the first repaint.
   uint32 cols = 6;
   uint32 rows = 7;
+  // Attach in read-only observation mode without writing input or claiming PTY size.
+  bool observe = 8;
 }
 message TerminalSize {
   uint32 cols = 1;
   uint32 rows = 2;
+  // typing says a narrow/touch viewport is actively claiming PTY size while typing.
+  bool typing = 3;
 }
 message TerminalInput {
   oneof action {
     bytes data = 1;
     TerminalSize size = 2;
     bool stop = 3;
+    // Release a previously claimed viewport size (for example after a touch keyboard closes).
+    bool release = 4;
   }
 }
 message WorkspaceShell {

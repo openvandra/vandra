@@ -46,13 +46,21 @@ type TerminalScreen struct {
 	Shell   string
 }
 
+// TerminalOpenOptions configures a viewer's attachment to a plugin terminal.
+type TerminalOpenOptions struct {
+	Cols    int
+	Rows    int
+	Observe bool
+}
+
 // TerminalStream is one viewer's attachment to a plugin-hosted live terminal.
 // Close detaches the viewer without stopping the underlying session; Stop
 // explicitly terminates the terminal process.
 type TerminalStream interface {
 	Stream(ctx context.Context, send func(TerminalScreen) error) error
 	Write(ctx context.Context, data []byte) error
-	Resize(ctx context.Context, cols, rows int) error
+	Resize(ctx context.Context, cols, rows int, typing bool) error
+	ReleaseSize(ctx context.Context) error
 	Stop(ctx context.Context) error
 	Close() error
 }
@@ -60,7 +68,7 @@ type TerminalStream interface {
 // TerminalStreamer is an Agent whose sessions can attach to a live terminal
 // hosted by its plugin alongside the structured conversation.
 type TerminalStreamer interface {
-	OpenTerminal(ctx context.Context, s SessionRef, cols, rows int) (TerminalStream, error)
+	OpenTerminal(ctx context.Context, s SessionRef, opts TerminalOpenOptions) (TerminalStream, error)
 }
 
 const terminalPrompts = "terminal-prompts"
@@ -72,7 +80,7 @@ func terminalAvailable(t TerminalAgent) bool {
 	return (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && t != nil && filepath.IsAbs(t.TerminalProgram())
 }
 
-func (a *App) openAgentTerminal(ctx context.Context, id string, cols, rows int, ch state.Channel) error {
+func (a *App) openAgentTerminal(ctx context.Context, id string, opts TerminalOpenOptions, ch state.Channel) error {
 	var native bool
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
@@ -86,7 +94,10 @@ func (a *App) openAgentTerminal(ctx context.Context, id string, cols, rows int, 
 		return err
 	}
 	if !native {
-		return a.openPluginTerminal(ctx, id, cols, rows, ch)
+		return a.openPluginTerminal(ctx, id, opts, ch)
+	}
+	if opts.Observe {
+		return invalid("observe mode is only supported for live plugin terminals")
 	}
 	if _, busy := a.terminalViewers.LoadOrStore(id, false); busy {
 		return &state.Rejection{Code: "busy", Message: "another device is using this terminal"}
@@ -103,7 +114,7 @@ func (a *App) openAgentTerminal(ctx context.Context, id string, cols, rows int, 
 	return followTerminal(ctx, h, ch, titles)
 }
 
-func (a *App) openPluginTerminal(ctx context.Context, id string, cols, rows int, ch state.Channel) error {
+func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOpenOptions, ch state.Channel) error {
 	var sessionRef SessionRef
 	var l *lease
 	var streamer TerminalStreamer
@@ -142,15 +153,15 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, cols, rows int,
 		return err
 	}
 	defer l.release()
-	stream, err := streamer.OpenTerminal(ctx, sessionRef, cols, rows)
+	stream, err := streamer.OpenTerminal(ctx, sessionRef, opts)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stream.Close() }()
-	return followPluginTerminal(ctx, stream, ch)
+	return followPluginTerminal(ctx, stream, opts.Observe, ch)
 }
 
-func followPluginTerminal(ctx context.Context, stream TerminalStream, ch state.Channel) error {
+func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ready := make(chan struct{})
@@ -167,10 +178,18 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, ch state.C
 			}
 			switch act := in.Action.(type) {
 			case *apppb.TerminalInput_Data:
+				if observe {
+					return invalid("terminal is in observe mode")
+				}
 				return stream.Write(ctx, act.Data)
 			case *apppb.TerminalInput_Size:
-				return stream.Resize(ctx, int(act.Size.Cols), int(act.Size.Rows))
+				return stream.Resize(ctx, int(act.Size.Cols), int(act.Size.Rows), act.Size.Typing)
+			case *apppb.TerminalInput_Release:
+				return stream.ReleaseSize(ctx)
 			case *apppb.TerminalInput_Stop:
+				if observe {
+					return invalid("terminal is in observe mode")
+				}
 				return stream.Stop(ctx)
 			}
 			return nil

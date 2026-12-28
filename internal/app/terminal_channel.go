@@ -42,7 +42,14 @@ func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byt
 		if q.Terminal != "" || q.Start {
 			return invalid("invalid native terminal request")
 		}
-		return a.openAgentTerminal(ctx, q.Session, int(q.Cols), int(q.Rows), ch)
+		return a.openAgentTerminal(ctx, q.Session, TerminalOpenOptions{
+			Cols:    int(q.Cols),
+			Rows:    int(q.Rows),
+			Observe: q.Observe,
+		}, ch)
+	}
+	if q.Observe {
+		return invalid("observe mode is only supported for live plugin terminals")
 	}
 	var name string
 	if q.GetStart() {
@@ -158,7 +165,7 @@ func receiveTerminal(ctx context.Context, ch state.Channel, handle func(*apppb.T
 			if cols < 1 || rows < 1 || cols > MaxTerminalDimension || rows > MaxTerminalDimension {
 				return invalid("invalid terminal size")
 			}
-		case *apppb.TerminalInput_Stop:
+		case *apppb.TerminalInput_Stop, *apppb.TerminalInput_Release:
 		default:
 			return invalid("unknown terminal input")
 		}

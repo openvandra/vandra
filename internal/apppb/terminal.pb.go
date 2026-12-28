@@ -30,8 +30,10 @@ type TerminalOpen struct {
 	// Attach to the native CLI or plugin-hosted live terminal of this session.
 	Native bool `protobuf:"varint,5,opt,name=native,proto3" json:"native,omitempty"`
 	// Optional initial viewport dimensions for the first repaint.
-	Cols          uint32 `protobuf:"varint,6,opt,name=cols,proto3" json:"cols,omitempty"`
-	Rows          uint32 `protobuf:"varint,7,opt,name=rows,proto3" json:"rows,omitempty"`
+	Cols uint32 `protobuf:"varint,6,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows uint32 `protobuf:"varint,7,opt,name=rows,proto3" json:"rows,omitempty"`
+	// Attach in read-only observation mode without writing input or claiming PTY size.
+	Observe       bool `protobuf:"varint,8,opt,name=observe,proto3" json:"observe,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -108,10 +110,19 @@ func (x *TerminalOpen) GetRows() uint32 {
 	return 0
 }
 
+func (x *TerminalOpen) GetObserve() bool {
+	if x != nil {
+		return x.Observe
+	}
+	return false
+}
+
 type TerminalSize struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Cols          uint32                 `protobuf:"varint,1,opt,name=cols,proto3" json:"cols,omitempty"`
-	Rows          uint32                 `protobuf:"varint,2,opt,name=rows,proto3" json:"rows,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Cols  uint32                 `protobuf:"varint,1,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows  uint32                 `protobuf:"varint,2,opt,name=rows,proto3" json:"rows,omitempty"`
+	// typing says a narrow/touch viewport is actively claiming PTY size while typing.
+	Typing        bool `protobuf:"varint,3,opt,name=typing,proto3" json:"typing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -160,6 +171,13 @@ func (x *TerminalSize) GetRows() uint32 {
 	return 0
 }
 
+func (x *TerminalSize) GetTyping() bool {
+	if x != nil {
+		return x.Typing
+	}
+	return false
+}
+
 type TerminalInput struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Action:
@@ -167,6 +185,7 @@ type TerminalInput struct {
 	//	*TerminalInput_Data
 	//	*TerminalInput_Size
 	//	*TerminalInput_Stop
+	//	*TerminalInput_Release
 	Action        isTerminalInput_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -236,6 +255,15 @@ func (x *TerminalInput) GetStop() bool {
 	return false
 }
 
+func (x *TerminalInput) GetRelease() bool {
+	if x != nil {
+		if x, ok := x.Action.(*TerminalInput_Release); ok {
+			return x.Release
+		}
+	}
+	return false
+}
+
 type isTerminalInput_Action interface {
 	isTerminalInput_Action()
 }
@@ -252,11 +280,18 @@ type TerminalInput_Stop struct {
 	Stop bool `protobuf:"varint,3,opt,name=stop,proto3,oneof"`
 }
 
+type TerminalInput_Release struct {
+	// Release a previously claimed viewport size (for example after a touch keyboard closes).
+	Release bool `protobuf:"varint,4,opt,name=release,proto3,oneof"`
+}
+
 func (*TerminalInput_Data) isTerminalInput_Action() {}
 
 func (*TerminalInput_Size) isTerminalInput_Action() {}
 
 func (*TerminalInput_Stop) isTerminalInput_Action() {}
+
+func (*TerminalInput_Release) isTerminalInput_Action() {}
 
 type WorkspaceShell struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -442,21 +477,24 @@ var File_vandra_app_v1_terminal_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_terminal_proto_rawDesc = "" +
 	"\n" +
-	"\x1cvandra/app/v1/terminal.proto\x12\rvandra.app.v1\"\xa0\x01\n" +
+	"\x1cvandra/app/v1/terminal.proto\x12\rvandra.app.v1\"\xba\x01\n" +
 	"\fTerminalOpen\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x14\n" +
 	"\x05start\x18\x02 \x01(\bR\x05start\x12\x1a\n" +
 	"\bterminal\x18\x03 \x01(\tR\bterminal\x12\x16\n" +
 	"\x06native\x18\x05 \x01(\bR\x06native\x12\x12\n" +
 	"\x04cols\x18\x06 \x01(\rR\x04cols\x12\x12\n" +
-	"\x04rows\x18\a \x01(\rR\x04rowsJ\x04\b\x04\x10\x05\"6\n" +
+	"\x04rows\x18\a \x01(\rR\x04rows\x12\x18\n" +
+	"\aobserve\x18\b \x01(\bR\aobserveJ\x04\b\x04\x10\x05\"N\n" +
 	"\fTerminalSize\x12\x12\n" +
 	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
-	"\x04rows\x18\x02 \x01(\rR\x04rows\"x\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\x12\x16\n" +
+	"\x06typing\x18\x03 \x01(\bR\x06typing\"\x94\x01\n" +
 	"\rTerminalInput\x12\x14\n" +
 	"\x04data\x18\x01 \x01(\fH\x00R\x04data\x121\n" +
 	"\x04size\x18\x02 \x01(\v2\x1b.vandra.app.v1.TerminalSizeH\x00R\x04size\x12\x14\n" +
-	"\x04stop\x18\x03 \x01(\bH\x00R\x04stopB\b\n" +
+	"\x04stop\x18\x03 \x01(\bH\x00R\x04stop\x12\x1a\n" +
+	"\arelease\x18\x04 \x01(\bH\x00R\areleaseB\b\n" +
 	"\x06action\"8\n" +
 	"\x0eWorkspaceShell\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
@@ -512,6 +550,7 @@ func file_vandra_app_v1_terminal_proto_init() {
 		(*TerminalInput_Data)(nil),
 		(*TerminalInput_Size)(nil),
 		(*TerminalInput_Stop)(nil),
+		(*TerminalInput_Release)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

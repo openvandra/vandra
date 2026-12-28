@@ -10,20 +10,19 @@ import (
 	"github.com/openvandra/vandra/internal/apppb"
 )
 
-func (p *Plugin) OpenTerminal(_ context.Context, s app.SessionRef, cols, rows int) (app.TerminalStream, error) {
-	if cols < 0 || rows < 0 || cols > app.MaxTerminalDimension || rows > app.MaxTerminalDimension {
+func (p *Plugin) OpenTerminal(_ context.Context, s app.SessionRef, opts app.TerminalOpenOptions) (app.TerminalStream, error) {
+	if opts.Cols < 0 || opts.Rows < 0 || opts.Cols > app.MaxTerminalDimension || opts.Rows > app.MaxTerminalDimension || (opts.Cols == 0) != (opts.Rows == 0) {
 		return nil, errors.New("agentplugin: invalid terminal size")
 	}
 	id := strconv.FormatInt(p.nextOut.Add(1), 10)
-	return &pluginTerminal{p: p, id: id, session: s, cols: cols, rows: rows}, nil
+	return &pluginTerminal{p: p, id: id, session: s, opts: opts}, nil
 }
 
 type pluginTerminal struct {
 	p       *Plugin
 	id      string
 	session app.SessionRef
-	cols    int
-	rows    int
+	opts    app.TerminalOpenOptions
 	send    func(app.TerminalScreen) error
 }
 
@@ -34,8 +33,9 @@ func (t *pluginTerminal) Stream(ctx context.Context, send func(app.TerminalScree
 	return t.p.call(ctx, "terminal-attach", &apppb.PluginTerminalAttach{
 		Out:     t.id,
 		Session: sessionOut(t.session),
-		Cols:    uint32(t.cols),
-		Rows:    uint32(t.rows),
+		Cols:    uint32(t.opts.Cols),
+		Rows:    uint32(t.opts.Rows),
+		Observe: t.opts.Observe,
 	}, &apppb.PluginEmpty{})
 }
 
@@ -52,24 +52,44 @@ func (t *pluginTerminal) deliver(in *apppb.PluginTerminalOutput) error {
 }
 
 func (t *pluginTerminal) Write(ctx context.Context, data []byte) error {
+	if t.opts.Observe {
+		return errors.New("agentplugin: terminal is in observe mode")
+	}
 	if len(data) > app.MaxTerminalInput {
 		return errors.New("agentplugin: terminal input too large")
 	}
 	return t.p.call(ctx, "terminal-input", &apppb.PluginTerminalInput{Out: t.id, Data: data}, &apppb.PluginEmpty{})
 }
 
-func (t *pluginTerminal) Resize(ctx context.Context, cols, rows int) error {
+func (t *pluginTerminal) Resize(ctx context.Context, cols, rows int, typing bool) error {
 	if cols < 1 || rows < 1 || cols > app.MaxTerminalDimension || rows > app.MaxTerminalDimension {
 		return errors.New("agentplugin: invalid terminal size")
 	}
-	return t.p.call(ctx, "terminal-resize", &apppb.PluginTerminalResize{Out: t.id, Cols: uint32(cols), Rows: uint32(rows)}, &apppb.PluginEmpty{})
+	return t.p.call(ctx, "terminal-resize", &apppb.PluginTerminalResize{
+		Out:    t.id,
+		Cols:   uint32(cols),
+		Rows:   uint32(rows),
+		Typing: typing,
+	}, &apppb.PluginEmpty{})
+}
+
+func (t *pluginTerminal) ReleaseSize(ctx context.Context) error {
+	return t.p.call(ctx, "terminal-release", &apppb.PluginTerminalRelease{Out: t.id}, &apppb.PluginEmpty{})
 }
 
 func (t *pluginTerminal) Stop(ctx context.Context) error {
+	if t.opts.Observe {
+		return errors.New("agentplugin: terminal is in observe mode")
+	}
 	return t.p.call(ctx, "terminal-stop", &apppb.PluginTerminalStop{Out: t.id}, &apppb.PluginEmpty{})
 }
 
 func (t *pluginTerminal) Close() error { return nil }
+
+type servedTerminal struct {
+	stream  app.TerminalStream
+	observe bool
+}
 
 func (s *server) serveTerminalAttach(ctx context.Context, a app.Agent, in *apppb.PluginTerminalAttach) (*apppb.PluginEmpty, error) {
 	ts, ok := a.(app.TerminalStreamer)
@@ -77,14 +97,16 @@ func (s *server) serveTerminalAttach(ctx context.Context, a app.Agent, in *apppb
 		return nil, fmt.Errorf("%w: terminal-attach", errNotFound)
 	}
 	out := in.GetOut()
-	if out == "" || in.GetCols() > app.MaxTerminalDimension || in.GetRows() > app.MaxTerminalDimension {
+	cols, rows := in.GetCols(), in.GetRows()
+	if out == "" || cols > app.MaxTerminalDimension || rows > app.MaxTerminalDimension || (cols == 0) != (rows == 0) {
 		return nil, errors.New("agentplugin: invalid terminal attach request")
 	}
-	stream, err := ts.OpenTerminal(ctx, sessionIn(in.GetSession()), int(in.GetCols()), int(in.GetRows()))
+	opts := app.TerminalOpenOptions{Cols: int(cols), Rows: int(rows), Observe: in.GetObserve()}
+	stream, err := ts.OpenTerminal(ctx, sessionIn(in.GetSession()), opts)
 	if err != nil {
 		return nil, err
 	}
-	if _, exists := s.terminals.LoadOrStore(out, stream); exists {
+	if _, exists := s.terminals.LoadOrStore(out, servedTerminal{stream: stream, observe: opts.Observe}); exists {
 		_ = stream.Close()
 		return nil, fmt.Errorf("agentplugin: terminal %q already open", out)
 	}
@@ -134,7 +156,11 @@ func (s *server) serveTerminalInput(ctx context.Context, in *apppb.PluginTermina
 	if !ok {
 		return nil, fmt.Errorf("agentplugin: no terminal open as %q", in.GetOut())
 	}
-	return &apppb.PluginEmpty{}, v.(app.TerminalStream).Write(ctx, in.GetData())
+	st := v.(servedTerminal)
+	if st.observe {
+		return nil, errors.New("agentplugin: terminal is in observe mode")
+	}
+	return &apppb.PluginEmpty{}, st.stream.Write(ctx, in.GetData())
 }
 
 func (s *server) serveTerminalResize(ctx context.Context, in *apppb.PluginTerminalResize) (*apppb.PluginEmpty, error) {
@@ -146,7 +172,15 @@ func (s *server) serveTerminalResize(ctx context.Context, in *apppb.PluginTermin
 	if !ok {
 		return nil, fmt.Errorf("agentplugin: no terminal open as %q", in.GetOut())
 	}
-	return &apppb.PluginEmpty{}, v.(app.TerminalStream).Resize(ctx, int(cols), int(rows))
+	return &apppb.PluginEmpty{}, v.(servedTerminal).stream.Resize(ctx, int(cols), int(rows), in.GetTyping())
+}
+
+func (s *server) serveTerminalRelease(ctx context.Context, in *apppb.PluginTerminalRelease) (*apppb.PluginEmpty, error) {
+	v, ok := s.terminals.Load(in.GetOut())
+	if !ok {
+		return nil, fmt.Errorf("agentplugin: no terminal open as %q", in.GetOut())
+	}
+	return &apppb.PluginEmpty{}, v.(servedTerminal).stream.ReleaseSize(ctx)
 }
 
 func (s *server) serveTerminalStop(ctx context.Context, in *apppb.PluginTerminalStop) (*apppb.PluginEmpty, error) {
@@ -154,5 +188,9 @@ func (s *server) serveTerminalStop(ctx context.Context, in *apppb.PluginTerminal
 	if !ok {
 		return nil, fmt.Errorf("agentplugin: no terminal open as %q", in.GetOut())
 	}
-	return &apppb.PluginEmpty{}, v.(app.TerminalStream).Stop(ctx)
+	st := v.(servedTerminal)
+	if st.observe {
+		return nil, errors.New("agentplugin: terminal is in observe mode")
+	}
+	return &apppb.PluginEmpty{}, st.stream.Stop(ctx)
 }

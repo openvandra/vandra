@@ -346,11 +346,16 @@ func nodeCalls(t *testing.T) []string {
 	_ = p.AccountDelete(ctx, "p")
 	_ = p.AccountTransfer(ctx, "n", "a", "b")
 	_ = p.AccountTransferFinish(ctx, "n", "a", "b", true)
-	if term, err := p.OpenTerminal(ctx, s, 80, 24); err == nil {
+	if term, err := p.OpenTerminal(ctx, s, app.TerminalOpenOptions{Cols: 80, Rows: 24}); err == nil {
 		_ = term.Stream(ctx, func(app.TerminalScreen) error { return nil })
 		_ = term.Write(ctx, []byte("hi"))
-		_ = term.Resize(ctx, 100, 30)
+		_ = term.Resize(ctx, 100, 30, true)
+		_ = term.ReleaseSize(ctx)
 		_ = term.Stop(ctx)
+		_ = term.Close()
+	}
+	if term, err := p.OpenTerminal(ctx, s, app.TerminalOpenOptions{Cols: 80, Rows: 24, Observe: true}); err == nil {
+		_ = term.Stream(ctx, func(app.TerminalScreen) error { return nil })
 		_ = term.Close()
 	}
 	return append(w.near.calls("node-calls"), w.far.calls("plugin-calls")...)

@@ -75,6 +75,7 @@ import "vandra/app/v1/bridge.proto";
 //   terminal-attach PluginTerminalAttach, PluginEmpty    capability "terminal_stream"
 //   terminal-input  PluginTerminalInput, PluginEmpty     capability "terminal_stream"
 //   terminal-resize PluginTerminalResize, PluginEmpty    capability "terminal_stream"
+//   terminal-release PluginTerminalRelease, PluginEmpty  capability "terminal_stream"
 //   terminal-stop   PluginTerminalStop, PluginEmpty      capability "terminal_stream"
 //
 // A plugin answers "initialize", "turn", "transcript", "read", "stream",
@@ -1063,11 +1064,14 @@ message PluginTurnResult {
 // the terminal process.
 message PluginTerminalAttach {
   // out identifies this terminal attachment for reverse "output/terminal"
-  // calls and for terminal-input, terminal-resize and terminal-stop calls.
+  // calls and for terminal-input, terminal-resize, terminal-release and
+  // terminal-stop calls.
   string out = 1;
   PluginSessionRef session = 2;
   uint32 cols = 3;
   uint32 rows = 4;
+  // observe attaches read-only without claiming PTY size or accepting input.
+  bool observe = 5;
 }
 
 message PluginTerminalInput {
@@ -1079,6 +1083,12 @@ message PluginTerminalResize {
   string out = 1;
   uint32 cols = 2;
   uint32 rows = 3;
+  // typing says a narrow/touch viewport is actively claiming PTY size while typing.
+  bool typing = 4;
+}
+
+message PluginTerminalRelease {
+  string out = 1;
 }
 
 message PluginTerminalStop {

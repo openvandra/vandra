@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/terminal.proto.
  */
 export const file_vandra_app_v1_terminal: GenFile = /*@__PURE__*/
-  fileDesc("Chx2YW5kcmEvYXBwL3YxL3Rlcm1pbmFsLnByb3RvEg12YW5kcmEuYXBwLnYxInIKDFRlcm1pbmFsT3BlbhIPCgdzZXNzaW9uGAEgASgJEg0KBXN0YXJ0GAIgASgIEhAKCHRlcm1pbmFsGAMgASgJEg4KBm5hdGl2ZRgFIAEoCBIMCgRjb2xzGAYgASgNEgwKBHJvd3MYByABKA1KBAgEEAUiKgoMVGVybWluYWxTaXplEgwKBGNvbHMYASABKA0SDAoEcm93cxgCIAEoDSJmCg1UZXJtaW5hbElucHV0Eg4KBGRhdGEYASABKAxIABIrCgRzaXplGAIgASgLMhsudmFuZHJhLmFwcC52MS5UZXJtaW5hbFNpemVIABIOCgRzdG9wGAMgASgISABCCAoGYWN0aW9uIiwKDldvcmtzcGFjZVNoZWxsEgoKAmlkGAEgASgJEg4KBm51bWJlchgCIAEoDSJCChJXb3Jrc3BhY2VTaGVsbExpc3QSLAoFaXRlbXMYASADKAsyHS52YW5kcmEuYXBwLnYxLldvcmtzcGFjZVNoZWxsIpcBCg5UZXJtaW5hbFNjcmVlbhIMCgRkYXRhGAEgASgMEg8KB3J1bm5pbmcYAiABKAgSDwoHcmVzdGFydBgDIAEoCBINCgVzaGVsbBgEIAEoCRIQCgh0ZXJtaW5hbBgFIAEoCRI0Cgl0ZXJtaW5hbHMYBiABKAsyIS52YW5kcmEuYXBwLnYxLldvcmtzcGFjZVNoZWxsTGlzdEItWitnaXRodWIuY29tL29wZW52YW5kcmEvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
+  fileDesc("Chx2YW5kcmEvYXBwL3YxL3Rlcm1pbmFsLnByb3RvEg12YW5kcmEuYXBwLnYxIoMBCgxUZXJtaW5hbE9wZW4SDwoHc2Vzc2lvbhgBIAEoCRINCgVzdGFydBgCIAEoCBIQCgh0ZXJtaW5hbBgDIAEoCRIOCgZuYXRpdmUYBSABKAgSDAoEY29scxgGIAEoDRIMCgRyb3dzGAcgASgNEg8KB29ic2VydmUYCCABKAhKBAgEEAUiOgoMVGVybWluYWxTaXplEgwKBGNvbHMYASABKA0SDAoEcm93cxgCIAEoDRIOCgZ0eXBpbmcYAyABKAgieQoNVGVybWluYWxJbnB1dBIOCgRkYXRhGAEgASgMSAASKwoEc2l6ZRgCIAEoCzIbLnZhbmRyYS5hcHAudjEuVGVybWluYWxTaXplSAASDgoEc3RvcBgDIAEoCEgAEhEKB3JlbGVhc2UYBCABKAhIAEIICgZhY3Rpb24iLAoOV29ya3NwYWNlU2hlbGwSCgoCaWQYASABKAkSDgoGbnVtYmVyGAIgASgNIkIKEldvcmtzcGFjZVNoZWxsTGlzdBIsCgVpdGVtcxgBIAMoCzIdLnZhbmRyYS5hcHAudjEuV29ya3NwYWNlU2hlbGwilwEKDlRlcm1pbmFsU2NyZWVuEgwKBGRhdGEYASABKAwSDwoHcnVubmluZxgCIAEoCBIPCgdyZXN0YXJ0GAMgASgIEg0KBXNoZWxsGAQgASgJEhAKCHRlcm1pbmFsGAUgASgJEjQKCXRlcm1pbmFscxgGIAEoCzIhLnZhbmRyYS5hcHAudjEuV29ya3NwYWNlU2hlbGxMaXN0Qi1aK2dpdGh1Yi5jb20vb3BlbnZhbmRyYS92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
 
 /**
  * An empty terminal ID watches the list without attaching to a shell.
@@ -51,6 +51,13 @@ export type TerminalOpen = Message<"vandra.app.v1.TerminalOpen"> & {
    * @generated from field: uint32 rows = 7;
    */
   rows: number;
+
+  /**
+   * Attach in read-only observation mode without writing input or claiming PTY size.
+   *
+   * @generated from field: bool observe = 8;
+   */
+  observe: boolean;
 };
 
 /**
@@ -73,6 +80,13 @@ export type TerminalSize = Message<"vandra.app.v1.TerminalSize"> & {
    * @generated from field: uint32 rows = 2;
    */
   rows: number;
+
+  /**
+   * typing says a narrow/touch viewport is actively claiming PTY size while typing.
+   *
+   * @generated from field: bool typing = 3;
+   */
+  typing: boolean;
 };
 
 /**
@@ -107,6 +121,14 @@ export type TerminalInput = Message<"vandra.app.v1.TerminalInput"> & {
      */
     value: boolean;
     case: "stop";
+  } | {
+    /**
+     * Release a previously claimed viewport size (for example after a touch keyboard closes).
+     *
+     * @generated from field: bool release = 4;
+     */
+    value: boolean;
+    case: "release";
   } | { case: undefined; value?: undefined };
 };
 
