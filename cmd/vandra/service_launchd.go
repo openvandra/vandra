@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/openvandra/vandra/internal/node"
@@ -20,14 +21,22 @@ import (
 // serviceLabel names the Node's launchd job.
 const serviceLabel = "vandra.node"
 
+const detailHealthUnconfirmed = "process is alive, but health check did not confirm configured directory"
+
 type launchdService struct {
 	*service
-	plist       string // where the job is defined
-	domain      string // the user's launchd domain, gui/<uid>
-	expectedDir string // optional --dir passed to `service status`
-	asJSON      bool   // optional --json passed to `service status`
-	probeHealth func(dir string) (node.HealthInfo, error)
-	probePort   func(addr string) bool
+	plist             string // where the job is defined
+	domain            string // the user's launchd domain, gui/<uid>
+	expectedDir       string // optional --dir passed to service commands
+	asJSON            bool   // optional --json passed to service commands
+	force             bool   // optional --force passed to `service stop`
+	probeHealth       func(dir string) (node.HealthInfo, error)
+	probePort         func(addr string) bool
+	checkExe          func(path string) error
+	startWaitTimeout  time.Duration
+	startPollInterval time.Duration
+	now               func() time.Time
+	sleep             func(time.Duration)
 }
 
 type launchdStatus struct {
@@ -44,11 +53,16 @@ type launchdStatus struct {
 func newLaunchdService(s *service, home string) *launchdService {
 	s.logs = filepath.Join(home, "Library", "Logs", "Vandra")
 	return &launchdService{
-		service:     s,
-		plist:       filepath.Join(home, "Library", "LaunchAgents", serviceLabel+".plist"),
-		domain:      "gui/" + strconv.Itoa(os.Getuid()),
-		probeHealth: node.Health,
-		probePort:   tcpPortInUse,
+		service:           s,
+		plist:             filepath.Join(home, "Library", "LaunchAgents", serviceLabel+".plist"),
+		domain:            "gui/" + strconv.Itoa(os.Getuid()),
+		probeHealth:       node.Health,
+		probePort:         tcpPortInUse,
+		checkExe:          checkServiceExe,
+		startWaitTimeout:  5 * time.Second,
+		startPollInterval: 100 * time.Millisecond,
+		now:               time.Now,
+		sleep:             time.Sleep,
 	}
 }
 
@@ -157,7 +171,7 @@ func (s *launchdService) status() (string, error) {
 }
 
 func (s *launchdService) inspectStatus() launchdStatus {
-	plistBytes, plistErr := os.ReadFile(s.plist)
+	plistBytes, _, plistErr := readRegularFile(s.plist)
 	hasPlist := plistErr == nil
 
 	printOut, printErr := s.command("launchctl", "print", s.domain+"/"+serviceLabel)
@@ -166,10 +180,12 @@ func (s *launchdService) inspectStatus() launchdStatus {
 
 	disabled := s.isDisabled()
 
+	// A definition that is there but cannot be read, a symlink for one, leaves
+	// the data directory unknown even when the job runs.
+	if !hasPlist && !errors.Is(plistErr, os.ErrNotExist) {
+		return launchdStatus{State: "wrong directory", PID: info.pid, Detail: plistErr.Error()}
+	}
 	if !hasPlist && !loaded {
-		if plistErr != nil && !errors.Is(plistErr, os.ErrNotExist) {
-			return launchdStatus{State: "wrong directory", Detail: plistErr.Error()}
-		}
 		return launchdStatus{State: "not installed"}
 	}
 
@@ -271,7 +287,7 @@ func (s *launchdService) inspectStatus() launchdStatus {
 					PID:    info.pid,
 					Dir:    plist.Dir,
 					Listen: plist.Listen,
-					Detail: "process is alive, but health check did not confirm configured directory",
+					Detail: detailHealthUnconfirmed,
 				}
 			}
 		}
@@ -365,28 +381,13 @@ func (s *launchdService) inspectStatus() launchdStatus {
 		}
 	}
 
-	if hasRunState && (runState.StoppedForFailures || runState.ConsecutiveFailures >= 2) {
-		detail := fmt.Sprintf("failed %d times in a row", runState.ConsecutiveFailures)
-		if runState.StoppedForFailures {
-			detail = fmt.Sprintf("automatic restarts stopped after %d consecutive failures", runState.ConsecutiveFailures)
-		}
-		if runState.LastFailureError != "" {
-			detail += ": " + runState.LastFailureError
-		}
+	if crashLoop, detail := isLaunchdCrashLoop(hasRunState, runState, loaded, info); crashLoop {
 		return launchdStatus{
 			State:    "crash loop",
 			Dir:      cmp.Or(plist.Dir, runState.Dir),
 			Listen:   listen,
 			Failures: runState.ConsecutiveFailures,
 			Detail:   detail,
-		}
-	}
-	if !hasRunState && loaded && info.hasExit && info.lastExit != 0 && info.runs >= 2 {
-		return launchdStatus{
-			State:  "crash loop",
-			Dir:    plist.Dir,
-			Listen: listen,
-			Detail: fmt.Sprintf("no failure state recorded; launchd observed %d total runs, last exit code %s", info.runs, cmp.Or(info.lastExitRaw, strconv.Itoa(info.lastExit))),
 		}
 	}
 

@@ -384,7 +384,7 @@ func classifyNodeFailure(err error) string {
 }
 
 func readLaunchdRunStateStrict(path string) (launchdRunState, error) {
-	b, err := os.ReadFile(path)
+	b, _, err := readRegularFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return launchdRunState{}, nil
@@ -399,7 +399,7 @@ func readLaunchdRunStateStrict(path string) (launchdRunState, error) {
 }
 
 func readLaunchdRunState(path string) (launchdRunState, bool) {
-	b, err := os.ReadFile(path)
+	b, _, err := readRegularFile(path)
 	if err != nil {
 		return launchdRunState{}, false
 	}

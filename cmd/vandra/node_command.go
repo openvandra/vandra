@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/openvandra/vandra/internal/app"
@@ -28,6 +29,9 @@ type nodeCommand struct {
 // they run is still up.
 func parseNode(args []string, handling flag.ErrorHandling) (*nodeCommand, error) {
 	fl := flag.NewFlagSet("node", handling)
+	if handling == flag.ContinueOnError {
+		fl.SetOutput(io.Discard)
+	}
 	o := &nodeCommand{nodeOptions: nodeFlags(fl), plugins: new(stringFlags), acps: new(stringFlags)}
 	o.sessionLimits = sessionLimitFlags(fl)
 	o.web = fl.String("web", "", "serve the web client from this directory instead of the built-in one")

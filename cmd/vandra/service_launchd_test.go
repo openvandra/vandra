@@ -187,6 +187,28 @@ func TestLaunchdStatusDistinguishesAllStates(t *testing.T) {
 		}
 	})
 
+	t.Run("symlinked definition of a running job", func(t *testing.T) {
+		l := makeLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		target := filepath.Join(t.TempDir(), "elsewhere.plist")
+		if err := os.Rename(l.plist, target); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, l.plist); err != nil {
+			t.Fatal(err)
+		}
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "print" {
+				return []byte("state = running\npid = 4321\n"), nil
+			}
+			return []byte("disabled services = {\n}\n"), nil
+		}
+		got, err := l.status()
+		if err != nil || !strings.HasPrefix(got, "wrong directory") || !strings.Contains(got, "symlink") {
+			t.Fatalf("status = %q, %v", got, err)
+		}
+	})
+
 	t.Run("wrong directory", func(t *testing.T) {
 		// Missing directory
 		missingDir := filepath.Join(shortBase, "missing")
@@ -819,5 +841,16 @@ func TestLaunchdPlistReadsFlagsNotTheirValues(t *testing.T) {
 	got, err := parseLaunchdPlist([]byte(raw))
 	if err != nil || got.Dir != "/data" || got.Listen != "127.0.0.1:1" {
 		t.Fatalf("parseLaunchdPlist = %+v, %v", got, err)
+	}
+}
+
+func TestServiceCommandsRefuseAnEmptyDirectory(t *testing.T) {
+	for _, action := range []string{"start", "stop", "repair"} {
+		if err := parseLaunchdActionFlags(&launchdService{}, action, []string{"--dir", ""}); err == nil {
+			t.Errorf("%s took an empty directory", action)
+		}
+		if err := parseLaunchdActionFlags(&launchdService{}, action, nil); err != nil {
+			t.Errorf("%s without a directory: %v", action, err)
+		}
 	}
 }

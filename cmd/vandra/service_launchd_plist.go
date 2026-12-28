@@ -10,9 +10,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // maxControlSocketPath matches internal/node's macOS AF_UNIX path bound.
@@ -21,8 +23,10 @@ const maxControlSocketPath = 103
 type launchdPlist struct {
 	Label            string
 	Args             []string
+	Env              [][2]string
 	Dir              string
 	Listen           string
+	Log              string
 	HasServiceMarker bool
 }
 
@@ -67,8 +71,11 @@ func parseLaunchdPlist(data []byte) (launchdPlist, error) {
 					if err := dec.DecodeElement(&v, &t); err != nil {
 						return launchdPlist{}, err
 					}
-					if envKey == serviceMarker && v == "launchd" {
-						out.HasServiceMarker = true
+					if envKey != "" {
+						out.Env = append(out.Env, [2]string{envKey, v})
+						if envKey == serviceMarker && v == "launchd" {
+							out.HasServiceMarker = true
+						}
 					}
 					envKey = ""
 				}
@@ -126,8 +133,38 @@ func parseLaunchdPlist(data []byte) (launchdPlist, error) {
 		args = args[1:]
 	}
 	flags := scanNodeFlags(args)
-	out.Dir, out.Listen = flags.dir, flags.listen
+	out.Dir, out.Listen, out.Log = flags.dir, flags.listen, flags.log
 	return out, nil
+}
+
+func checkServiceExe(path string) error {
+	if path == "" || strings.ContainsFunc(path, unicode.IsControl) {
+		return errors.New("service executable path is invalid")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("service executable %s does not exist", path)
+		}
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("service executable %s is not a regular file", path)
+	}
+	if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
+		return fmt.Errorf("service executable %s is not executable", path)
+	}
+	return nil
+}
+
+func onlyPathAndHomeEnv(env [][2]string) [][2]string {
+	var out [][2]string
+	for _, kv := range env {
+		if kv[0] == "PATH" || kv[0] == "HOME" {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 type launchdPrintInfo struct {
@@ -168,6 +205,28 @@ func parseLaunchdPrint(out []byte) launchdPrintInfo {
 		}
 	}
 	return info
+}
+
+func isLaunchdIdleState(state string) bool {
+	return state == "not running"
+}
+
+func isLaunchdCrashLoop(hasRunState bool, runState launchdRunState, loaded bool, info launchdPrintInfo) (bool, string) {
+	if hasRunState && (runState.StoppedForFailures || runState.ConsecutiveFailures >= 2) {
+		detail := fmt.Sprintf("failed %d times in a row", runState.ConsecutiveFailures)
+		if runState.StoppedForFailures {
+			detail = fmt.Sprintf("automatic restarts stopped after %d consecutive failures", runState.ConsecutiveFailures)
+		}
+		if runState.LastFailureError != "" {
+			detail += ": " + runState.LastFailureError
+		}
+		return true, detail
+	}
+	if !hasRunState && loaded && info.hasExit && info.lastExit != 0 && info.runs >= 2 {
+		return true, fmt.Sprintf("no failure state recorded; launchd observed %d total runs, last exit code %s",
+			info.runs, cmp.Or(info.lastExitRaw, strconv.Itoa(info.lastExit)))
+	}
+	return false, ""
 }
 
 func isLaunchdDisabled(out []byte, label string) bool {
@@ -252,16 +311,6 @@ func tcpPortInUse(addr string) bool {
 	}
 	_ = c.Close()
 	return true
-}
-
-func ensurePrivateFile(path string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		return err
-	}
-	chmodErr := f.Chmod(0o600)
-	closeErr := f.Close()
-	return cmp.Or(chmodErr, closeErr)
 }
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {

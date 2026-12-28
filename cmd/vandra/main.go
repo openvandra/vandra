@@ -133,7 +133,7 @@ const usage = `usage:
                                      call a Node's HTTP API with VANDRA_TOKEN; events reads its events
   vandra mcp [--node URL]             serve the token's methods as MCP tools on standard input and output
   vandra service install [flags]      run the Node at login, with the node flags
-  vandra service uninstall|status`
+  vandra service start|stop|repair|status|uninstall [flags]`
 
 var diagnostics = os.Stderr
 

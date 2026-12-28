@@ -112,6 +112,18 @@ func (s *systemdService) status() (string, error) {
 	return state, nil
 }
 
+func (s *systemdService) start() (string, error) {
+	return "", fmt.Errorf("vandra service start is not implemented on Linux (systemd); run \"systemctl --user start %s\"", systemdUnit)
+}
+
+func (s *systemdService) stop() (string, error) {
+	return "", fmt.Errorf("vandra service stop is not implemented on Linux (systemd); run \"systemctl --user stop %s\"", systemdUnit)
+}
+
+func (s *systemdService) repair() (string, error) {
+	return "", errors.New("vandra service repair is not implemented on Linux (systemd); re-run \"vandra service install\" to rewrite the unit")
+}
+
 func (s *systemdService) installHint() string {
 	out, err := s.command("loginctl", "show-user", s.username, "--property=Linger", "--value")
 	if err == nil && strings.TrimSpace(string(out)) == "yes" {
