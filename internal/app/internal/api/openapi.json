@@ -3131,6 +3131,85 @@
         "x-vandra-level": "read"
       }
     },
+    "/api/provider.refreshModels": {
+      "post": {
+        "description": "Fetches upstream model lists for one or all endpoint providers on this Node, persists them, and reports added or removed models.",
+        "operationId": "provider_refreshModels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "id refreshes one endpoint provider; empty refreshes every endpoint on this Node.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "results": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "added": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "count": {
+                            "type": "integer"
+                          },
+                          "errors": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "removed": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Fetches upstream model lists for one or all endpoint providers on this Node, persists them, and reports added or removed models.",
+        "x-vandra-level": "manage"
+      }
+    },
     "/api/queue.edit": {
       "post": {
         "description": "Changes the text of a message waiting in a session's queue; answers nothing.",

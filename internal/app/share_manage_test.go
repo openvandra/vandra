@@ -38,7 +38,7 @@ func managed(t *testing.T) (shareFixture, keywire.Peer) {
 	must(t, os.WriteFile(filepath.Join(f.App.Secrets, providerID), []byte("synthetic-secret"), 0o600))
 	must(t, f.Put(f.ctx, "providers", providerID, &apppb.Provider{Id: providerID, Name: "Synthetic provider", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
 		Target:   &apppb.ProviderTarget{Target: &apppb.ProviderTarget_Manual{Manual: &apppb.ManualTarget{BaseUrl: "https://model.example.test/v1", Mode: apppb.BaseMode_BASE_MODE_CHECKED}}},
-		Dialects: []string{"openai.responses"}, KeyHint: "synthetic", Models: map[string]*apppb.ModelIds{"openai.responses": {Ids: []string{"configured-model"}}}}))
+		Dialects: []string{"openai.responses"}, KeyHint: "synthetic", ModelMode: apppb.ProviderModelMode_PROVIDER_MODEL_MODE_PICKED, Models: map[string]*apppb.ModelIds{"openai.responses": {Ids: []string{"configured-model"}}}}))
 	must(t, f.Put(f.ctx, "agents", "fake", &apppb.Agent{Id: "fake", Name: "Fake", Permissions: f.agent.Permissions(), Models: models, ProviderDialects: []string{"openai.responses"}, Resume: "fake --resume {id}", Account: &apppb.AgentAccount{Label: "Synthetic account", Email: "gardener@example.invalid"}, Compact: true}))
 	s := &apppb.Session{}
 	must(t, f.Get(f.ctx, "sessions", sessionID, s))

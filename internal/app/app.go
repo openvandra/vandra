@@ -1024,6 +1024,7 @@ func (a *App) Register(srv *state.State) error {
 	r.Handle(openQuery, resultCommand(opener{a}.Query))
 	r.HandleUnlocked(releaseQuery, unlockedCommand(releaser{a}.Query))
 	r.HandleQuery(providerModelsQuery, providerModelLister{a})
+	r.HandleUnlocked(providerRefreshModelsCommand, unlockedCommand(providerModelsRefresher{a}.Query), state.WithDeadline(apiCallLimit))
 	r.HandleQuery(providerCatalogQuery, providerCatalogLister{a})
 	r.HandleQuery(providerResolveQuery, providerResolver{})
 	r.HandleQuery("provider.cleanup", providerCleaner{a})

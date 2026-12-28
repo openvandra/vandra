@@ -70,11 +70,13 @@ import {
   type ProviderLimits,
   ProviderLimitsSchema,
   type ProviderModelList,
+  type ProviderModelMode,
   type ProviderMoveSource,
   type ProviderResolution,
   ProviderSchema,
   type ProviderTarget,
   ReadLimitsSchema,
+  type RefreshedProviderModels,
   type Relays,
   RelaysSchema,
   RenameNetworkSchema,
@@ -257,6 +259,15 @@ export async function listProviderModels(
   ask: { id: string; target: ProviderTarget; dialects: string[]; secret: string; noKey: boolean },
 ): Promise<ProviderModelList> {
   return query(client, API.providerModels, ask);
+}
+
+// refreshProviderModels asks the Node to fetch and persist upstream model
+// lists for one endpoint provider (when id is set) or every endpoint on it.
+export async function refreshProviderModels(
+  client: Pick<Remote, "command">,
+  id = "",
+): Promise<RefreshedProviderModels> {
+  return command(client, API.providerRefreshModels, { id });
 }
 
 // listProviderCatalog lists the catalogued providers that serve a dialect
@@ -657,6 +668,8 @@ export class AppCommands {
     dialects: string[];
     secret: string;
     models: Record<string, string[]>;
+    modelMode?: ProviderModelMode;
+    modelPatterns?: string[];
     // local keeps it on this Node, not shared with the Network's others.
     local: boolean;
     // noKey saves a relay or local server that takes no key, secret empty.

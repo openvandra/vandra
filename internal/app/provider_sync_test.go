@@ -53,7 +53,7 @@ func TestASharedProviderFollowsItsLastChangeToEveryNode(t *testing.T) {
 	edit := endpoint()
 	edit.Target = catalogTarget(&apppb.CatalogTarget{Provider: "alibaba", Site: "intl", Region: "ap-southeast-1",
 		Endpoints: map[string]string{dMessages: "workspace_anthropic_ap-southeast-1"}, Variables: map[string]string{"workspace_id": "ws-synthetic"}})
-	edit.Dialects, edit.Models = []string{dMessages}, map[string]*apppb.ModelIds{dMessages: {Ids: []string{"m2"}}}
+	edit.Dialects, edit.ModelMode, edit.Models = []string{dMessages}, apppb.ProviderModelMode_PROVIDER_MODEL_MODE_PICKED, map[string]*apppb.ModelIds{dMessages: {Ids: []string{"m2"}}}
 	edit.Secret = "sk-test-1111111111111111abcd"
 	one.must("provider.save", edit)
 	// The key and the row are written apart: wait for both. The old row

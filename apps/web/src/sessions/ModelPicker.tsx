@@ -8,6 +8,7 @@ import {
   openBridge,
   type Provider,
   ProviderKind,
+  refreshProviderModels,
 } from "@vandra/app";
 import { useContext, useEffect, useRef, useState } from "react";
 import { composerSelectRow } from "@/components/composer-select";
@@ -551,6 +552,7 @@ export function ModelPicker({
   const line = useContext(InputGroupSheetContext) !== null;
   const [other, setOther] = useState<Other>();
   const [opened, setOpened] = useState(false);
+  const [refreshingProviders, setRefreshingProviders] = useState(false);
   const isOpen = open ?? opened;
   const protectionNow = useNow(isOpen);
 
@@ -746,6 +748,30 @@ export function ModelPicker({
   if (groups.length === 0 && !canProvide && !bridging && !agent.ownOff) return null;
 
   const refresh = modelRefreshRoute(bridging ? node : undefined, choosing);
+  const canRefreshProviders =
+    bridging !== undefined && providers.some((p) => p.kind === ProviderKind.ENDPOINT);
+  const refreshEndpoints = async () => {
+    if (!bridging || refreshingProviders) return;
+    setRefreshingProviders(true);
+    try {
+      const res = await refreshProviderModels(bridging.client);
+      const added = res.results.flatMap((r) => r.added);
+      const total = res.results.reduce((acc, r) => acc + r.count, 0);
+      toast.add({
+        title:
+          added.length > 0
+            ? t("model.refreshProvidersAdded", { n: added.length })
+            : t("model.refreshProvidersDone", { n: total }),
+      });
+    } catch (error) {
+      toast.add({
+        title: t("model.refreshProvidersFailed"),
+        description: privateText(error instanceof Error ? error.message : String(error)),
+      });
+    } finally {
+      setRefreshingProviders(false);
+    }
+  };
 
   const viaNode = current?.node ?? here;
   const place = placeShown ?? viaNode;
@@ -1085,6 +1111,19 @@ export function ModelPicker({
           } satisfies Partial<ModelPickerLabels>
         }
       >
+        {canRefreshProviders && (
+          <button
+            type="button"
+            className={composerSelectRow}
+            disabled={refreshingProviders}
+            onClick={() => void refreshEndpoints()}
+          >
+            <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} />
+            <span className="min-w-0 truncate">
+              {refreshingProviders ? t("model.refreshingProviders") : t("model.refreshProviders")}
+            </span>
+          </button>
+        )}
         {refresh && (
           <button
             type="button"

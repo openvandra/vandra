@@ -2497,6 +2497,18 @@ service Vandra {
     };
   }
 
+  rpc ProviderRefreshModels(.vandra.app.v1.RefreshProviderModels) returns (.vandra.app.v1.RefreshedProviderModels) {
+    option (method) = {
+      name: "provider.refreshModels"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Fetches upstream model lists for one or all endpoint providers on this Node, persists them, and reports added or removed models."
+    };
+  }
+
   rpc ProviderCatalog(.vandra.app.v1.ListProviderCatalog) returns (.vandra.app.v1.ProviderCatalog) {
     option (method) = {
       name: "provider.catalog"

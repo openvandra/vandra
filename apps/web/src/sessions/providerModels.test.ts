@@ -1,11 +1,15 @@
 import { expect, it } from "vitest";
 import {
+  addCustomModelIds,
   allChosen,
   choseAll,
+  isModelPicked,
   listedModels,
   matching,
   maxChosen,
+  pickAllModels,
   toggled,
+  toggleModel,
 } from "./providerModels.ts";
 
 const anthropic = "anthropic.messages";
@@ -56,4 +60,23 @@ it("chooses all of a list up to the Node's limit, and clears only that list", ()
   expect(choseAll(all, anthropic, many, false)[anthropic]).toEqual(["kept"]);
   expect(allChosen(some, anthropic, ["kept", "m0"])).toBe(false);
   expect(allChosen(some, anthropic, [])).toBe(false);
+});
+
+it("toggles a model across all its supported dialects and parses comma-separated custom ids", () => {
+  const models = listedModels(list, none, [anthropic, openai]);
+  const shared = models.find((m) => m.id === "shared")!;
+  const on = toggleModel(none, shared);
+  expect(isModelPicked(on, shared)).toBe(true);
+  expect(on[anthropic]).toEqual(["shared"]);
+  expect(on[openai]).toEqual(["shared"]);
+  const off = toggleModel(on, shared);
+  expect(isModelPicked(off, shared)).toBe(false);
+
+  const allPicked = pickAllModels(none, models, true);
+  expect(allPicked[anthropic]).toEqual(["claude-a", "shared"]);
+  expect(allPicked[openai]).toEqual(["gpt-x", "shared"]);
+
+  const custom = addCustomModelIds(none, "custom-1, custom-2\ncustom-3", [anthropic, openai]);
+  expect(custom[anthropic]).toEqual(["custom-1", "custom-2", "custom-3"]);
+  expect(custom[openai]).toEqual(["custom-1", "custom-2", "custom-3"]);
 });

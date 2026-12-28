@@ -68,13 +68,17 @@ func (q providerModelLister) Query(ctx context.Context, _ keywire.Peer, args []b
 	ctx, cancel := context.WithTimeout(ctx, modelsTimeout)
 	defer cancel()
 	out := &apppb.ProviderModelList{Listed: map[string]*apppb.ModelIds{}, Errors: map[string]string{}}
-	listed, failed := listDialects(ctx, u, dialects, secret)
+	listed, observed, failed := listDialects(ctx, u, dialects, secret)
+	var allIDs []string
 	for d, ids := range listed {
 		out.Listed[d] = &apppb.ModelIds{Ids: ids}
+		allIDs = append(allIDs, ids...)
 	}
 	for d, err := range failed {
 		out.Errors[d] = err.Error()
 	}
+	cat, _ := modelCatalog()
+	out.Meta = buildModelMeta(allIDs, nil, observed, target.GetCatalog().GetProvider(), cat, q.a.prices.Load())
 	return proto.Marshal(out)
 }
 
@@ -127,14 +131,17 @@ var modelsClient = &http.Client{
 
 // listDialects lists u's models for each of dialects, asking each list
 // once where several dialects share it; a dialect whose list fails has
-// its error instead.
-func listDialects(ctx context.Context, u *upstream.Upstream, dialects []string, key string) (map[string][]string, map[string]error) {
+// its error instead. observed collects the neutral ModelInfo returned by
+// modelwire for every listed model id.
+func listDialects(ctx context.Context, u *upstream.Upstream, dialects []string, key string) (map[string][]string, map[string]neutral.ModelInfo, map[string]error) {
 	type answer struct {
-		ids []string
-		err error
+		ids  []string
+		info map[string]neutral.ModelInfo
+		err  error
 	}
 	asked := map[string]answer{}
 	listed, failed := map[string][]string{}, map[string]error{}
+	observed := map[string]neutral.ModelInfo{}
 	for _, d := range dialects {
 		r, err := u.Dialect(d)
 		if err != nil {
@@ -145,16 +152,21 @@ func listDialects(ctx context.Context, u *upstream.Upstream, dialects []string, 
 		at := strings.Join([]string{strconv.Itoa(int(ml.How)), ml.Dialect, ml.BaseURL, ml.URL}, " ")
 		got, ok := asked[at]
 		if !ok {
-			got.ids, got.err = listModels(ctx, ml, key)
+			got.ids, got.info, got.err = listModels(ctx, ml, key)
 			asked[at] = got
 		}
 		if got.err != nil {
 			failed[d] = got.err
 		} else {
 			listed[d] = got.ids
+			for id, mi := range got.info {
+				if _, seen := observed[id]; !seen {
+					observed[id] = mi
+				}
+			}
 		}
 	}
-	return listed, failed
+	return listed, observed, failed
 }
 
 // Some catalog endpoints serve a compatible API without a separate
@@ -179,17 +191,17 @@ func modelListing(d *upstream.Dialect) upstream.ModelList {
 
 // listModels reads the models list ml says a target has, page by page
 // up to maxListedModels, signed with the key in every way it takes one.
-func listModels(ctx context.Context, ml upstream.ModelList, key string) ([]string, error) {
+func listModels(ctx context.Context, ml upstream.ModelList, key string) ([]string, map[string]neutral.ModelInfo, error) {
 	switch ml.How {
 	case upstream.ModelsByDialect, upstream.ModelsByConvention:
 	case upstream.ModelsNone:
-		return nil, errors.New("the provider lists no models")
+		return nil, nil, errors.New("the provider lists no models")
 	default:
-		return nil, errors.New("how the provider lists its models is not known")
+		return nil, nil, errors.New("how the provider lists its models is not known")
 	}
 	api, err := dialect.Lookup[*dialect.Models](ml.Dialect)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var signers []auth.Signer
 	for _, a := range ml.Auth {
@@ -201,7 +213,7 @@ func listModels(ctx context.Context, ml upstream.ModelList, key string) ([]strin
 		}
 	}
 	if len(signers) == 0 {
-		return nil, errors.New("the models list takes no API key")
+		return nil, nil, errors.New("the models list takes no API key")
 	}
 	var page *neutral.Page
 	var limit *int
@@ -211,26 +223,28 @@ func listModels(ctx context.Context, ml upstream.ModelList, key string) ([]strin
 		page = &neutral.Page{Limit: limit}
 	}
 	var ids []string
+	info := map[string]neutral.ModelInfo{}
 	for range maxModelPages {
 		req, _, err := api.NewRequest(ctx, &neutral.ModelsRequest{Page: page}, dialect.WithBaseURL(ml.BaseURL))
 		if err != nil {
 			if ids != nil {
 				break
 			}
-			return nil, err
+			return nil, nil, err
 		}
 		for _, s := range signers {
 			if err := s.Sign(req); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		list, err := readModels(api, req)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, m := range list.Models {
 			if validModel(m.ID) && !slices.Contains(ids, m.ID) && len(ids) < maxListedModels {
 				ids = append(ids, m.ID)
+				info[m.ID] = m
 			}
 		}
 		if ids == nil {
@@ -245,7 +259,7 @@ func listModels(ctx context.Context, ml upstream.ModelList, key string) ([]strin
 		page = &neutral.Page{After: cmp.Or(list.Next, list.Last), Limit: limit}
 	}
 	slices.Sort(ids)
-	return ids, nil
+	return ids, info, nil
 }
 
 func readModels(api *dialect.Models, req *http.Request) (*neutral.ModelList, error) {

@@ -24,7 +24,7 @@ const (
 	maxProviderName   = 64
 	maxBaseURL        = 512
 	maxSecret         = 8 << 10
-	maxProviderModels = 32
+	maxProviderModels = 128
 	maxProviderModel  = 128
 	// hintFrom is the shortest secret whose end is shown: four of at least
 	// sixteen characters say which key it is and little of it.
@@ -206,15 +206,6 @@ func (a *App) reached(p *apppb.Provider, d string) (*Provider, error) {
 	return out, nil
 }
 
-// modelsFor are the models p offers through dialect d: those chosen, else
-// those listed for it.
-func modelsFor(p *apppb.Provider, d string) []string {
-	if chosen := p.GetModels()[d].GetIds(); len(chosen) > 0 {
-		return chosen
-	}
-	return p.GetListed()[d].GetIds()
-}
-
 // dialects lists the provider dialects agent id can use, of those this
 // Node can resolve.
 func (a *App) dialects(id string) []string {
@@ -380,6 +371,29 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	if len(models) == 0 {
 		models = nil
 	}
+	modelMode := m.GetModelMode()
+	if !validModelMode(modelMode) {
+		return invalid("unknown model mode")
+	}
+	var modelPatterns []string
+	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
+		if modelMode == apppb.ProviderModelMode_PROVIDER_MODEL_MODE_UNSPECIFIED {
+			modelMode = apppb.ProviderModelMode_PROVIDER_MODEL_MODE_ALL
+		}
+		var err error
+		modelPatterns, err = cleanModelPatterns(m.GetModelPatterns())
+		if err != nil {
+			return err
+		}
+		if modelMode != apppb.ProviderModelMode_PROVIDER_MODEL_MODE_PICKED {
+			models = nil
+			modelPatterns = nil
+		}
+	} else {
+		modelMode = apppb.ProviderModelMode_PROVIDER_MODEL_MODE_UNSPECIFIED
+		models = nil
+		modelPatterns = nil
+	}
 	old, err := loadProvider(tx, m.GetId())
 	switch {
 	case isNotFound(err):
@@ -449,7 +463,7 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		return invalid("a new provider needs its key")
 	}
 	row := &apppb.Provider{Id: m.GetId(), Name: name, Kind: m.GetKind(), Target: target, Dialects: dialects,
-		KeyHint: hint, KeyVersion: version, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider(), Local: m.GetLocal(),
+		KeyHint: hint, KeyVersion: version, Models: models, ModelMode: modelMode, ModelPatterns: modelPatterns, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider(), Local: m.GetLocal(),
 		NoKey: m.GetNoKey(), MoveSource: m.GetMoveSource()}
 	if isLocalAgentAccount(m.GetKind()) {
 		if old == nil {
@@ -582,7 +596,7 @@ func keyOf(m *apppb.SaveProvider, target *apppb.ProviderTarget) (string, error) 
 
 func providerModels(in []string) ([]string, error) {
 	if len(in) > maxProviderModels {
-		return nil, invalid("a provider offers at most 32 models")
+		return nil, invalid("a provider offers at most 128 models")
 	}
 	var out []string
 	for _, m := range in {

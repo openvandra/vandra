@@ -109,7 +109,8 @@ func manualRelaySave(ref *apppb.PriceReference) *apppb.SaveProvider {
 			Mode:           apppb.BaseMode_BASE_MODE_EXACT,
 			PriceReference: ref,
 		}}},
-		Dialects: []string{dMessages, dResponses},
+		Dialects:  []string{dMessages, dResponses},
+		ModelMode: apppb.ProviderModelMode_PROVIDER_MODEL_MODE_PICKED,
 		Models: map[string]*apppb.ModelIds{
 			dMessages:  {Ids: []string{"gpt-5.3-codex", "claude-sonnet-5-5"}},
 			dResponses: {Ids: []string{"gpt-5.3-codex", "claude-sonnet-5-5"}},

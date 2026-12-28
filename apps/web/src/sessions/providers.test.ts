@@ -1,5 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { AgentSchema, AgentState, ModelIdsSchema, ProviderKind, ProviderSchema } from "@vandra/app";
+import {
+  AgentSchema,
+  AgentState,
+  ModelIdsSchema,
+  ProviderKind,
+  ProviderModelMode,
+  ProviderSchema,
+} from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import { choiceLabel } from "./choiceLabel.ts";
 import { modelId } from "./modelId.ts";
@@ -36,6 +43,7 @@ const relay = create(ProviderSchema, {
   name: "Relay",
   kind: ProviderKind.ENDPOINT,
   dialects: ["anthropic.messages", "openai.responses"],
+  modelMode: ProviderModelMode.PICKED,
   models: { "anthropic.messages": ids("kimi-k2", "glm"), "openai.responses": ids("gpt-x") },
 });
 const own = create(ProviderSchema, {
@@ -106,9 +114,39 @@ describe("providers", () => {
     expect(modelsWith(codex, listing).map((m) => m.id)).toEqual(["gpt-a", "gpt-b"]);
     const chosen = create(ProviderSchema, {
       ...listing,
+      modelMode: ProviderModelMode.PICKED,
       models: { "openai.responses": ids("gpt-b") },
     });
     expect(modelsWith(codex, chosen).map((m) => m.id)).toEqual(["gpt-b"]);
+  });
+
+  it("preserves intentionally empty NONE, FREE, and PICKED selections without falling back to agent models", () => {
+    const noneProvider = create(ProviderSchema, {
+      ...own,
+      modelMode: ProviderModelMode.NONE,
+      listed: { "anthropic.messages": ids("claude-paid") },
+    });
+    expect(modelsWith(agent, noneProvider)).toEqual([]);
+
+    const freeBefore = create(ProviderSchema, {
+      ...own,
+      modelMode: ProviderModelMode.FREE,
+      listed: { "anthropic.messages": ids("qwen:free", "claude-paid") },
+    });
+    expect(modelsWith(agent, freeBefore).map((m) => m.id)).toEqual(["qwen:free"]);
+
+    const freeAfterRemoval = create(ProviderSchema, {
+      ...freeBefore,
+      listed: { "anthropic.messages": ids("claude-paid") },
+    });
+    expect(modelsWith(agent, freeAfterRemoval)).toEqual([]);
+
+    const emptyPicked = create(ProviderSchema, {
+      ...own,
+      modelMode: ProviderModelMode.PICKED,
+      listed: { "anthropic.messages": ids("claude-paid") },
+    });
+    expect(modelsWith(agent, emptyPicked)).toEqual([]);
   });
 
   it("name the provider with the model", () => {

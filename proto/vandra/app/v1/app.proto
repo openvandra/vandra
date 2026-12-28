@@ -772,6 +772,52 @@ message Provider {
   AgentRestrictions restrictions = 30;
   // account_models are the models last observed for a local agent account.
   repeated Model account_models = 31;
+  // model_mode chooses which upstream models an endpoint exposes to agents.
+  ProviderModelMode model_mode = 32;
+  // model_patterns are glob (*foo*) or regex (re:^gpt-5) rules whose
+  // matching upstream models are exposed in PICKED mode.
+  repeated string model_patterns = 33;
+  // model_meta holds observed and catalogued metadata per model id on this
+  // Node (never shared across Nodes).
+  map<string, ProviderModelMeta> model_meta = 34;
+}
+
+// ProviderModelMeta holds observed and catalogued metadata for one model id
+// on an endpoint, sourced from upstream model listings and the catalog.
+message ProviderModelMeta {
+  // display_name is the model's human-readable title when stated.
+  string display_name = 1;
+  // publisher is the canonical maker key (e.g. "anthropic", "openai", "google").
+  string publisher = 2;
+  // created_ms is when the model was released or created (Unix ms), 0 if unknown.
+  int64 created_ms = 3;
+  // context_window is the maximum context length in tokens, 0 if unknown.
+  int64 context_window = 4;
+  // thinking says whether the model supports reasoning/thinking.
+  bool thinking = 5;
+  // free says whether the model is free (zero price or known free).
+  bool free = 6;
+  // deprecated says whether the model is deprecated or retired.
+  bool deprecated = 7;
+  // price is a compact per-million-token summary (e.g. "$3 / $15" or "Free").
+  string price = 8;
+  // observed_price says whether price and free came directly from the
+  // endpoint's live model listing rather than the catalog or an id heuristic.
+  bool observed_price = 9;
+}
+
+// ProviderModelMode chooses how an endpoint selects which models agents see.
+enum ProviderModelMode {
+  // Unspecified for non-endpoints; endpoints default to ALL on save.
+  PROVIDER_MODEL_MODE_UNSPECIFIED = 0;
+  // Expose every model the upstream endpoint lists, including new additions.
+  PROVIDER_MODEL_MODE_ALL = 1;
+  // Expose only explicitly picked models and model_patterns matches.
+  PROVIDER_MODEL_MODE_PICKED = 2;
+  // Expose only free models from the upstream endpoint.
+  PROVIDER_MODEL_MODE_FREE = 3;
+  // Expose no models to agents (keep provider for billing/usage only).
+  PROVIDER_MODEL_MODE_NONE = 4;
 }
 
 // Model is a model an agent can run turns with.
@@ -1982,6 +2028,8 @@ message SaveProvider {
   ProviderMoveSource move_source = 19;
   // agent names the owning agent for a PROVIDER_KIND_AGENT_ACCOUNT.
   string agent = 20;
+  ProviderModelMode model_mode = 21;
+  repeated string model_patterns = 22;
 }
 
 // Channel "provider.signIn", opened with ProviderSignIn, runs a local agent
@@ -2035,7 +2083,29 @@ message ProviderModelList {
   map<string, ModelIds> listed = 5;
   // errors say, by dialect, why its listing failed.
   map<string, string> errors = 6;
+  // meta holds observed and catalogued metadata per model id.
+  map<string, ProviderModelMeta> meta = 7;
   reserved 1, 2, 3, 4;
+}
+
+// Command "provider.refreshModels" asks upstream endpoints for their current
+// model lists and persists the updated listed models on this Node.
+message RefreshProviderModels {
+  // id refreshes one endpoint provider; empty refreshes every endpoint on this Node.
+  string id = 1;
+}
+
+message ProviderModelRefresh {
+  string id = 1;
+  string name = 2;
+  int32 count = 3;
+  repeated string added = 4;
+  repeated string removed = 5;
+  map<string, string> errors = 6;
+}
+
+message RefreshedProviderModels {
+  repeated ProviderModelRefresh results = 1;
 }
 
 // Query "provider.catalog" lists the catalogued providers that serve a

@@ -59,6 +59,7 @@ func endpoint(models ...string) *apppb.SaveProvider {
 	m := &apppb.SaveProvider{Id: pid, Name: "Relay", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
 		Target: manualTarget("https://relay.example/", apppb.BaseMode_BASE_MODE_ROOT), Dialects: []string{dMessages, dResponses}, Secret: secret}
 	if len(models) > 0 {
+		m.ModelMode = apppb.ProviderModelMode_PROVIDER_MODEL_MODE_PICKED
 		m.Models = map[string]*apppb.ModelIds{dMessages: {Ids: models}, dResponses: {Ids: models}}
 	}
 	return m

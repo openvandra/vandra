@@ -158,19 +158,24 @@ func servedOf(t *apppb.ProviderTarget, dialects []string) []string {
 	return served
 }
 
-// convertLegacyProviders gives each endpoint kept before providers were
-// targets the target its URLs describe, keeping its key and models.
+// convertLegacyProviders upgrades stored endpoints kept before targets or
+// explicit model_mode were introduced, keeping their keys and models.
 func (a *App) convertLegacyProviders(ctx context.Context) error {
-	var old []*apppb.Provider
+	var legacyTargets, missingMode []*apppb.Provider
 	if err := a.eachEntity(ctx, providers, func(b []byte) {
 		p := &apppb.Provider{}
-		if proto.Unmarshal(b, p) == nil && p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT && p.GetTarget() == nil {
-			old = append(old, p)
+		if proto.Unmarshal(b, p) != nil || p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
+			return
+		}
+		if p.GetTarget() == nil {
+			legacyTargets = append(legacyTargets, p)
+		} else if p.GetModelMode() == apppb.ProviderModelMode_PROVIDER_MODEL_MODE_UNSPECIFIED {
+			missingMode = append(missingMode, p)
 		}
 	}); err != nil {
 		return err
 	}
-	for _, p := range old {
+	for _, p := range legacyTargets {
 		l, ok := readLegacyEndpoint(p)
 		if !ok {
 			continue
@@ -200,6 +205,20 @@ func (a *App) convertLegacyProviders(ctx context.Context) error {
 				next.Models[d] = &apppb.ModelIds{Ids: ids}
 			}
 		}
+		if next.GetModelMode() == apppb.ProviderModelMode_PROVIDER_MODEL_MODE_UNSPECIFIED {
+			next.ModelMode = inferredLegacyModelMode(next)
+		}
+		b, err := proto.Marshal(next)
+		if err != nil {
+			return err
+		}
+		if err := a.srv.Update(ctx, func(tx state.Tx) error { return tx.Put(providers, p.GetId(), b) }); err != nil {
+			return err
+		}
+	}
+	for _, p := range missingMode {
+		next := proto.CloneOf(p)
+		next.ModelMode = inferredLegacyModelMode(next)
 		b, err := proto.Marshal(next)
 		if err != nil {
 			return err
@@ -209,4 +228,16 @@ func (a *App) convertLegacyProviders(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func inferredLegacyModelMode(p *apppb.Provider) apppb.ProviderModelMode {
+	if len(p.GetModelPatterns()) > 0 {
+		return apppb.ProviderModelMode_PROVIDER_MODEL_MODE_PICKED
+	}
+	for _, list := range p.GetModels() {
+		if len(list.GetIds()) > 0 {
+			return apppb.ProviderModelMode_PROVIDER_MODEL_MODE_PICKED
+		}
+	}
+	return apppb.ProviderModelMode_PROVIDER_MODEL_MODE_ALL
 }
