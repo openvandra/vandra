@@ -95,4 +95,17 @@ it("does not pin an inherited default permission on model change, while retainin
     { codex: "default" },
   );
   expect(afterAgent.permission).toBeUndefined();
+
+  // When a saved draft's agent is no longer offered, editing another field on
+  // the replacement agent must not carry over the removed agent's explicit permission.
+  const afterRemovedAgentModel = applyDraftPick(
+    [agents[1]!],
+    [],
+    [],
+    { agent: "claude", permission: "dangerous" },
+    [["model", "fast"]],
+    { codex: "default" },
+  );
+  expect(afterRemovedAgentModel).toMatchObject({ agent: "codex", model: "fast" });
+  expect(afterRemovedAgentModel.permission).toBeUndefined();
 });

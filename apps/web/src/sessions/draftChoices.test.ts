@@ -350,3 +350,11 @@ it("keeps a deleted or signed-out local agent account id without borrowing defau
   // Agents without local agent accounts keep existing fallback behavior.
   expect(draftAccountIssue(agents[0], [], "gone")).toBeUndefined();
 });
+
+it("falls back to the last conversation when a configured default permission is no longer offered", () => {
+  const recent = [used("claude", "", "", "", "full")];
+  expect(draftChoices(agents, [], recent, {}, false, { claude: "removed-level" })).toMatchObject({
+    agent: "claude",
+    permission: "full",
+  });
+});

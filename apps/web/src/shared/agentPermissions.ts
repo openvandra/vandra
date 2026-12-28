@@ -2,8 +2,9 @@
 // this device. An agent omitted here follows the latest conversation as before.
 export interface AgentPermissions {
   readonly all: Readonly<Record<string, string>>;
+  readonly saveError: boolean;
   get(agent: string): string;
-  set(agent: string, permission: string): void;
+  set(agent: string, permission: string): boolean;
   subscribe(listener: () => void): () => void;
 }
 
@@ -76,6 +77,7 @@ export function createAgentPermissions(
   events?: StorageEventTarget,
 ): AgentPermissions {
   let values: Readonly<Record<string, string>> = readStored(store, {});
+  let saveError = false;
   // Unsaved local overrides ("" means cleared) survive subsequent reads and
   // subscriptions when getItem succeeds but setItem throws, until a write commits.
   const unsaved = new Map<string, string>();
@@ -112,6 +114,9 @@ export function createAgentPermissions(
     get all() {
       return values;
     },
+    get saveError() {
+      return saveError;
+    },
     get(agent) {
       return values[agent] ?? "";
     },
@@ -119,15 +124,19 @@ export function createAgentPermissions(
       unsaved.set(agent, permission);
       // Merge against the latest stored values so another tab's edits are never overwritten.
       values = readCurrent();
+      let saved = false;
       if (store) {
         try {
           store.setItem(storageKey, JSON.stringify(values));
           unsaved.clear();
+          saved = true;
         } catch {
           // Keep unsaved overrides for this page until storage becomes writable.
         }
       }
+      saveError = !saved;
       notify();
+      return saved;
     },
     subscribe(listener) {
       if (listeners.size === 0) {

@@ -110,7 +110,9 @@ export function draftChoices(
     ? ""
     : (kept.effort ?? ofProvider.find((u) => u.model === model)?.effort ?? "");
   const fixed = defaultPermissions?.[agent.id];
-  const permission = picked.permission ?? (fixed || ofAgent[0]?.permission);
+  const permission =
+    picked.permission ??
+    (agent.permissions.some((p) => p.id === fixed) ? fixed : ofAgent[0]?.permission);
   return {
     agent: agent.id,
     provider: providerKey,
@@ -164,7 +166,8 @@ export function applyDraftPick(
   noProject = false,
 ): Partial<DraftChoices> {
   let now = draftChoices(agents, providers, used, currentPick, noProject, defaultPermissions);
-  let explicitPermission = currentPick.permission;
+  let explicitPermission =
+    currentPick.agent && currentPick.agent !== now.agent ? undefined : currentPick.permission;
   for (const [field, value] of changes) {
     now = changeDraftChoice(agents, providers, used, now, field, value, defaultPermissions);
     if (field === "agent") {

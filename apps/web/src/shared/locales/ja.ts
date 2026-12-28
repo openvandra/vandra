@@ -453,6 +453,8 @@ export const ja = {
   "defaultPermissions.description":
     "このデバイスで手動で新しい会話を始めるときに各エージェントで事前選択される権限レベルです。エージェントが起動するセッションには適用されません。",
   "defaultPermissions.lastUsed": "前回の会話に従う",
+  "defaultPermissions.saveFailed":
+    "ブラウザのストレージに保存できませんでした。変更はこのページを再読み込みするまでのみ有効です。",
   "childDefaults.auto": "自動",
   "childDefaults.effortOf": "{agent} · 思考の深さ",
   "childDefaults.reset": "ネットワークのデフォルトに戻す",

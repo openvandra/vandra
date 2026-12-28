@@ -159,19 +159,25 @@ it("preserves unsaved local clears and edits when getItem works but setItem thro
   const pref = createAgentPermissions(store);
   expect(pref.get("claude")).toBe("dangerous");
 
-  // Clear Claude while setItem throws; subsequent edits and subscribe must keep it cleared.
-  pref.set("claude", "");
+  // Clear Claude while setItem throws; subsequent edits and subscribe must keep it cleared
+  // and surface the save failure until storage becomes writable again.
+  expect(pref.saveError).toBe(false);
+  expect(pref.set("claude", "")).toBe(false);
+  expect(pref.saveError).toBe(true);
   expect(pref.all).toEqual({});
-  pref.set("codex", "auto");
+  expect(pref.set("codex", "auto")).toBe(false);
+  expect(pref.saveError).toBe(true);
   expect(pref.all).toEqual({ codex: "auto" });
 
   const off = pref.subscribe(() => {});
   expect(pref.all).toEqual({ codex: "auto" });
   expect(pref.get("claude")).toBe("");
 
-  // Once writes succeed again, the combined state is persisted and unsaved overrides flush.
+  // Once writes succeed again, the combined state is persisted, unsaved overrides flush,
+  // and saveError clears.
   allowWrite = true;
-  pref.set("pi", "full");
+  expect(pref.set("pi", "full")).toBe(true);
+  expect(pref.saveError).toBe(false);
   expect(pref.all).toEqual({ codex: "auto", pi: "full" });
   expect(createAgentPermissions(store).all).toEqual({ codex: "auto", pi: "full" });
   off();

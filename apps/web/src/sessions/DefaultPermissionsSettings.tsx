@@ -22,12 +22,21 @@ const unset = "\u0000";
 export function DefaultPermissionsSettings({ agents }: { agents: Agent[] }) {
   const t = useMessages();
   const values = useSyncExternalStore(agentPermissions.subscribe, () => agentPermissions.all);
+  const saveError = useSyncExternalStore(
+    agentPermissions.subscribe,
+    () => agentPermissions.saveError,
+  );
   const configurable = agents.filter((a) => !a.terminal && a.permissions.length > 0);
   if (configurable.length === 0) return null;
   return (
     <AgentAppProjectSection title={t("defaultPermissions.title")}>
       <FieldGroup>
         <FieldDescription>{t("defaultPermissions.description")}</FieldDescription>
+        {saveError && (
+          <p role="alert" className="text-destructive text-sm">
+            {t("defaultPermissions.saveFailed")}
+          </p>
+        )}
         {configurable.map((agent) => {
           const current = values[agent.id] ?? "";
           const valid = agent.permissions.some((p) => p.id === current) ? current : "";
