@@ -10,6 +10,16 @@ import (
 	"time"
 )
 
+func mcpName(raw json.RawMessage) string {
+	var server struct {
+		Name string
+	}
+	if json.Unmarshal(raw, &server) == nil && server.Name != "" {
+		return server.Name
+	}
+	return "vandra"
+}
+
 func runMCP(raw json.RawMessage, name string) (string, error) {
 	var server struct {
 		Command string

@@ -59,13 +59,16 @@ func mcpChanges(ctx context.Context, client *http.Client, address, token string,
 		return sleepRetry(ctx, &deadline, &backoff)
 	}
 	for {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, address+"/changes?since="+since, nil)
+		pollCtx, pollCancel := context.WithTimeout(ctx, 60*time.Second)
+		req, err := http.NewRequestWithContext(pollCtx, http.MethodGet, address+"/changes?since="+since, nil)
 		if err != nil {
+			pollCancel()
 			return err
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := client.Do(req)
 		if err != nil {
+			pollCancel()
 			if retryable && retry(err) {
 				continue
 			}
@@ -73,6 +76,7 @@ func mcpChanges(ctx context.Context, client *http.Client, address, token string,
 		}
 		b, err := io.ReadAll(io.LimitReader(resp.Body, 32))
 		_ = resp.Body.Close()
+		pollCancel()
 		if err != nil {
 			if retryable && retry(err) {
 				continue

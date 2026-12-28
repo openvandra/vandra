@@ -3,6 +3,8 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -153,10 +155,15 @@ func (a *App) confirmStart(ctx context.Context, ask asker, c starter, node strin
 		return false, nil
 	}
 	plan := a.planStart(ctx, c, node, *in)
-	got, err := ask(ctx, &apppb.Request{Id: uri.NewID().String(), Kind: &apppb.Request_Start{Start: &apppb.StartRequest{
+	askCtx, cancel := context.WithTimeoutCause(ctx, consentTimeout, errConsentTimeout)
+	defer cancel()
+	got, err := ask(askCtx, &apppb.Request{Id: uri.NewID().String(), Kind: &apppb.Request_Start{Start: &apppb.StartRequest{
 		Choice: plan, Prompt: in.Prompt, Copy: in.From != "",
 	}}})
 	if err != nil {
+		if ctx.Err() == nil && errors.Is(context.Cause(askCtx), errConsentTimeout) {
+			return false, &state.Rejection{Code: "consent_timeout", Message: fmt.Sprintf("the user did not answer within %s; the request was withdrawn, ask again when they are there", consentTimeout)}
+		}
 		return false, err
 	}
 	if got.Option != startOption || got.Start == nil {

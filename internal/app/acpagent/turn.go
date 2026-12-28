@@ -62,7 +62,7 @@ func (a *Agent) newSessionMCP(tools []app.Tool) (*mcpServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newMCPAt(sock, "", tools)
+	return newMCPAt(sock, "", "", tools)
 }
 
 func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output, compact bool) error {
@@ -143,10 +143,11 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 			a.setTurnStartOffset(p, key, off)
 		})
 	}
-	rec.prompt(id)
 	if m := p.open.get(id).mcp; m != nil {
+		rec.mcpServer = m.name
 		defer m.serve(ctx, s.Tools, out)()
 	}
+	rec.prompt(id)
 	a.prepareTurn(p, key, turnInfo{
 		Native:       id,
 		StartOffset:  fileSize(f.path),

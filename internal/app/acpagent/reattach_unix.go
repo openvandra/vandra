@@ -263,7 +263,7 @@ func (a *Agent) adoptHeldLocked(ctx context.Context) (*proc, error) {
 			open.markEffortDirty(native)
 		}
 		if ks.MCPSocket != "" && ks.MCPToken != "" {
-			if m, merr := newMCPAt(ks.MCPSocket, ks.MCPToken, toolsByNative[native]); merr == nil {
+			if m, merr := newMCPAt(ks.MCPSocket, ks.MCPToken, ks.MCPName, toolsByNative[native]); merr == nil {
 				if _, active := toolsByNative[native]; active {
 					m.expectTurn()
 				}
@@ -284,6 +284,9 @@ func (a *Agent) adoptHeldLocked(ctx context.Context) (*proc, error) {
 		f := &lazyFile{path: a.transcriptPath(kt.Native)}
 		rec := newRecorder(a, f, nil)
 		rec.offered = kt.Tools
+		if s := open.get(kt.Native); s != nil && s.mcp != nil {
+			rec.mcpServer = s.mcp.name
+		}
 		rec.id = kt.Native
 		rec.prompting = true
 		rec.model = kt.Model

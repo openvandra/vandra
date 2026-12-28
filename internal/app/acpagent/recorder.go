@@ -26,11 +26,12 @@ const (
 // and, in a turn, shows them to out as they come. Updates come from one
 // goroutine; permit may run alongside.
 type recorder struct {
-	a       *Agent
-	w       io.Writer
-	out     app.Output // nil while loading or awaiting Reattach
-	turnCtx context.Context
-	offered []app.Tool
+	a         *Agent
+	w         io.Writer
+	out       app.Output // nil while loading or awaiting Reattach
+	turnCtx   context.Context
+	offered   []app.Tool
+	mcpServer string
 
 	mu sync.Mutex
 	// id is a turn's session, and prompting says its prompt was sent.
@@ -443,7 +444,7 @@ func (r *recorder) permit(ctx context.Context, q acp.RequestPermissionRequest) (
 	call := q.ToolCall
 	// These tools still pass through the Node's checks in Output.Call;
 	// agy asks for them even in default mode.
-	if id := allowOnce(q); prompting && id != "" && nodeTool(call, r.offered) {
+	if id := allowOnce(q); prompting && id != "" && nodeTool(call, r.mcpServer, r.offered) {
 		return acp.Outcome{OptionID: id}, nil
 	}
 	if id := allowOnce(q); level != "" && id != "" && r.a.allows(level, call) {

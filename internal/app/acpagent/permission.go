@@ -90,16 +90,20 @@ func allowOnce(q acp.RequestPermissionRequest) string {
 	return ""
 }
 
-// nodeTool says call is one of the Node's tools offered to the turn, as
-// agy asks to call them: older agy by a title naming the tool, newer agy
-// through call_mcp_tool, naming the server and the tool in its input and
-// the tool in its title.
-func nodeTool(call acp.SessionUpdate, offered []app.Tool) bool {
+// nodeTool says call is one of the Node's tools offered to the turn, on
+// this session's own MCP server, as agy asks to call them: older agy by a
+// title naming the tool, newer agy through call_mcp_tool, naming the
+// session's server (exact or with agy's "_<8 lowercase hex>" suffix) and
+// the tool in its input and title.
+func nodeTool(call acp.SessionUpdate, server string, offered []app.Tool) bool {
+	if server == "" {
+		return false
+	}
 	title, kind := deref(call.Title), deref(call.Kind)
-	name, ok := strings.CutPrefix(title, "Run mcp_"+mcpServerName+"_")
+	name, ok := strings.CutPrefix(title, "Run mcp_"+server+"_")
 	if !ok || kind != "other" {
 		var in struct{ ServerName, ToolName string }
-		if kind != "execute" || json.Unmarshal(call.RawInput, &in) != nil || in.ServerName != mcpServerName || title != "MCP Tool "+in.ToolName {
+		if kind != "execute" || json.Unmarshal(call.RawInput, &in) != nil || !isNodeMCPServer(in.ServerName, server) || title != "MCP Tool "+in.ToolName {
 			return false
 		}
 		name = in.ToolName
@@ -110,4 +114,26 @@ func nodeTool(call acp.SessionUpdate, offered []app.Tool) bool {
 		}
 	}
 	return false
+}
+
+// isNodeMCPServer reports whether name is this session's own MCP server:
+// exact server or agy's suffixed form "<server>_<8 lowercase hex>".
+func isNodeMCPServer(name, server string) bool {
+	if server == "" {
+		return false
+	}
+	if name == server {
+		return true
+	}
+	suffix, ok := strings.CutPrefix(name, server+"_")
+	if !ok || len(suffix) != 8 {
+		return false
+	}
+	for i := range len(suffix) {
+		c := suffix[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

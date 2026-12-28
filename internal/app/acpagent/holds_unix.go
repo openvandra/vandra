@@ -241,6 +241,7 @@ type keptSession struct {
 	Categories    map[string]string `json:"categories,omitempty"`
 	MCPSocket     string            `json:"mcpSocket,omitempty"`
 	MCPToken      string            `json:"mcpToken,omitempty"`
+	MCPName       string            `json:"mcpName,omitempty"`
 }
 
 type keptTurn struct {
@@ -634,6 +635,7 @@ func (o *openSessions) snapshot() map[string]keptSession {
 		if s.mcp != nil && s.mcp.socket != "" {
 			ks.MCPSocket = s.mcp.socket
 			ks.MCPToken = s.mcp.token
+			ks.MCPName = s.mcp.name
 		}
 		out[id] = ks
 	}

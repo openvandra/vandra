@@ -376,18 +376,28 @@ func TestMCPToolCallSurvivesDetachAndReattach(t *testing.T) {
 	pluginDir := t.TempDir()
 	holdsDir := shortTempDir(t)
 	agentDir := t.TempDir()
+	gate := filepath.Join(t.TempDir(), "go")
 	opts := fakeacp.Options{Dir: agentDir}
 	tools := []app.Tool{{Name: "echo", Description: "Synthetic echo", Schema: json.RawMessage(`{"type":"object"}`)}}
 
 	a1 := heldAgent(t, pluginDir, holdsDir, opts)
 	turnCtx, detach := context.WithCancelCause(ctx(t))
-	out1 := &detachToolOutput{onCall: func(c context.Context, _ string, _ json.RawMessage) (string, error) {
-		detach(app.ErrDetached)
-		<-c.Done()
-		return "", c.Err()
-	}}
+	out1 := &detachToolOutput{
+		onCall: func(context.Context, string, json.RawMessage) (string, error) {
+			t.Error("tool should not be dispatched before gate opens")
+			return "", nil
+		},
+	}
 	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Tools: tools}
-	if err := a1.Turn(turnCtx, s, app.Prompt{Text: "mcp echo"}, out1); !errors.Is(err, app.ErrDetached) {
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "mcp-gate " + gate + " echo"}, out1) }()
+
+	waitUntil(t, func() bool {
+		return strings.Contains(summary(liveOf(&out1.output)), "agent:Before")
+	}, "initial output before MCP call")
+
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
 		t.Fatalf("detach: %v", err)
 	}
 	a1.Detach()
@@ -395,14 +405,22 @@ func TestMCPToolCallSurvivesDetachAndReattach(t *testing.T) {
 	// Node's Reattach does not populate SessionRef.Tools; tools must come from the holder tag.
 	s.Tools = nil
 
+	// Release the gate while detached so BridgeMCP initiates tools/call before
+	// a2 re-binds the socket (pre-dispatch reconnect).
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	var calls atomic.Int32
-	out2 := &detachToolOutput{onCall: func(_ context.Context, name string, _ json.RawMessage) (string, error) {
-		if name != "echo" {
-			t.Errorf("unexpected tool %q", name)
-		}
-		calls.Add(1)
-		return "after restart", nil
-	}}
+	out2 := &detachToolOutput{
+		onCall: func(_ context.Context, name string, _ json.RawMessage) (string, error) {
+			if name != "echo" {
+				t.Errorf("unexpected tool %q", name)
+			}
+			calls.Add(1)
+			return "after restart", nil
+		},
+	}
 	a2 := heldAgent(t, pluginDir, holdsDir, opts)
 	defer a2.Close()
 	if err := a2.Reattach(ctx(t), s, out2); err != nil {
@@ -413,6 +431,61 @@ func TestMCPToolCallSurvivesDetachAndReattach(t *testing.T) {
 	}
 	if got := summary(items(t, a2, s)); !strings.Contains(got, "after restart") {
 		t.Fatalf("transcript = %q", got)
+	}
+}
+
+func TestDispatchedMCPToolCallDoesNotReplayAcrossDetach(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		result    string
+		wantInLog string
+	}{
+		{name: "interrupted on detach", result: "", wantInLog: "uncertain"},
+		{name: "completed at detach", result: "done once", wantInLog: "done once"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pluginDir := t.TempDir()
+			holdsDir := shortTempDir(t)
+			agentDir := t.TempDir()
+			opts := fakeacp.Options{Dir: agentDir}
+			tools := []app.Tool{{Name: "echo", Description: "Synthetic echo", Schema: json.RawMessage(`{"type":"object"}`)}}
+
+			var calls atomic.Int32
+			a1 := heldAgent(t, pluginDir, holdsDir, opts)
+			turnCtx, detach := context.WithCancelCause(ctx(t))
+			out1 := &detachToolOutput{onCall: func(c context.Context, _ string, _ json.RawMessage) (string, error) {
+				calls.Add(1)
+				detach(app.ErrDetached)
+				<-c.Done()
+				if tc.result != "" {
+					return tc.result, nil
+				}
+				return "", c.Err()
+			}}
+			s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Tools: tools}
+			if err := a1.Turn(turnCtx, s, app.Prompt{Text: "mcp echo"}, out1); !errors.Is(err, app.ErrDetached) {
+				t.Fatalf("detach: %v", err)
+			}
+			a1.Detach()
+			s.Native = out1.bound
+			s.Tools = nil
+
+			out2 := &detachToolOutput{onCall: func(_ context.Context, _ string, _ json.RawMessage) (string, error) {
+				calls.Add(1)
+				return "replayed", nil
+			}}
+			a2 := heldAgent(t, pluginDir, holdsDir, opts)
+			defer a2.Close()
+			if err := a2.Reattach(ctx(t), s, out2); err != nil {
+				t.Fatalf("reattach: %v", err)
+			}
+			if got := calls.Load(); got != 1 {
+				t.Fatalf("total tool invocations across detach/reattach = %d, want 1", got)
+			}
+			if got := summary(items(t, a2, s)); !strings.Contains(got, tc.wantInLog) {
+				t.Fatalf("transcript = %q, want substring %q", got, tc.wantInLog)
+			}
+		})
 	}
 }
 
