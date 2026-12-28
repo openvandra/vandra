@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -806,11 +805,6 @@ func (a *Agent) prepareAccountHome(id string, withDarwinWrappers bool) (acctDir,
 		return "", "", "", "", err
 	}
 
-	// Extra sharing is optional: an account starts without it.
-	if err := a.syncSharedHome(acctDir, acctHome); err != nil {
-		slog.Warn("agy-acp: cannot share extra home entries", "err", err)
-	}
-
 	if withDarwinWrappers {
 		wrapperBin, err = a.prepareDarwinWrappers(acctDir, acctHome)
 		if err != nil {
@@ -963,6 +957,10 @@ func (a *Agent) accountEnv(acctHome, wrapperBin string) []string {
 			set(key, target)
 		}
 	}
+	// Hooks may refuse a config override, and the wrapped Git finds the config itself.
+	if wrapperBin == "" {
+		setIfUnsetAndExists("GIT_CONFIG_GLOBAL", filepath.Join(a.realHome, ".gitconfig"))
+	}
 	setIfUnsetAndExists("NPM_CONFIG_USERCONFIG", filepath.Join(a.realHome, ".npmrc"))
 	setIfUnsetAndExists("NPM_CONFIG_CACHE", filepath.Join(a.realHome, ".npm"))
 	setIfUnsetAndExists("GOPATH", filepath.Join(a.realHome, "go"))
@@ -1033,7 +1031,7 @@ export HOME=%s
 %sfi
 exec %s "$@"
 `, shellQuote(acctHome), shellQuote(a.realHome), xdgBlock.String(), shellQuote(realBin))
-		if err := writeAccountFile(wrapperPath, []byte(script), 0o700); err != nil {
+		if err := writeExecutableFile(binDir, tool, wrapperPath, []byte(script)); err != nil {
 			return "", err
 		}
 	}
@@ -1048,8 +1046,8 @@ func ensureRealDirPath(base, name string) (string, error) {
 	return p, nil
 }
 
-func writeAccountFile(path string, content []byte, mode os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
+func writeExecutableFile(dir, tool, path string, content []byte) error {
+	f, err := os.CreateTemp(dir, "."+tool+"-*")
 	if err != nil {
 		return err
 	}
@@ -1060,7 +1058,7 @@ func writeAccountFile(path string, content []byte, mode os.FileMode) error {
 			_ = os.Remove(tmp)
 		}
 	}()
-	if err := f.Chmod(mode); err != nil {
+	if err := f.Chmod(0o700); err != nil {
 		_ = f.Close()
 		return err
 	}
