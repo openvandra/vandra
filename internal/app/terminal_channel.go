@@ -134,9 +134,15 @@ func (s *shell) receiveWithStage(ctx context.Context, ch state.Channel, stage fu
 		}
 		switch act := in.GetAction().(type) {
 		case *apppb.TerminalInput_Data:
-
 			select {
 			case s.input <- act.Data:
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-s.done:
+			}
+		case *apppb.TerminalInput_Automatic:
+			select {
+			case s.input <- act.Automatic:
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-s.done:

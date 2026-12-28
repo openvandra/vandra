@@ -443,8 +443,19 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 
 func TestTerminalOutputRejectsOversizedFrame(t *testing.T) {
 	p := &Plugin{name: "bounds"}
-	payload := `{"out":"1","data":"` + string(bytes.Repeat([]byte("A"), ((app.MaxTerminalOutput+16)/3)*4)) + `","running":true}`
-	if _, err := p.handle(t.Context(), "output/terminal", []byte(payload)); err == nil {
-		t.Fatal("expected oversized output/terminal to be rejected")
+	cases := []struct {
+		name    string
+		payload string
+	}{
+		{"oversized_data", `{"out":"1","data":"` + string(bytes.Repeat([]byte("A"), ((app.MaxTerminalOutput+16)/3)*4)) + `","running":true}`},
+		{"oversized_shell", `{"out":"1","shell":"` + string(bytes.Repeat([]byte("s"), app.MaxTerminalShellName+1)) + `","running":true}`},
+		{"oversized_reason", `{"out":"1","reason":"` + string(bytes.Repeat([]byte("r"), app.MaxTerminalReason+1)) + `","running":false}`},
+		{"oversized_cols", `{"out":"1","cols":1001,"rows":24,"running":true}`},
+		{"half_zero_size", `{"out":"1","cols":80,"rows":0,"running":true}`},
+	}
+	for _, tc := range cases {
+		if _, err := p.handle(t.Context(), "output/terminal", []byte(tc.payload)); err == nil {
+			t.Fatalf("%s: expected invalid output/terminal to be rejected", tc.name)
+		}
 	}
 }

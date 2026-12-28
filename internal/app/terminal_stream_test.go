@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -448,5 +449,103 @@ func TestSessionWithoutLiveTerminalRejected(t *testing.T) {
 	var r *state.Rejection
 	if !errors.As(err, &r) || r.Code != "invalid" {
 		t.Fatalf("non-streaming agent err = %v, want invalid", err)
+	}
+}
+
+func TestPluginTerminalBoundsAndFallbackClose(t *testing.T) {
+	// 1. Viewer limit is enforced atomically per session and released on untrack.
+	var track pluginTerminalTrack
+	cancels := make([]func(), 0, MaxTerminalViewers)
+	for range MaxTerminalViewers {
+		untrack, ok := track.add(sidA, func() {})
+		if !ok {
+			t.Fatal("expected viewer slot within MaxTerminalViewers")
+		}
+		cancels = append(cancels, untrack)
+	}
+	if _, ok := track.add(sidA, func() {}); ok {
+		t.Fatal("expected viewer beyond MaxTerminalViewers to be rejected")
+	}
+	cancels[0]()
+	if untrack, ok := track.add(sidA, func() {}); !ok {
+		t.Fatal("expected viewer slot to be freed after untrack")
+	} else {
+		untrack()
+	}
+
+	// 2. Oversized shell label is rejected before forwarding to viewers.
+	chBad := newPipeChannel()
+	badStream := &staticTerminalStream{screens: []TerminalScreen{{
+		Running: true,
+		Shell:   strings.Repeat("x", MaxTerminalShellName+1),
+	}}}
+	if err := followPluginTerminal(t.Context(), badStream, false, chBad, nil); err == nil {
+		t.Fatal("expected oversized shell label to fail")
+	}
+
+	// 3. When a stream ends without a final stopped screen, fallback stopped screen is delivered.
+	chEnd := newPipeChannel()
+	endStream := &staticTerminalStream{screens: []TerminalScreen{{
+		Data:    []byte("hi"),
+		Running: true,
+	}}}
+	done := make(chan error, 1)
+	go func() {
+		done <- followPluginTerminal(t.Context(), endStream, false, chEnd, nil)
+	}()
+	var first, fallback apppb.TerminalScreen
+	if err := proto.Unmarshal(<-chEnd.toClient, &first); err != nil || !first.Running {
+		t.Fatalf("first screen = (%+v, %v), want running", &first, err)
+	}
+	if err := proto.Unmarshal(<-chEnd.toClient, &fallback); err != nil || fallback.Running {
+		t.Fatalf("fallback screen = (%+v, %v), want running=false", &fallback, err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("followPluginTerminal err = %v", err)
+	}
+}
+
+type staticTerminalStream struct {
+	screens []TerminalScreen
+}
+
+func (s *staticTerminalStream) Stream(_ context.Context, send func(TerminalScreen) error) error {
+	for _, sc := range s.screens {
+		if err := send(sc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (*staticTerminalStream) Write(context.Context, []byte, bool) error        { return nil }
+func (*staticTerminalStream) Resize(context.Context, int, int, bool) error     { return nil }
+func (*staticTerminalStream) ReleaseSize(context.Context) error                { return nil }
+func (*staticTerminalStream) Focus(context.Context, bool) error                { return nil }
+func (*staticTerminalStream) UpdateFacts(context.Context, TerminalFacts) error { return nil }
+func (*staticTerminalStream) PutFile(context.Context, File) error              { return nil }
+func (*staticTerminalStream) Stop(context.Context) error                       { return nil }
+func (*staticTerminalStream) Close() error                                     { return nil }
+
+func TestWorkspaceShellForwardsAutomaticInput(t *testing.T) {
+	s := &shell{input: make(chan []byte, 1), done: make(chan struct{})}
+	ch := newPipeChannel()
+	frame, err := proto.Marshal(&apppb.TerminalInput{
+		Action: &apppb.TerminalInput_Automatic{Automatic: []byte("\x1b[?1;2c")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.toServer <- frame
+	close(ch.toServer)
+	if err := s.receiveWithStage(t.Context(), ch, nil); !errors.Is(err, io.EOF) {
+		t.Fatalf("receiveWithStage err = %v, want io.EOF", err)
+	}
+	select {
+	case got := <-s.input:
+		if string(got) != "\x1b[?1;2c" {
+			t.Fatalf("automatic input = %q, want DA reply", got)
+		}
+	default:
+		t.Fatal("automatic input was dropped instead of forwarded to PTY")
 	}
 }

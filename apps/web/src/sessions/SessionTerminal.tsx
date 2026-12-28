@@ -184,7 +184,8 @@ export default function SessionTerminal({
             }
             if (first && screen.running) {
               first = false;
-              const passiveFollower = opened.resumed || (screen.cols > 0 && !screen.leader);
+              const passiveFollower =
+                canObserve && (opened.resumed || (screen.cols > 0 && !screen.leader));
               if (!observe && !passiveFollower) {
                 if (
                   !initialSize ||

@@ -171,10 +171,14 @@ type pluginTerminalTrack struct {
 	viewers map[string]map[uint64]context.CancelFunc
 }
 
-func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) func() {
+func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) (func(), bool) {
 	t.mu.Lock()
 	if t.viewers == nil {
 		t.viewers = make(map[string]map[uint64]context.CancelFunc)
+	}
+	if len(t.viewers[sessionID]) >= MaxTerminalViewers {
+		t.mu.Unlock()
+		return nil, false
 	}
 	t.next++
 	id := t.next
@@ -192,7 +196,7 @@ func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) f
 			}
 		}
 		t.mu.Unlock()
-	}
+	}, true
 }
 
 func (t *pluginTerminalTrack) retire(sessionID string) {
@@ -286,7 +290,10 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 	viewCtx, viewCancel := context.WithCancel(ctx)
 	defer viewCancel()
 	// Register before reading session state so a concurrent archive cannot miss this viewer.
-	untrack := a.pluginTerminals.add(id, viewCancel)
+	untrack, ok := a.pluginTerminals.add(id, viewCancel)
+	if !ok {
+		return &state.Rejection{Code: "busy", Message: "too many terminal viewers"}
+	}
 	defer untrack()
 	var sessionRef SessionRef
 	var l *lease
@@ -385,6 +392,9 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 			if len(sc.Data) > MaxTerminalOutput {
 				return errors.New("terminal output too large")
 			}
+			if len(sc.Shell) > MaxTerminalShellName {
+				return errors.New("terminal shell name too long")
+			}
 			if sc.Cols < 0 || sc.Rows < 0 || sc.Cols > MaxTerminalDimension || sc.Rows > MaxTerminalDimension || (sc.Cols == 0) != (sc.Rows == 0) {
 				return errors.New("invalid terminal screen size")
 			}
@@ -420,7 +430,6 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 		}
 		return err
 	case err := <-output:
-		cancel()
 		if err != nil {
 			return err
 		}
@@ -681,6 +690,8 @@ func followTerminal(ctx context.Context, h *agentprocess.Held, ch state.Channel,
 			switch act := in.Action.(type) {
 			case *apppb.TerminalInput_Data:
 				return h.WriteContext(ctx, act.Data)
+			case *apppb.TerminalInput_Automatic:
+				return h.WriteContext(ctx, act.Automatic)
 			case *apppb.TerminalInput_Size:
 				return h.Resize(int(act.Size.Cols), int(act.Size.Rows))
 			case *apppb.TerminalInput_Put:
