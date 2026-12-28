@@ -346,7 +346,7 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 			acquired.release()
 			return invalid("session has no live terminal")
 		}
-		if err := mayUse(tx, s.GetAgent(), apppb.AgentUse_AGENT_USE_PERSON); err != nil {
+		if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON); err != nil {
 			acquired.release()
 			return err
 		}

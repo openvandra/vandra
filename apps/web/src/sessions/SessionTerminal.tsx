@@ -76,7 +76,10 @@ export default function SessionTerminal({
       let pending = 0;
       let typing = false;
       let applyingServerSize = false;
-      const inputQueue: Array<() => Promise<void>> = [];
+      type QueuedTask =
+        | { kind: "paste"; run: () => Promise<void> }
+        | { kind: "input"; chunks: Uint8Array[]; totalBytes: number };
+      const inputQueue: QueuedTask[] = [];
       let drainingQueue = false;
       activeTerminal.current = terminal;
       const fail = (e: unknown) => {
@@ -100,6 +103,14 @@ export default function SessionTerminal({
           .catch(fail)
           .finally(() => pending--);
       };
+      const sendDataBytes = (actionCase: "data" | "automatic", bytes: Uint8Array) => {
+        for (let i = 0; i < bytes.length; i += TERMINAL_MAX_INPUT_BYTES) {
+          send({
+            case: actionCase,
+            value: bytes.subarray(i, i + TERMINAL_MAX_INPUT_BYTES),
+          });
+        }
+      };
       const drainQueue = () => {
         if (drainingQueue) return;
         drainingQueue = true;
@@ -108,20 +119,30 @@ export default function SessionTerminal({
             while (live && inputQueue.length > 0) {
               const task = inputQueue.shift();
               if (!task) break;
-              await task();
+              if (task.kind === "paste") {
+                await task.run();
+              } else {
+                const merged = new Uint8Array(task.totalBytes);
+                let offset = 0;
+                for (const chunk of task.chunks) {
+                  merged.set(chunk, offset);
+                  offset += chunk.length;
+                }
+                sendDataBytes("data", merged);
+              }
             }
           } finally {
             drainingQueue = false;
           }
         })();
       };
-      const enqueue = (task: () => Promise<void>) => {
+      const enqueue = (run: () => Promise<void>) => {
         if (!live || observe) return;
         if (inputQueue.length >= TERMINAL_MAX_PENDING_INPUTS) {
-          fail(t("terminal.inputLimit"));
+          toast.add({ title: t("terminal.tooManyFiles") });
           return;
         }
-        inputQueue.push(task);
+        inputQueue.push({ kind: "paste", run });
         drainQueue();
       };
       activeSend.current = send;
@@ -134,23 +155,24 @@ export default function SessionTerminal({
         if (canObserve && automatic && isFocusReport(data)) return;
         const bytes = new TextEncoder().encode(data);
         const actionCase = canObserve && automatic ? "automatic" : "data";
-        const dispatch = () => {
-          for (let i = 0; i < bytes.length; i += TERMINAL_MAX_INPUT_BYTES) {
-            send({
-              case: actionCase,
-              value: bytes.subarray(i, i + TERMINAL_MAX_INPUT_BYTES),
-            });
-          }
-        };
         // Keep human keystrokes behind any in-flight file paste upload so Enter
-        // never submits before the pasted path arrives.
+        // never submits before the pasted path arrives. Coalesce queued chunks
+        // so normal typing during an upload never triggers the input limit.
         if (!automatic && (drainingQueue || inputQueue.length > 0)) {
-          enqueue(async () => {
-            dispatch();
-          });
+          const maxQueuedBytes = TERMINAL_MAX_INPUT_BYTES * TERMINAL_MAX_PENDING_INPUTS;
+          const tail = inputQueue[inputQueue.length - 1];
+          if (tail?.kind === "input") {
+            if (tail.totalBytes + bytes.length <= maxQueuedBytes) {
+              tail.chunks.push(bytes);
+              tail.totalBytes += bytes.length;
+            }
+          } else if (bytes.length <= maxQueuedBytes) {
+            inputQueue.push({ kind: "input", chunks: [bytes], totalBytes: bytes.length });
+          }
+          drainQueue();
           return;
         }
-        dispatch();
+        sendDataBytes(actionCase, bytes);
       });
       const resize = terminal.onResize(({ cols, rows }) => {
         if (applyingServerSize) return;
@@ -315,6 +337,7 @@ export default function SessionTerminal({
             if (activeConn.current !== conn) return;
             activeSend.current?.({ case: "put", value: { blob, name } });
           } catch (e) {
+            if (activeConn.current !== conn) return;
             activeClearQueue.current?.();
             toast.add({
               title: privateText(e instanceof Error ? e.message : String(e), hidden),

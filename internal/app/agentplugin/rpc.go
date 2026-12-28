@@ -253,11 +253,6 @@ func (c *conn) dispatch(m *message) {
 }
 
 func (c *conn) serve(m *message) {
-	handle := c.handle
-	var refused error
-	if c.arrive != nil {
-		handle, refused = c.arrive(m.Method, m.Params, m.ID != nil)
-	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	c.mu.Lock()
 	if m.ID != nil {
@@ -272,6 +267,11 @@ func (c *conn) serve(m *message) {
 	}
 	c.finished.Add(1)
 	c.mu.Unlock()
+	handle := c.handle
+	var refused error
+	if c.arrive != nil {
+		handle, refused = c.arrive(m.Method, m.Params, m.ID != nil)
+	}
 	go func() {
 		defer c.finished.Done()
 		var res proto.Message

@@ -22,6 +22,10 @@ const (
 	maxTerminalPendingOutputs = 64
 )
 
+// ErrTerminalDetachTimeout is returned by Stream when a plugin does not
+// acknowledge terminal-attach cancellation within terminalDetachGrace.
+var ErrTerminalDetachTimeout = errors.New("agentplugin: terminal attach did not acknowledge detach")
+
 // terminalDetachGrace bounds how long Stream waits for a plugin to acknowledge
 // cancellation of terminal-attach before releasing local viewer state.
 var terminalDetachGrace = 2 * time.Second
@@ -71,6 +75,15 @@ func (t *pluginTerminal) finish(next chan struct{}) {
 	}
 	t.orderMu.Unlock()
 	close(next)
+}
+
+func (t *pluginTerminal) drain() {
+	t.orderMu.Lock()
+	tail := t.tail
+	t.orderMu.Unlock()
+	if tail != nil {
+		<-tail
+	}
 }
 
 func validateTerminalOutput(in *apppb.PluginTerminalOutput) error {
@@ -158,6 +171,9 @@ func (t *pluginTerminal) Stream(ctx context.Context, send func(app.TerminalScree
 
 	select {
 	case err := <-done:
+		// Wait for any already-queued wire-ordered output/terminal frames
+		// to finish delivering before reporting attach completion.
+		t.drain()
 		return err
 	case <-streamCtx.Done():
 		// Give the plugin a bounded grace window to acknowledge $/cancel
@@ -168,7 +184,7 @@ func (t *pluginTerminal) Stream(ctx context.Context, send func(app.TerminalScree
 		case err := <-done:
 			return err
 		case <-timer.C:
-			return context.Cause(streamCtx)
+			return ErrTerminalDetachTimeout
 		}
 	}
 }
