@@ -96,6 +96,9 @@ type SessionRef struct {
 	// Tools are what the Node offers the model, called through
 	// Output.Call. Set for turns only.
 	Tools []Tool
+	// SkillDirs are optional Node-managed directories containing skill
+	// bundles to attach to the session (e.g. via Claude Code's --add-dir).
+	SkillDirs []string
 }
 
 // maxCopied bounds the parts a transcript copies from other files.
@@ -420,6 +423,14 @@ type App struct {
 	// inproc are the shipped routers, run here as plugin instances.
 	inproc                    map[string]router.Router
 	routerChanged, routerPull chan struct{}
+	skillsChanged, skillsPull chan struct{}
+	skillsReconcile           chan struct{}
+	skillSettingsChanged      chan struct{}
+	skillSettingsPull         chan struct{}
+	skillsMatMu               sync.Mutex
+	skillBundles              map[string]string
+	gitCloneSkillRepo         func(ctx context.Context, cloneURL, ref, dest string) (string, error)
+	skillRegistryURL          string
 	terminals                 terminals
 	followers                 shareFollowers
 	liveFollowers             shareFollowers
@@ -833,6 +844,11 @@ func New(offered ...Offered) *App {
 		routerChanged:        make(chan struct{}, 1),
 		inproc:               inprocRouters(),
 		routerPull:           make(chan struct{}, 1),
+		skillsChanged:        make(chan struct{}, 1),
+		skillsPull:           make(chan struct{}, 1),
+		skillsReconcile:      make(chan struct{}, 1),
+		skillSettingsChanged: make(chan struct{}, 1),
+		skillSettingsPull:    make(chan struct{}, 1),
 		childDefaultsChanged: make(chan struct{}, 1),
 		childDefaultsPull:    make(chan struct{}, 1),
 		antigravityChanged:   make(chan struct{}, 1),
@@ -1030,6 +1046,20 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(stampsQuery, providerStamper{a})
 	r.HandleQuery(pullQuery, providerPuller{a})
 	r.HandleQuery(changedQuery, providersTold{a})
+	r.HandleQuery(skillListQuery, skillLister{a})
+	r.HandleUnlocked(skillSaveCommand, unlockedCommand(skillSaver{a}.Query), state.WithDeadline(commandDeadline))
+	r.HandleQuery(skillDiscoverQuery, skillDiscoverer{a})
+	r.HandleUnlocked(skillAdoptCommand, unlockedCommand(skillAdopter{a}.Query), state.WithDeadline(commandDeadline))
+	r.HandleUnlocked(skillImportGitCommand, unlockedCommand(skillGitImporter{a}.Query), state.WithDeadline(apiCallLimit))
+	r.HandleUnlocked(skillSyncGitCommand, unlockedCommand(skillGitSyncer{a}.Query), state.WithDeadline(apiCallLimit))
+	r.HandleQuery(skillSearchRegistryQuery, skillRegistrySearcher{a})
+	r.HandleQuery(skillStampsQuery, skillStamper{a})
+	r.HandleQuery(skillPullQuery, skillPuller{a})
+	r.HandleQuery(skillChangedQuery, skillsTold{a})
+	r.HandleQuery(skillSettingsGetQuery, skillSettingsGetter{a})
+	r.HandleQuery(skillSettingsSharedQuery, skillSettingsSharer{a})
+	r.HandleQuery(skillSettingsChangedQuery, skillSettingsTold{a})
+	r.HandleQuery(projectListSkillOverridesQuery, projectSkillOverridesLister{a})
 	r.HandleQuery(sharedRelaysQuery, relaysSharer{a})
 	r.HandleQuery(relaysChangedQuery, relaysTold{a})
 	r.HandleChannel(voiceDictateChannel, a.dictateVoice)
@@ -1240,6 +1270,9 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.providerSyncLoop(ctx) })
 	a.turns.Go(func() { a.providerCleanupLoop(ctx) })
 	a.turns.Go(func() { a.accountCleanupLoop(ctx) })
+	a.turns.Go(func() { a.skillsSyncLoop(ctx) })
+	a.turns.Go(func() { a.skillSettingsSyncLoop(ctx) })
+	a.turns.Go(func() { a.skillsReconcileLoop(ctx) })
 	if a.ListModels {
 		a.turns.Go(func() { a.listingLoop(ctx) })
 	}

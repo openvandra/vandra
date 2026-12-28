@@ -354,6 +354,9 @@ message PluginSessionRef {
   bool custom_model = 18;
   // The user cleared an explicit effort on the same model.
   bool reset_effort = 19;
+  // skill_dirs are optional Node-managed directories containing .claude/skills
+  // (or agent skill bundles) to attach to this session via --add-dir or native flags.
+  repeated string skill_dirs = 20;
 }
 
 // PluginProvider is where a turn's model runs, other than where the

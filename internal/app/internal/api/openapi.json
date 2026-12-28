@@ -2978,6 +2978,140 @@
         "x-vandra-level": "control"
       }
     },
+    "/api/project.listSkillOverrides": {
+      "post": {
+        "description": "Lists per-project skill enable/disable overrides on this Node.",
+        "operationId": "project_listSkillOverrides",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "cursor": {
+                    "description": "cursor continues listing after the last project directory path from a previous page; empty starts from the first project.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "nextCursor": {
+                      "description": "next_cursor is non-empty when more project overrides remain past this page.",
+                      "type": "string"
+                    },
+                    "overrides": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "changedMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "disableSkills": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "enableSkills": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists per-project skill enable/disable overrides on this Node.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/project.setSkillOverrides": {
+      "post": {
+        "description": "Sets per-project skill enable/disable overrides on this Node.",
+        "operationId": "project_setSkillOverrides",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "overrides": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "changedMs": {
+                        "type": "integer"
+                      },
+                      "disableSkills": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "enableSkills": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Sets per-project skill enable/disable overrides on this Node.",
+        "x-vandra-level": "manage"
+      }
+    },
     "/api/prompt.list": {
       "post": {
         "description": "Lists the prompts of the sessions you reach, pending and recently closed, oldest first: each prompt's id, kind, session, expiry and outcome, without what it says or links to. A prompt.opened event says when one opens.",
@@ -4685,6 +4819,1072 @@
         },
         "summary": "Changes compactThreshold (-1 inherits, 0 disables), compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, only those given, a change of provider, model, effort or Claude auto memory from its next turn on; a permission goes with the permission_revision session_list answers.",
         "x-vandra-level": "control"
+      }
+    },
+    "/api/skill.adopt": {
+      "post": {
+        "description": "Imports an existing local host skill into Vandra's managed Skill Hub.",
+        "operationId": "skill_adopt",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "agents": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "local": {
+                    "type": "boolean"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "skill": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agents": {
+                          "description": "agents limits this skill to the listed agent ids; empty means all agents.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "content": {
+                          "type": "string"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "files": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "content": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "local": {
+                          "description": "local keeps the skill on this Node only without syncing to peers.",
+                          "type": "boolean"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "note": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "commit": {
+                              "description": "commit is the Git commit hash last synced.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "description": "kind is \"manual\", \"git\", or \"discovered\".",
+                              "type": "string"
+                            },
+                            "ref": {
+                              "description": "ref is the optional Git branch or tag.",
+                              "type": "string"
+                            },
+                            "repo": {
+                              "description": "repo is the remote repository identifier (e.g. \"owner/repo\" or HTTPS URL).",
+                              "type": "string"
+                            },
+                            "subpath": {
+                              "description": "subpath is the directory inside repo containing SKILL.md.",
+                              "type": "string"
+                            },
+                            "syncedMs": {
+                              "format": "int64",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "updatedMs": {
+                          "format": "int64",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Imports an existing local host skill into Vandra's managed Skill Hub.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/skill.delete": {
+      "post": {
+        "description": "Deletes a Vandra-managed skill across the Network and cleans up managed symlinks.",
+        "operationId": "skill_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Deletes a Vandra-managed skill across the Network and cleans up managed symlinks.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/skill.discover": {
+      "post": {
+        "description": "Scans local agent skill directories on this Node and reports discovered skills.",
+        "operationId": "skill_discover",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "projectPath": {
+                    "description": "project_path optionally includes skills under that project's .claude, .codex, and .agents directories on this Node.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "skills": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent": {
+                            "description": "agent is \"claude\", \"codex\", \"agents\", \"pi\", or \"agy\".",
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "fileCount": {
+                            "type": "integer"
+                          },
+                          "managed": {
+                            "description": "managed is true when this entry is a symlink managed by Vandra.",
+                            "type": "boolean"
+                          },
+                          "managedSkillId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "scope": {
+                            "description": "scope is \"user\" or \"project\".",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Scans local agent skill directories on this Node and reports discovered skills.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/skill.importGit": {
+      "post": {
+        "description": "Clones a remote Git repository (or GitHub owner/repo shorthand) and imports its skills into Vandra.",
+        "operationId": "skill_importGit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "agents": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "local": {
+                    "type": "boolean"
+                  },
+                  "ref": {
+                    "type": "string"
+                  },
+                  "replaceExisting": {
+                    "description": "replace_existing explicitly confirms replacing an unrelated skill with the same name.",
+                    "type": "boolean"
+                  },
+                  "repo": {
+                    "description": "repo accepts \"owner/repo\", \"owner/repo/path\", or an HTTPS GitHub/Git URL.",
+                    "type": "string"
+                  },
+                  "skillNames": {
+                    "description": "skill_names optionally limits import to matching skill names.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "subpath": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "skills": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agents": {
+                            "description": "agents limits this skill to the listed agent ids; empty means all agents.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "content": {
+                            "type": "string"
+                          },
+                          "contentHash": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "files": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "content": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "local": {
+                            "description": "local keeps the skill on this Node only without syncing to peers.",
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "note": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "commit": {
+                                "description": "commit is the Git commit hash last synced.",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "description": "kind is \"manual\", \"git\", or \"discovered\".",
+                                "type": "string"
+                              },
+                              "ref": {
+                                "description": "ref is the optional Git branch or tag.",
+                                "type": "string"
+                              },
+                              "repo": {
+                                "description": "repo is the remote repository identifier (e.g. \"owner/repo\" or HTTPS URL).",
+                                "type": "string"
+                              },
+                              "subpath": {
+                                "description": "subpath is the directory inside repo containing SKILL.md.",
+                                "type": "string"
+                              },
+                              "syncedMs": {
+                                "format": "int64",
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "updatedMs": {
+                            "format": "int64",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Clones a remote Git repository (or GitHub owner/repo shorthand) and imports its skills into Vandra.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/skill.list": {
+      "post": {
+        "description": "Lists the Network's and Node's Vandra-managed skills.",
+        "operationId": "skill_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "cursor": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "nextCursor": {
+                      "type": "string"
+                    },
+                    "skills": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agents": {
+                            "description": "agents limits this skill to the listed agent ids; empty means all agents.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "content": {
+                            "type": "string"
+                          },
+                          "contentHash": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "files": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "content": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "local": {
+                            "description": "local keeps the skill on this Node only without syncing to peers.",
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "note": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "commit": {
+                                "description": "commit is the Git commit hash last synced.",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "description": "kind is \"manual\", \"git\", or \"discovered\".",
+                                "type": "string"
+                              },
+                              "ref": {
+                                "description": "ref is the optional Git branch or tag.",
+                                "type": "string"
+                              },
+                              "repo": {
+                                "description": "repo is the remote repository identifier (e.g. \"owner/repo\" or HTTPS URL).",
+                                "type": "string"
+                              },
+                              "subpath": {
+                                "description": "subpath is the directory inside repo containing SKILL.md.",
+                                "type": "string"
+                              },
+                              "syncedMs": {
+                                "format": "int64",
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "updatedMs": {
+                            "format": "int64",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists the Network's and Node's Vandra-managed skills.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/skill.save": {
+      "post": {
+        "description": "Creates or updates a Vandra-managed skill across the Network (or locally on this Node).",
+        "operationId": "skill_save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "agents": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "content": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "files": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "content": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "id": {
+                    "description": "id is optional; when empty, the Node assigns a new 26-char base32 id.",
+                    "type": "string"
+                  },
+                  "local": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "commit": {
+                        "description": "commit is the Git commit hash last synced.",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "kind is \"manual\", \"git\", or \"discovered\".",
+                        "type": "string"
+                      },
+                      "ref": {
+                        "description": "ref is the optional Git branch or tag.",
+                        "type": "string"
+                      },
+                      "repo": {
+                        "description": "repo is the remote repository identifier (e.g. \"owner/repo\" or HTTPS URL).",
+                        "type": "string"
+                      },
+                      "subpath": {
+                        "description": "subpath is the directory inside repo containing SKILL.md.",
+                        "type": "string"
+                      },
+                      "syncedMs": {
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "skill": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agents": {
+                          "description": "agents limits this skill to the listed agent ids; empty means all agents.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "content": {
+                          "type": "string"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "files": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "content": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "local": {
+                          "description": "local keeps the skill on this Node only without syncing to peers.",
+                          "type": "boolean"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "note": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "commit": {
+                              "description": "commit is the Git commit hash last synced.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "description": "kind is \"manual\", \"git\", or \"discovered\".",
+                              "type": "string"
+                            },
+                            "ref": {
+                              "description": "ref is the optional Git branch or tag.",
+                              "type": "string"
+                            },
+                            "repo": {
+                              "description": "repo is the remote repository identifier (e.g. \"owner/repo\" or HTTPS URL).",
+                              "type": "string"
+                            },
+                            "subpath": {
+                              "description": "subpath is the directory inside repo containing SKILL.md.",
+                              "type": "string"
+                            },
+                            "syncedMs": {
+                              "format": "int64",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "updatedMs": {
+                          "format": "int64",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Creates or updates a Vandra-managed skill across the Network (or locally on this Node).",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/skill.searchRegistry": {
+      "post": {
+        "description": "Searches or browses popular skills from the public skills.sh directory.",
+        "operationId": "skill_searchRegistry",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "query": {
+                    "description": "query searches skills.sh when at least 2 characters; empty browses popular skills.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "skills": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "installable": {
+                            "description": "installable is true when source is a GitHub owner/repo supported by skill.importGit.",
+                            "type": "boolean"
+                          },
+                          "installs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "official": {
+                            "type": "boolean"
+                          },
+                          "skillId": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Searches or browses popular skills from the public skills.sh directory.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/skill.syncGit": {
+      "post": {
+        "description": "Fetches the latest upstream version of a Git-imported skill.",
+        "operationId": "skill_syncGit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "skill": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agents": {
+                          "description": "agents limits this skill to the listed agent ids; empty means all agents.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "content": {
+                          "type": "string"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "files": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "content": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "local": {
+                          "description": "local keeps the skill on this Node only without syncing to peers.",
+                          "type": "boolean"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "note": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "commit": {
+                              "description": "commit is the Git commit hash last synced.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "description": "kind is \"manual\", \"git\", or \"discovered\".",
+                              "type": "string"
+                            },
+                            "ref": {
+                              "description": "ref is the optional Git branch or tag.",
+                              "type": "string"
+                            },
+                            "repo": {
+                              "description": "repo is the remote repository identifier (e.g. \"owner/repo\" or HTTPS URL).",
+                              "type": "string"
+                            },
+                            "subpath": {
+                              "description": "subpath is the directory inside repo containing SKILL.md.",
+                              "type": "string"
+                            },
+                            "syncedMs": {
+                              "format": "int64",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "updatedMs": {
+                          "format": "int64",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "updated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Fetches the latest upstream version of a Git-imported skill.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/skillSettings.get": {
+      "post": {
+        "description": "Reads the Network's Skill Hub settings.",
+        "operationId": "skillSettings_get",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "changedMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "syncToAgents": {
+                      "description": "sync_to_agents controls whether each Node symlinks enabled Vandra skills into local agent skills directories using a manifest-tracked mirror. Defaults to true when unset. When disabled, local agent symlinks are removed and only agents with per-session bundle delivery (Claude Code) continue receiving managed skills.",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads the Network's Skill Hub settings.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/skillSettings.save": {
+      "post": {
+        "description": "Saves the Network's Skill Hub settings.",
+        "operationId": "skillSettings_save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "settings": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "changedMs": {
+                        "type": "integer"
+                      },
+                      "syncToAgents": {
+                        "description": "sync_to_agents controls whether each Node symlinks enabled Vandra skills into local agent skills directories using a manifest-tracked mirror. Defaults to true when unset. When disabled, local agent symlinks are removed and only agents with per-session bundle delivery (Claude Code) continue receiving managed skills.",
+                        "type": "boolean"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Saves the Network's Skill Hub settings.",
+        "x-vandra-level": "manage"
       }
     },
     "/api/token.self": {

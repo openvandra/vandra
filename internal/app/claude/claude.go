@@ -424,6 +424,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p.idleCompact = s.IdleCompact
 		p.idleThreshold = s.IdleCompactThreshold
 		p.window = launch.window
+		p.skillDirs = slices.Clone(s.SkillDirs)
 		p.model, p.effort, p.provider = s.Model, s.Effort, key
 		p.native = s.Native
 		p.installed = installed
@@ -564,6 +565,11 @@ func (a *Agent) args(s app.SessionRef, settings []string) []string {
 	args = append(args, settings...)
 	if a.Files != "" {
 		args = append(args, "--add-dir", a.Files)
+	}
+	for _, dir := range s.SkillDirs {
+		if dir != "" {
+			args = append(args, "--add-dir", dir)
+		}
 	}
 	id := native(s)
 	if _, err := os.Stat(a.TranscriptPath(s)); err == nil {

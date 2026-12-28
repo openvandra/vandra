@@ -657,6 +657,7 @@ message PluginSessionRef.provider = 9 optional PluginProvider
 message PluginSessionRef.receipt = 15 optional string
 message PluginSessionRef.resetEffort = 19 optional bool
 message PluginSessionRef.rewinds = 12 optional uint32
+message PluginSessionRef.skillDirs = 20 repeated string
 message PluginSessionRef.tools = 11 repeated PluginTool
 message PluginSessionRef.turn = 10 optional string
 message PluginSettled

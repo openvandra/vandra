@@ -336,6 +336,9 @@ func (a *App) step(ctx context.Context, id string) error {
 			a.bridgeEffort(s.GetAgent(), &r)
 			r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))
 			r.Tools = a.offeredTools(guest != nil)
+			if guest == nil {
+				r.SkillDirs = a.sessionSkillDirs(tx, s.GetAgent(), s.GetCwd())
+			}
 			managed, err := a.guestManaged(tx, guest)
 			if err != nil {
 				return err

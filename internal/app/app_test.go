@@ -398,6 +398,20 @@ func (f *fixture) do(name string, m proto.Message) error {
 		_, err := f.app.saveRouter(f.ctx, keywire.Peer{Role: keywire.RoleMember}, payload)
 		return err
 	}
+	switch name {
+	case skillSaveCommand:
+		_, err := skillSaver{f.app}.Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, payload)
+		return err
+	case skillAdoptCommand:
+		_, err := skillAdopter{f.app}.Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, payload)
+		return err
+	case skillImportGitCommand:
+		_, err := skillGitImporter{f.app}.Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, payload)
+		return err
+	case skillSyncGitCommand:
+		_, err := skillGitSyncer{f.app}.Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, payload)
+		return err
+	}
 	if isArchiveCommand(name) {
 		return f.app.archiveCommand(f.ctx, state.UnlockedCall{Name: name, Payload: payload, Peer: keywire.Peer{Role: keywire.RoleMember}})
 	}

@@ -35,7 +35,7 @@ func sessionOut(s app.SessionRef) *apppb.PluginSessionRef {
 		Id: s.ID, Cwd: s.Cwd, Native: s.Native, ForkFrom: s.ForkFrom, ForkAt: s.ForkAt, Rewinds: s.Rewinds,
 		Permission: s.Permission, Model: s.Model, Effort: s.Effort, ClaudeAutoMemory: s.ClaudeAutoMemory, Turn: s.Turn, NativeTurn: s.NativeTurn,
 		CustomModel: s.CustomModel, ResetEffort: s.ResetEffort,
-		IdleCompact: s.IdleCompact, IdleCompactThreshold: s.IdleCompactThreshold, Receipt: s.Receipt, Provider: providerOut(s.Provider),
+		IdleCompact: s.IdleCompact, IdleCompactThreshold: s.IdleCompactThreshold, Receipt: s.Receipt, Provider: providerOut(s.Provider), SkillDirs: s.SkillDirs,
 	}
 	for _, t := range s.Tools {
 		out.Tools = append(out.Tools, &apppb.PluginTool{Name: t.Name, Description: t.Description, Schema: string(t.Schema)})
@@ -49,6 +49,7 @@ func sessionIn(s *apppb.PluginSessionRef) app.SessionRef {
 		Permission: s.GetPermission(), Model: s.GetModel(), Effort: s.GetEffort(), ClaudeAutoMemory: s.GetClaudeAutoMemory(), Turn: s.GetTurn(), NativeTurn: s.GetNativeTurn(),
 		CustomModel: s.GetCustomModel(), ResetEffort: s.GetResetEffort(),
 		IdleCompact: s.GetIdleCompact(), IdleCompactThreshold: s.GetIdleCompactThreshold(), Receipt: s.GetReceipt(),
+		SkillDirs: s.GetSkillDirs(),
 	}
 	out.Provider = providerIn(s.GetProvider())
 	for _, t := range s.GetTools() {
