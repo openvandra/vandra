@@ -5,27 +5,28 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/openvandra/vandra/internal/node"
 )
 
 type launchdActionResult struct {
-	Action   string             `json:"action"`
-	Result   string             `json:"result"`
-	State    string             `json:"state"`
-	PID      int                `json:"pid,omitempty"`
-	Version  string             `json:"version,omitempty"`
-	Dir      string             `json:"dir,omitempty"`
-	Listen   string             `json:"listen,omitempty"`
-	Runner   string             `json:"runner,omitempty"`
-	Failures int                `json:"failures,omitempty"`
-	Detail   string             `json:"detail,omitempty"`
-	Changes  []string           `json:"changes,omitempty"`
-	Activity *node.ActivityInfo `json:"activity,omitempty"`
+	Action   string   `json:"action"`
+	Result   string   `json:"result"`
+	State    string   `json:"state"`
+	PID      int      `json:"pid,omitempty"`
+	Version  string   `json:"version,omitempty"`
+	Dir      string   `json:"dir,omitempty"`
+	Listen   string   `json:"listen,omitempty"`
+	Runner   string   `json:"runner,omitempty"`
+	Failures int      `json:"failures,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
+	Changes  []string `json:"changes,omitempty"`
 }
 
 func (s *launchdService) checkExecutable(path string) error {
@@ -42,11 +43,19 @@ func (s *launchdService) queryHealth(dir string) (node.HealthInfo, error) {
 	return node.Health(dir)
 }
 
-func (s *launchdService) queryActivity(dir string) (node.ActivityInfo, error) {
-	if s.probeActivity != nil {
-		return s.probeActivity(dir)
+func (s *launchdService) clockNow() time.Time {
+	if s.now != nil {
+		return s.now()
 	}
-	return node.Activity(dir)
+	return time.Now()
+}
+
+func (s *launchdService) sleepFor(d time.Duration) {
+	if s.sleep != nil {
+		s.sleep(d)
+		return
+	}
+	time.Sleep(d)
 }
 
 func (s *launchdService) formatAction(res launchdActionResult, retErr error) (string, error) {
@@ -128,6 +137,17 @@ func actionFromStatus(action, result string, st launchdStatus) launchdActionResu
 	}
 }
 
+func (s *launchdService) inspectPrint() (loaded, notLoaded bool, info launchdPrintInfo, raw []byte, err error) {
+	raw, err = s.command("launchctl", "print", s.domain+"/"+serviceLabel)
+	if err == nil {
+		return true, false, parseLaunchdPrint(raw), raw, nil
+	}
+	if isLaunchdNotLoaded(raw) {
+		return false, true, launchdPrintInfo{}, raw, nil
+	}
+	return false, false, launchdPrintInfo{}, raw, err
+}
+
 func (s *launchdService) start() (string, error) {
 	fail := func(res launchdActionResult) (string, error) {
 		msg := res.Detail
@@ -137,14 +157,20 @@ func (s *launchdService) start() (string, error) {
 		return s.formatAction(res, errors.New(msg))
 	}
 
-	plistBytes, plistErr := os.ReadFile(s.plist)
+	plistBytes, _, plistErr := readRegularFile(s.plist)
 	hasPlist := plistErr == nil
-	printOut, printErr := s.command("launchctl", "print", s.domain+"/"+serviceLabel)
-	loaded := printErr == nil
-	info := parseLaunchdPrint(printOut)
+	loaded, notLoaded, info, printOut, printErr := s.inspectPrint()
+	if printErr != nil {
+		return fail(launchdActionResult{
+			Action: "start",
+			Result: "failed",
+			State:  "unknown",
+			Detail: fmt.Sprintf("launchctl print: %v: %s", printErr, bytes.TrimSpace(printOut)),
+		})
+	}
 	disabled := s.isDisabled()
 
-	if !hasPlist && !loaded {
+	if !hasPlist && notLoaded {
 		if plistErr != nil && !errors.Is(plistErr, os.ErrNotExist) {
 			return fail(launchdActionResult{Action: "start", Result: "failed", State: "wrong directory", Detail: plistErr.Error()})
 		}
@@ -156,6 +182,9 @@ func (s *launchdService) start() (string, error) {
 		})
 	}
 	if !hasPlist {
+		if plistErr != nil && !errors.Is(plistErr, os.ErrNotExist) {
+			return fail(launchdActionResult{Action: "start", Result: "failed", State: "wrong directory", Detail: plistErr.Error()})
+		}
 		return fail(launchdActionResult{
 			Action: "start",
 			Result: "refused",
@@ -165,7 +194,7 @@ func (s *launchdService) start() (string, error) {
 	}
 
 	plist, err := parseLaunchdPlist(plistBytes)
-	if err != nil || plist.Dir == "" {
+	if err != nil || plist.Label != serviceLabel || len(plist.Args) < 2 || plist.Args[1] != "node" || plist.Dir == "" {
 		if disabled && info.state != "running" {
 			return fail(launchdActionResult{
 				Action: "start",
@@ -174,9 +203,16 @@ func (s *launchdService) start() (string, error) {
 				Detail: "disabled by macOS; enable in System Settings > Login Items",
 			})
 		}
-		detail := "service definition is missing --dir; run \"vandra service repair\""
-		if err != nil {
-			detail = fmt.Sprintf("invalid service definition: %v; run \"vandra service repair\"", err)
+		var detail string
+		switch {
+		case err != nil:
+			detail = fmt.Sprintf("invalid service definition: %v", err)
+		case plist.Label != serviceLabel:
+			detail = fmt.Sprintf("service definition label %q does not match %q", plist.Label, serviceLabel)
+		case len(plist.Args) < 2 || plist.Args[1] != "node":
+			detail = "service definition does not run vandra node"
+		default:
+			detail = "service definition is missing --dir"
 		}
 		return fail(launchdActionResult{Action: "start", Result: "refused", State: "wrong directory", Detail: detail})
 	}
@@ -222,20 +258,44 @@ func (s *launchdService) start() (string, error) {
 		})
 	}
 
-	runState, hasRunState := readLaunchdRunState(filepath.Join(s.logs, launchdStateFile))
-	if hasRunState && runState.StoppedForFailures {
-		detail := fmt.Sprintf("automatic restarts stopped after %d consecutive failures; inspect logs and run \"vandra service repair\"", runState.ConsecutiveFailures)
-		if runState.LastFailureError != "" {
-			detail = fmt.Sprintf("automatic restarts stopped after %d consecutive failures (%s); inspect logs and run \"vandra service repair\"", runState.ConsecutiveFailures, runState.LastFailureError)
+	statePath := filepath.Join(s.logs, launchdStateFile)
+	stateBytes, _, stateReadErr := readRegularFile(statePath)
+	hasRunState := false
+	var runState launchdRunState
+	switch {
+	case stateReadErr == nil:
+		if err := json.Unmarshal(stateBytes, &runState); err != nil {
+			return fail(launchdActionResult{
+				Action: "start",
+				Result: "refused",
+				State:  "crash loop",
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
+				Detail: fmt.Sprintf("crash-loop state file is corrupted (%v); run \"vandra service repair\"", err),
+			})
 		}
+		hasRunState = true
+	case !errors.Is(stateReadErr, os.ErrNotExist):
+		return fail(launchdActionResult{
+			Action: "start",
+			Result: "refused",
+			State:  "crash loop",
+			Dir:    plist.Dir,
+			Listen: plist.Listen,
+			Detail: fmt.Sprintf("cannot read crash-loop state file (%v); run \"vandra service repair\"", stateReadErr),
+		})
+	}
+
+	listen := cmp.Or(plist.Listen, runState.Listen)
+	if crashLoop, crashDetail := isLaunchdCrashLoop(hasRunState, runState, loaded, info); crashLoop {
 		return fail(launchdActionResult{
 			Action:   "start",
 			Result:   "refused",
 			State:    "crash loop",
 			Dir:      plist.Dir,
-			Listen:   cmp.Or(plist.Listen, runState.Listen),
+			Listen:   listen,
 			Failures: runState.ConsecutiveFailures,
-			Detail:   detail,
+			Detail:   crashDetail + "; inspect logs and run \"vandra service repair\"",
 		})
 	}
 
@@ -245,12 +305,11 @@ func (s *launchdService) start() (string, error) {
 			Result: "refused",
 			State:  "stopped",
 			Dir:    plist.Dir,
-			Listen: plist.Listen,
+			Listen: listen,
 			Detail: fmt.Sprintf("%v; run \"vandra service repair\" to update it", exeErr),
 		})
 	}
 
-	listen := cmp.Or(plist.Listen, runState.Listen)
 	if health, hErr := s.queryHealth(plist.Dir); hErr == nil {
 		return fail(launchdActionResult{
 			Action:  "start",
@@ -333,12 +392,41 @@ func (s *launchdService) start() (string, error) {
 		}
 	}
 
-	st := s.inspectStatus()
-	switch st.State {
-	case "disabled", "crash loop", "port conflict", "wrong directory":
-		return fail(actionFromStatus("start", "failed", st))
+	return s.waitForStart()
+}
+
+func (s *launchdService) waitForStart() (string, error) {
+	timeout := s.startWaitTimeout
+	if timeout <= 0 {
+		timeout = 5 * time.Second
 	}
-	return s.formatAction(actionFromStatus("start", "started", st), nil)
+	interval := s.startPollInterval
+	if interval <= 0 {
+		interval = 100 * time.Millisecond
+	}
+	deadline := s.clockNow().Add(timeout)
+
+	var st launchdStatus
+	for {
+		st = s.inspectStatus()
+		switch st.State {
+		case "running":
+			return s.formatAction(actionFromStatus("start", "started", st), nil)
+		case "disabled", "crash loop", "port conflict", "wrong directory", "not installed":
+			res := actionFromStatus("start", "failed", st)
+			msg := cmp.Or(res.Detail, res.State)
+			return s.formatAction(res, errors.New(msg))
+		}
+		if !s.clockNow().Before(deadline) {
+			break
+		}
+		s.sleepFor(interval)
+	}
+
+	detail := fmt.Sprintf("service did not confirm running state (current state: %s)", formatLaunchdStatus(st))
+	res := actionFromStatus("start", "failed", st)
+	res.Detail = detail
+	return s.formatAction(res, errors.New(detail))
 }
 
 func (s *launchdService) stop() (string, error) {
@@ -350,16 +438,15 @@ func (s *launchdService) stop() (string, error) {
 		return s.formatAction(res, errors.New(msg))
 	}
 
-	plistBytes, plistErr := os.ReadFile(s.plist)
+	plistBytes, _, plistErr := readRegularFile(s.plist)
 	hasPlist := plistErr == nil
-	printOut, printErr := s.command("launchctl", "print", s.domain+"/"+serviceLabel)
-	loaded := printErr == nil
-	info := parseLaunchdPrint(printOut)
+	if plistErr != nil && !errors.Is(plistErr, os.ErrNotExist) {
+		return fail(launchdActionResult{Action: "stop", Result: "failed", State: "wrong directory", Detail: plistErr.Error()})
+	}
 
-	if !hasPlist && !loaded {
-		if plistErr != nil && !errors.Is(plistErr, os.ErrNotExist) {
-			return fail(launchdActionResult{Action: "stop", Result: "failed", State: "wrong directory", Detail: plistErr.Error()})
-		}
+	loaded, notLoaded, info, printOut, printErr := s.inspectPrint()
+
+	if !hasPlist && notLoaded {
 		return fail(launchdActionResult{
 			Action: "stop",
 			Result: "refused",
@@ -375,10 +462,12 @@ func (s *launchdService) stop() (string, error) {
 	}
 
 	if s.expectedDir != "" {
-		if !hasPlist || plistParseErr != nil || plist.Dir == "" {
+		if !hasPlist || plistParseErr != nil || plist.Label != serviceLabel || plist.Dir == "" {
 			detail := "cannot verify service directory"
 			if plistParseErr != nil {
 				detail = "invalid service definition: " + plistParseErr.Error()
+			} else if hasPlist && plist.Label != serviceLabel {
+				detail = fmt.Sprintf("service definition label %q does not match %q", plist.Label, serviceLabel)
 			}
 			return fail(launchdActionResult{
 				Action: "stop",
@@ -399,105 +488,70 @@ func (s *launchdService) stop() (string, error) {
 		}
 	}
 
-	if !loaded {
-		detail := ""
-		if plist.Dir != "" {
-			if health, err := s.queryHealth(plist.Dir); err == nil {
-				detail = fmt.Sprintf("directory is currently used by %s (pid %d)", cmp.Or(health.Runner, "another Node"), health.PID)
-			} else if errors.Is(err, node.ErrHealthUnsupported) {
-				detail = "directory is currently used by an older Node without health check support"
-			}
+	if printErr != nil {
+		// Never treat an inspection failure as "already stopped", even with --force.
+		if !s.force {
+			return fail(launchdActionResult{
+				Action: "stop",
+				Result: "refused",
+				State:  "unknown",
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
+				Detail: fmt.Sprintf("cannot determine whether the service is running (launchctl print: %v: %s); stopping it would interrupt active work; verify status or pass --force", printErr, bytes.TrimSpace(printOut)),
+			})
 		}
+		return fail(launchdActionResult{
+			Action: "stop",
+			Result: "failed",
+			State:  "unknown",
+			Dir:    plist.Dir,
+			Listen: plist.Listen,
+			Detail: fmt.Sprintf("launchctl print failed: %v: %s", printErr, bytes.TrimSpace(printOut)),
+		})
+	}
+
+	if notLoaded {
 		return s.formatAction(launchdActionResult{
 			Action: "stop",
 			Result: "already stopped",
 			State:  "stopped",
 			Dir:    plist.Dir,
 			Listen: plist.Listen,
-			Detail: detail,
 		}, nil)
 	}
 
-	running := info.state == "running" || info.pid > 0
-	if !running && !s.force && plist.Dir != "" {
-		if health, err := s.queryHealth(plist.Dir); (err == nil && health.Runner == node.RunnerService) || errors.Is(err, node.ErrHealthUnsupported) {
-			running = true
-		}
-	}
+	// Loaded in launchd: classify into running, explicitly idle, or unreadable.
+	idle := loaded && info.pid == 0 && isLaunchdIdleState(info.state)
+	running := loaded && (info.pid > 0 || info.state == "running")
+	unreadable := loaded && !idle && !running
 
 	if running && !s.force {
-		if plist.Dir == "" {
-			return fail(launchdActionResult{
-				Action: "stop",
-				Result: "refused",
-				State:  "running",
-				PID:    info.pid,
-				Detail: "cannot confirm whether tasks are running because service directory is unknown; pass --force to stop anyway",
-			})
-		}
-		if health, err := s.queryHealth(plist.Dir); err == nil {
-			if info.pid > 0 && health.PID > 0 && health.PID != info.pid {
-				return fail(launchdActionResult{
-					Action:  "stop",
-					Result:  "refused",
-					State:   "running",
-					PID:     info.pid,
-					Version: health.Version,
-					Dir:     plist.Dir,
-					Listen:  cmp.Or(health.Listen, plist.Listen),
-					Runner:  health.Runner,
-					Detail:  fmt.Sprintf("cannot confirm whether tasks are running because launchd pid %d does not match Node answering in %s (pid %d); pass --force to stop anyway", info.pid, plist.Dir, health.PID),
-				})
-			}
-		}
-		act, err := s.queryActivity(plist.Dir)
-		if err != nil {
-			reason := err.Error()
-			if errors.Is(err, node.ErrActivityUnsupported) {
-				reason = "running Node is an older build that does not report task status"
-			}
-			return fail(launchdActionResult{
-				Action: "stop",
-				Result: "refused",
-				State:  "running",
-				PID:    info.pid,
-				Dir:    plist.Dir,
-				Listen: plist.Listen,
-				Detail: fmt.Sprintf("cannot confirm whether tasks are running (%s); pass --force to stop anyway", reason),
-			})
-		}
-		if act.Busy() || !act.Known {
-			var detail string
-			switch {
-			case act.Busy() && !act.Known:
-				detail = fmt.Sprintf("cannot stop while work is running (%s) and task status is incomplete (%s); wait for work to finish or pass --force", act.Summary(), strings.Join(act.UnknownReasons, "; "))
-			case act.Busy():
-				detail = fmt.Sprintf("cannot stop while work is running: %s; wait for it to finish or pass --force", act.Summary())
-			default:
-				reasons := strings.Join(act.UnknownReasons, "; ")
-				if reasons == "" {
-					reasons = "task status could not be confirmed"
-				}
-				detail = fmt.Sprintf("cannot confirm whether tasks are running (%s); pass --force to stop anyway", reasons)
-			}
-			return fail(launchdActionResult{
-				Action:   "stop",
-				Result:   "refused",
-				State:    "running",
-				PID:      info.pid,
-				Dir:      plist.Dir,
-				Listen:   plist.Listen,
-				Detail:   detail,
-				Activity: &act,
-			})
-		}
+		return fail(launchdActionResult{
+			Action: "stop",
+			Result: "refused",
+			State:  "running",
+			PID:    info.pid,
+			Dir:    plist.Dir,
+			Listen: plist.Listen,
+			Detail: "service is running; stopping it will interrupt active work; confirm and pass --force to stop",
+		})
+	}
+	if unreadable && !s.force {
+		return fail(launchdActionResult{
+			Action: "stop",
+			Result: "refused",
+			State:  "unknown",
+			Dir:    plist.Dir,
+			Listen: plist.Listen,
+			Detail: "cannot determine whether a service process is running from launchctl print; stopping it may interrupt active work; confirm and pass --force to stop",
+		})
 	}
 
-	// bootout unloads the job from the current login session so launchd will
+	// bootout unloads the job from the current login session so launchd does
 	// not immediately relaunch it, while leaving the plist intact and enabled
 	// so it starts again at next login unless uninstalled.
 	if out, err := s.command("launchctl", "bootout", s.domain+"/"+serviceLabel); err != nil {
-		if isLaunchdNotLoaded(out) {
+		if !unreadable && isLaunchdNotLoaded(out) {
 			return s.formatAction(launchdActionResult{
 				Action: "stop",
 				Result: "already stopped",
@@ -506,10 +560,16 @@ func (s *launchdService) stop() (string, error) {
 				Listen: plist.Listen,
 			}, nil)
 		}
+		state := "running"
+		if unreadable {
+			state = "unknown"
+		} else if idle {
+			state = "stopped"
+		}
 		return fail(launchdActionResult{
 			Action: "stop",
 			Result: "failed",
-			State:  "running",
+			State:  state,
 			PID:    info.pid,
 			Dir:    plist.Dir,
 			Listen: plist.Listen,
@@ -518,7 +578,7 @@ func (s *launchdService) stop() (string, error) {
 	}
 
 	detail := "service unloaded; it will start again at next login unless uninstalled"
-	if s.force {
+	if s.force && !idle {
 		detail = "service unloaded with --force; it will start again at next login unless uninstalled"
 	}
 	return s.formatAction(launchdActionResult{
@@ -531,6 +591,41 @@ func (s *launchdService) stop() (string, error) {
 	}, nil)
 }
 
+func (s *launchdService) verifyOwnedPlist(origBytes []byte) (launchdPlist, *launchdService, error) {
+	plist, err := parseLaunchdPlist(origBytes)
+	if err != nil {
+		return launchdPlist{}, nil, err
+	}
+	if plist.Label != serviceLabel || len(plist.Args) < 2 || plist.Args[1] != "node" || plist.Dir == "" || !plist.HasServiceMarker {
+		return launchdPlist{}, nil, errors.New("not a current Vandra service definition")
+	}
+	wantLog := filepath.Join(s.logs, "node.log")
+	if plist.Log != wantLog {
+		return launchdPlist{}, nil, errors.New("service log path does not match the installer log path")
+	}
+	if logInfo, lErr := os.Lstat(plist.Log); lErr == nil && (logInfo.Mode()&os.ModeSymlink != 0 || !logInfo.Mode().IsRegular()) {
+		return launchdPlist{}, nil, errors.New("service log path is not a regular file")
+	}
+	if !hasInviteFalseFlag(plist.Args[2:]) {
+		return launchdPlist{}, nil, errors.New("missing --invite=false")
+	}
+	o, err := parseNode(plist.Args[2:], flag.ContinueOnError)
+	if err != nil || validateAgentsFlag(*o.agents) != nil || *o.tethered || *o.witness {
+		return launchdPlist{}, nil, errors.New("unrecognized node arguments")
+	}
+
+	svcCopy := *s.service
+	svcCopy.exe = plist.Args[0]
+	svcCopy.args = plist.Args[1:]
+	svcCopy.env = onlyPathAndHomeEnv(plist.Env)
+	candidate := *s
+	candidate.service = &svcCopy
+	if !bytes.Equal(candidate.definition(), origBytes) {
+		return launchdPlist{}, nil, errors.New("service definition differs from installer format")
+	}
+	return plist, &candidate, nil
+}
+
 func (s *launchdService) repair() (string, error) {
 	fail := func(res launchdActionResult) (string, error) {
 		msg := res.Detail
@@ -539,15 +634,41 @@ func (s *launchdService) repair() (string, error) {
 		}
 		return s.formatAction(res, errors.New(msg))
 	}
+	unrecognizedHint := fmt.Sprintf("refusing to modify unrecognized, modified, or legacy service definition at %s; back it up, then run \"vandra service uninstall\" and \"vandra service install\"", s.plist)
 
-	printOut, printErr := s.command("launchctl", "print", s.domain+"/"+serviceLabel)
-	loaded := printErr == nil
-	info := parseLaunchdPrint(printOut)
+	loaded, notLoaded, info, printOut, printErr := s.inspectPrint()
+	if printErr != nil {
+		return fail(launchdActionResult{
+			Action: "repair",
+			Result: "failed",
+			State:  "unknown",
+			Detail: fmt.Sprintf("launchctl print: %v: %s", printErr, bytes.TrimSpace(printOut)),
+		})
+	}
+	if loaded {
+		if info.pid > 0 || info.state == "running" {
+			return fail(launchdActionResult{
+				Action: "repair",
+				Result: "refused",
+				State:  "running",
+				PID:    info.pid,
+				Detail: "service is running; run \"vandra service stop\" before repairing",
+			})
+		}
+		if !isLaunchdIdleState(info.state) {
+			return fail(launchdActionResult{
+				Action: "repair",
+				Result: "refused",
+				State:  "unknown",
+				Detail: "cannot confirm the service is stopped from launchctl print; check \"vandra service status\" or run \"vandra service stop\" first",
+			})
+		}
+	}
 
-	fi, statErr := os.Lstat(s.plist)
-	if statErr != nil {
-		if errors.Is(statErr, os.ErrNotExist) {
-			if !loaded {
+	origPlistBytes, origPlistInfo, readErr := readRegularFile(s.plist)
+	if readErr != nil {
+		if errors.Is(readErr, os.ErrNotExist) {
+			if notLoaded {
 				return fail(launchdActionResult{
 					Action: "repair",
 					Result: "refused",
@@ -562,34 +683,47 @@ func (s *launchdService) repair() (string, error) {
 				Detail: "service definition file is missing; run \"vandra service install\"",
 			})
 		}
-		return fail(launchdActionResult{Action: "repair", Result: "failed", State: "wrong directory", Detail: statErr.Error()})
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
 		return fail(launchdActionResult{
 			Action: "repair",
 			Result: "refused",
 			State:  "wrong directory",
-			Detail: fmt.Sprintf("refusing to overwrite non-regular service definition at %s", s.plist),
+			Detail: fmt.Sprintf("%v; back it up, then run \"vandra service uninstall\" and \"vandra service install\"", readErr),
 		})
 	}
+	origPlistMode := origPlistInfo.Mode().Perm()
 
-	origPlistBytes, err := os.ReadFile(s.plist)
-	if err != nil {
-		return fail(launchdActionResult{Action: "repair", Result: "failed", State: "wrong directory", Detail: err.Error()})
-	}
-
-	plist, ownership := classifyLaunchdPlist(origPlistBytes)
-	if ownership == plistUnrecognized {
+	plist, candidate, ownErr := s.verifyOwnedPlist(origPlistBytes)
+	if ownErr != nil {
 		return fail(launchdActionResult{
 			Action: "repair",
 			Result: "refused",
 			State:  "wrong directory",
-			Detail: fmt.Sprintf("refusing to overwrite unrecognized service definition at %s", s.plist),
+			Detail: unrecognizedHint,
 		})
 	}
 
-	disabled := s.isDisabled()
-	if disabled && info.state != "running" {
+	if s.expectedDir != "" && !sameResolvedPath(plist.Dir, s.expectedDir) {
+		return fail(launchdActionResult{
+			Action: "repair",
+			Result: "refused",
+			State:  "wrong directory",
+			Dir:    plist.Dir,
+			Listen: plist.Listen,
+			Detail: fmt.Sprintf("configured for %s, expected %s", plist.Dir, s.expectedDir),
+		})
+	}
+	if dirErr := checkServiceDir(plist.Dir); dirErr != nil {
+		return fail(launchdActionResult{
+			Action: "repair",
+			Result: "refused",
+			State:  "wrong directory",
+			Dir:    plist.Dir,
+			Listen: plist.Listen,
+			Detail: dirErr.Error(),
+		})
+	}
+
+	if s.isDisabled() {
 		return fail(launchdActionResult{
 			Action: "repair",
 			Result: "refused",
@@ -601,7 +735,7 @@ func (s *launchdService) repair() (string, error) {
 	}
 
 	statePath := filepath.Join(s.logs, launchdStateFile)
-	origStateBytes, stateReadErr := os.ReadFile(statePath)
+	origStateBytes, origStateInfo, stateReadErr := readRegularFile(statePath)
 	hadOrigState := stateReadErr == nil
 	if stateReadErr != nil && !errors.Is(stateReadErr, os.ErrNotExist) {
 		return fail(launchdActionResult{
@@ -609,180 +743,45 @@ func (s *launchdService) repair() (string, error) {
 			Result: "failed",
 			State:  "stopped",
 			Dir:    plist.Dir,
+			Listen: plist.Listen,
 			Detail: fmt.Sprintf("cannot read crash-loop state %s: %v", statePath, stateReadErr),
 		})
 	}
-	var runState launchdRunState
+	var origStateMode os.FileMode = 0o600
 	stateCorrupt := false
 	if hadOrigState {
+		origStateMode = origStateInfo.Mode().Perm()
+		var runState launchdRunState
 		if json.Unmarshal(origStateBytes, &runState) != nil {
 			stateCorrupt = true
 		}
 	}
 
-	// Resolve and validate the target directory without modifying Node data.
-	if plist.Dir != "" && s.expectedDir != "" && !sameResolvedPath(plist.Dir, s.expectedDir) {
-		return fail(launchdActionResult{
-			Action: "repair",
-			Result: "refused",
-			State:  "wrong directory",
-			Dir:    plist.Dir,
-			Listen: plist.Listen,
-			Detail: fmt.Sprintf("configured for %s, expected %s", plist.Dir, s.expectedDir),
-		})
-	}
-	dir := plist.Dir
-	if dir == "" {
-		if s.expectedDir != "" && runState.Dir != "" && !sameResolvedPath(s.expectedDir, runState.Dir) {
-			return fail(launchdActionResult{
-				Action: "repair",
-				Result: "refused",
-				State:  "wrong directory",
-				Dir:    runState.Dir,
-				Listen: runState.Listen,
-				Detail: fmt.Sprintf("crash state recorded %s, expected %s", runState.Dir, s.expectedDir),
-			})
-		}
-		dir = cmp.Or(s.expectedDir, runState.Dir)
-		if dir == "" {
-			return fail(launchdActionResult{
-				Action: "repair",
-				Result: "refused",
-				State:  "wrong directory",
-				Detail: "service definition is corrupted and its data directory could not be determined; pass --dir DIR or run \"vandra service install\"",
-			})
-		}
-	}
-	if dirErr := checkServiceDir(dir); dirErr != nil {
-		return fail(launchdActionResult{
-			Action: "repair",
-			Result: "refused",
-			State:  "wrong directory",
-			Dir:    dir,
-			Listen: cmp.Or(plist.Listen, runState.Listen),
-			Detail: dirErr.Error(),
-		})
-	}
-
-	if exeErr := s.checkExecutable(s.exe); exeErr != nil {
-		return fail(launchdActionResult{
-			Action: "repair",
-			Result: "failed",
-			State:  "stopped",
-			Dir:    dir,
-			Detail: exeErr.Error(),
-		})
-	}
-
-	defaultLogPath := filepath.Join(s.logs, "node.log")
-	repairedArgs, argsChanged, argsErr := recoverLaunchdNodeArgs(plist.Args, dir, runState.Listen, defaultLogPath)
-	if argsErr != nil {
-		return fail(launchdActionResult{
-			Action: "repair",
-			Result: "failed",
-			State:  "wrong directory",
-			Dir:    dir,
-			Detail: fmt.Sprintf("cannot reconstruct valid service arguments: %v", argsErr),
-		})
-	}
-	targetListen := cmp.Or(scanNodeFlags(repairedArgs[1:]).listen, runState.Listen)
-
 	var changes []string
 	needPlistWrite := false
 	needStateReset := false
 	needReload := false
-
-	if ownership == plistOwnedBroken {
-		needPlistWrite = true
-		changes = append(changes, "rebuilt corrupted service definition")
-	} else if argsChanged {
-		needPlistWrite = true
-		changes = append(changes, "repaired service arguments")
-	}
-
-	if len(plist.Args) == 0 || !sameResolvedPath(plist.Args[0], s.exe) || s.checkExecutable(plist.Args[0]) != nil {
-		needPlistWrite = true
-		changes = append(changes, "updated executable path")
-	}
-
-	wantStdErr := filepath.Join(s.logs, "launchd.log")
-	if ownership == plistOwnedValid {
-		if !plist.HasServiceMarker || !plist.RunAtLoad || !plist.KeepAliveOnFail ||
-			plist.ThrottleInterval != 10 || !sameResolvedPath(plist.StdErrPath, wantStdErr) {
-			needPlistWrite = true
-			changes = append(changes, "updated service definition settings")
-		}
-	}
-
-	if hadOrigState {
-		needStateReset = true
-		if stateCorrupt {
-			changes = append(changes, "removed corrupted crash-loop state")
-		} else {
-			changes = append(changes, "reset crash-loop failure counter")
-		}
-	} else if loaded && info.hasExit && info.lastExit != 0 && info.runs >= 2 && info.state != "running" {
-		needReload = true
-		changes = append(changes, "reloaded service after repeated crashes")
-	}
-
-	if !needPlistWrite && !needStateReset && !needReload {
-		st := s.inspectStatus()
-		return s.formatAction(actionFromStatus("repair", "unchanged", st), nil)
-	}
-
-	// When the service is not already running, do not reload into an obvious
-	// directory-owner or port conflict that would immediately fail again.
-	serviceRunning := loaded && info.state == "running" && info.pid > 0
-	if !serviceRunning {
-		if health, hErr := s.queryHealth(dir); hErr == nil {
-			return fail(launchdActionResult{
-				Action:  "repair",
-				Result:  "refused",
-				State:   "stopped",
-				Dir:     dir,
-				Listen:  targetListen,
-				PID:     health.PID,
-				Version: health.Version,
-				Runner:  health.Runner,
-				Detail:  fmt.Sprintf("directory is currently used by %s (pid %d)", cmp.Or(health.Runner, "another Node"), health.PID),
-			})
-		} else if errors.Is(hErr, node.ErrHealthUnsupported) {
-			return fail(launchdActionResult{
-				Action: "repair",
-				Result: "refused",
-				State:  "stopped",
-				Dir:    dir,
-				Listen: targetListen,
-				Runner: "unknown",
-				Detail: "directory is currently used by an older Node without health check support",
-			})
-		}
-		if targetListen != "" && s.probePort != nil && s.probePort(targetListen) {
-			return fail(launchdActionResult{
-				Action: "repair",
-				Result: "refused",
-				State:  "port conflict",
-				Dir:    dir,
-				Listen: targetListen,
-				Detail: fmt.Sprintf("address %s is already in use", targetListen),
-			})
-		}
-	}
-
 	var repairedBytes []byte
-	if needPlistWrite {
-		candidate := *s
-		svcCopy := *s.service
-		svcCopy.args = repairedArgs
-		svcCopy.env = repairLaunchdEnv(plist.Env, serviceEnv(os.Getenv))
-		candidate.service = &svcCopy
+
+	if !sameResolvedPath(plist.Args[0], s.exe) || s.checkExecutable(plist.Args[0]) != nil {
+		if exeErr := s.checkExecutable(s.exe); exeErr != nil {
+			return fail(launchdActionResult{
+				Action: "repair",
+				Result: "failed",
+				State:  "stopped",
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
+				Detail: exeErr.Error(),
+			})
+		}
+		candidate.exe = s.exe
 		if err := candidate.validateArgs(); err != nil {
 			return fail(launchdActionResult{
 				Action: "repair",
 				Result: "failed",
 				State:  "wrong directory",
-				Dir:    dir,
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
 				Detail: err.Error(),
 			})
 		}
@@ -792,54 +791,113 @@ func (s *launchdService) repair() (string, error) {
 				Action: "repair",
 				Result: "failed",
 				State:  "wrong directory",
-				Dir:    dir,
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
 				Detail: fmt.Sprintf("invalid repaired service definition: %v", err),
+			})
+		}
+		needPlistWrite = true
+		changes = append(changes, "updated executable path")
+	}
+
+	if hadOrigState {
+		needStateReset = true
+		if stateCorrupt {
+			changes = append(changes, "removed corrupted crash-loop state")
+		} else {
+			changes = append(changes, "reset crash-loop failure counter")
+		}
+	} else if loaded && info.hasExit && info.lastExit != 0 && info.runs >= 2 {
+		needReload = true
+		changes = append(changes, "reloaded service after repeated crashes")
+	}
+
+	if !needPlistWrite && !needStateReset && !needReload {
+		st := s.inspectStatus()
+		return s.formatAction(actionFromStatus("repair", "unchanged", st), nil)
+	}
+
+	// Re-verify files immediately before mutating so concurrent replacements
+	// are never overwritten.
+	if needPlistWrite {
+		curBytes, curInfo, err := readRegularFile(s.plist)
+		if err != nil || !os.SameFile(origPlistInfo, curInfo) || !bytes.Equal(curBytes, origPlistBytes) {
+			return fail(launchdActionResult{
+				Action: "repair",
+				Result: "failed",
+				State:  "stopped",
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
+				Detail: "service definition changed before repair could write it; aborting without overwriting",
+			})
+		}
+	}
+	if needStateReset {
+		curState, curStateInfo, err := readRegularFile(statePath)
+		if err != nil || !os.SameFile(origStateInfo, curStateInfo) || !bytes.Equal(curState, origStateBytes) {
+			return fail(launchdActionResult{
+				Action: "repair",
+				Result: "failed",
+				State:  "stopped",
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
+				Detail: "crash-loop state changed before repair could reset it; aborting",
 			})
 		}
 	}
 
-	if err := os.MkdirAll(s.logs, 0o700); err != nil {
-		return fail(launchdActionResult{Action: "repair", Result: "failed", State: "stopped", Dir: dir, Detail: err.Error()})
-	}
-	if err := ensurePrivateFile(wantStdErr); err != nil {
-		return fail(launchdActionResult{Action: "repair", Result: "failed", State: "stopped", Dir: dir, Detail: err.Error()})
-	}
-
 	plistWritten := false
+	var writtenPlistInfo os.FileInfo
 	stateRemoved := false
-	wasLoaded := false
+	bootedOut := false
 
 	rollback := func() []string {
 		var notes []string
+		plistOK := true
 		if plistWritten {
-			if err := writeFileAtomic(s.plist, origPlistBytes, 0o644); err != nil {
+			curBytes, curInfo, rErr := readRegularFile(s.plist)
+			if rErr != nil || (writtenPlistInfo != nil && !os.SameFile(writtenPlistInfo, curInfo)) || !bytes.Equal(curBytes, repairedBytes) {
+				plistOK = false
+				notes = append(notes, "rollback skipped restoring plist because it was modified concurrently")
+			} else if err := writeFileAtomic(s.plist, origPlistBytes, origPlistMode); err != nil {
+				plistOK = false
 				notes = append(notes, fmt.Sprintf("rollback failed to restore plist: %v", err))
 			} else {
 				notes = append(notes, "restored previous plist")
 			}
 		}
 		if stateRemoved && hadOrigState {
-			if err := writeFileAtomic(statePath, origStateBytes, 0o600); err != nil {
+			if _, stErr := os.Lstat(statePath); !errors.Is(stErr, os.ErrNotExist) {
+				notes = append(notes, "rollback skipped restoring crash state because a new file exists")
+			} else if err := writeFileAtomic(statePath, origStateBytes, origStateMode); err != nil {
 				notes = append(notes, fmt.Sprintf("rollback failed to restore crash state: %v", err))
 			} else {
 				notes = append(notes, "restored previous crash state")
 			}
 		}
-		if wasLoaded && ownership == plistOwnedValid && !s.isDisabled() {
-			if rOut, rErr := s.command("launchctl", "bootstrap", s.domain, s.plist); rErr != nil {
-				notes = append(notes, fmt.Sprintf("failed to reload previous service: %v: %s", rErr, bytes.TrimSpace(rOut)))
-			} else {
-				notes = append(notes, "reloaded previous service")
+		if bootedOut {
+			switch {
+			case !plistOK:
+				notes = append(notes, "skipped reloading previous service because previous plist was not restored")
+			case s.isDisabled():
+				notes = append(notes, "skipped reloading previous service because service is disabled")
+			default:
+				if rOut, rErr := s.command("launchctl", "bootstrap", s.domain, s.plist); rErr != nil {
+					notes = append(notes, fmt.Sprintf("rollback failed to reload previous service: %v: %s", rErr, bytes.TrimSpace(rOut)))
+				} else {
+					notes = append(notes, "reloaded previous service")
+				}
 			}
 		}
 		return notes
 	}
 
 	if needPlistWrite {
-		if err := writeFileAtomic(s.plist, repairedBytes, 0o644); err != nil {
-			return fail(launchdActionResult{Action: "repair", Result: "failed", State: "stopped", Dir: dir, Detail: err.Error()})
+		if err := writeFileAtomic(s.plist, repairedBytes, origPlistMode); err != nil {
+			return fail(launchdActionResult{Action: "repair", Result: "failed", State: "stopped", Dir: plist.Dir, Listen: plist.Listen, Detail: err.Error()})
 		}
 		plistWritten = true
+		writtenPlistInfo, _ = os.Lstat(s.plist)
 	}
 	if needStateReset {
 		if err := os.Remove(statePath); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -848,20 +906,34 @@ func (s *launchdService) repair() (string, error) {
 			if len(notes) > 0 {
 				detail += " (" + strings.Join(notes, "; ") + ")"
 			}
-			return fail(launchdActionResult{Action: "repair", Result: "failed", State: "stopped", Dir: dir, Detail: detail})
+			return fail(launchdActionResult{Action: "repair", Result: "failed", State: "stopped", Dir: plist.Dir, Listen: plist.Listen, Detail: detail})
 		}
 		stateRemoved = true
 	}
 
+	// Only reload if the job was already loaded; otherwise leave it stopped so
+	// repair does not unexpectedly start a stopped service.
+	if !loaded {
+		return s.formatAction(launchdActionResult{
+			Action:  "repair",
+			Result:  "repaired",
+			State:   "stopped",
+			Dir:     plist.Dir,
+			Listen:  plist.Listen,
+			Changes: changes,
+			Detail:  "run \"vandra service start\" to start the service",
+		}, nil)
+	}
+
 	if out, err := s.command("launchctl", "bootout", s.domain+"/"+serviceLabel); err == nil {
-		wasLoaded = true
+		bootedOut = true
 	} else if !isLaunchdNotLoaded(out) {
 		notes := rollback()
 		detail := fmt.Sprintf("launchctl bootout: %v: %s", err, bytes.TrimSpace(out))
 		if len(notes) > 0 {
 			detail += " (" + strings.Join(notes, "; ") + ")"
 		}
-		return fail(launchdActionResult{Action: "repair", Result: "failed", State: "stopped", Dir: dir, Listen: targetListen, Detail: detail})
+		return fail(launchdActionResult{Action: "repair", Result: "failed", State: "stopped", Dir: plist.Dir, Listen: plist.Listen, Detail: detail})
 	}
 
 	if out, err := s.command("launchctl", "bootstrap", s.domain, s.plist); err != nil {
@@ -876,8 +948,8 @@ func (s *launchdService) repair() (string, error) {
 				Action: "repair",
 				Result: "failed",
 				State:  "disabled",
-				Dir:    dir,
-				Listen: targetListen,
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
 				Detail: fmt.Sprintf("launchctl bootstrap: service is disabled in System Settings > Login Items: %v: %s%s", err, bytes.TrimSpace(out), suffix),
 			})
 		}
@@ -885,8 +957,8 @@ func (s *launchdService) repair() (string, error) {
 			Action: "repair",
 			Result: "failed",
 			State:  "stopped",
-			Dir:    dir,
-			Listen: targetListen,
+			Dir:    plist.Dir,
+			Listen: plist.Listen,
 			Detail: fmt.Sprintf("launchctl bootstrap: %v: %s%s", err, bytes.TrimSpace(out), suffix),
 		})
 	}

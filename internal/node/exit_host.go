@@ -13,8 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -596,26 +594,6 @@ func (h *hostedExit) syncPolicy(ctx context.Context) error {
 
 // drainPoll is how often a drain asks whether the Exit's runs are done.
 const drainPoll = time.Second
-
-// ActiveRuns asks the hosted Exit how many runs are currently active without
-// pausing admission. Returns 0 when the hosted Exit is disabled.
-func (h *hostedExit) ActiveRuns(ctx context.Context) (int, error) {
-	h.mu.Lock()
-	enabled := h.cancel != nil
-	h.mu.Unlock()
-	if !enabled {
-		return 0, nil
-	}
-	s, err := h.ask(ctx, ExitRequest{Command: "active"})
-	if err != nil {
-		return 0, err
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(s))
-	if err != nil || n < 0 {
-		return 0, fmt.Errorf("invalid active run count %q", s)
-	}
-	return n, nil
-}
 
 // Drain has the Exit refuse new runs, as busy, and waits, until ctx ends,
 // for those running to finish: as the Node is about to restart for an

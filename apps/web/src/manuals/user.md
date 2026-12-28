@@ -198,9 +198,9 @@ vandra service repair
 vandra service uninstall
 ```
 
-- `vandra service install [flags]` installs the LaunchAgent using the same
-  flags as `vandra node` (such as `--dir`, `--listen` and `--agents`) and
-  starts it.
+- `vandra service install [flags]` installs the LaunchAgent using a subset
+  of `vandra node` flags (such as `--dir`, `--listen` and `--agents`; run
+  `vandra service install --help` to see supported flags) and starts it.
 - `vandra service status [--dir DIR] [--json]` reports whether the service
   is `running`, `stopped`, `not installed`, `disabled`, in a `crash loop`,
   hitting a `port conflict`, or pointing at a `wrong directory`.
@@ -208,15 +208,19 @@ vandra service uninstall
   and succeeds cleanly if it is already running.
 - `vandra service stop [--dir DIR] [--force] [--json]` stops and unloads
   the service for the current session so macOS will not immediately restart
-  it, while keeping the LaunchAgent installed for your next login. Before
-  stopping, it checks for running work (active turns, background tasks,
-  agent installs or updates, open terminals, hosted Exit runs and Node
-  updates) and refuses if work is running or task status cannot be
-  confirmed. Pass `--force` to stop anyway.
-- `vandra service repair [--dir DIR] [--json]` fixes a damaged or outdated
-  Vandra LaunchAgent definition (such as a moved `vandra` executable path)
-  and resets the crash-loop counter after repeated failures. It does not
-  modify Node data and refuses to overwrite unrecognized plist files.
+  it, while keeping the LaunchAgent installed for your next login. If the
+  service has a running process or its state cannot be confirmed, `stop`
+  refuses because stopping will interrupt active work; confirm and pass
+  `--force` to stop it. If the service is loaded with no running process,
+  `stop` unloads it directly.
+- `vandra service repair [--dir DIR] [--json]` updates an unmodified Vandra
+  LaunchAgent definition when the `vandra` executable path has changed and
+  resets the crash-loop counter. It refuses while the service is running
+  (run `vandra service stop` first), does not modify Node data, and leaves
+  broken, modified, legacy, or unrecognized plist files untouched (back
+  them up, then run `vandra service uninstall` and `vandra service install`).
+  If the service was unloaded, `repair` leaves it stopped; run
+  `vandra service start` afterwards.
 - `vandra service uninstall` stops and removes the LaunchAgent definition
   while leaving your Node data directory and logs intact.
 
@@ -235,10 +239,11 @@ and `vandra service uninstall` are supported. On Linux, run
 running without an active login session.
 
 `vandra service start`, `stop` and `repair` are currently implemented only
-on macOS. On Linux, use `systemctl --user start|stop vandra.service` (or
-re-run `vandra service install` to rewrite the unit). On Windows, use
-`schtasks /Run /TN \Vandra\Node` or `schtasks /End /TN \Vandra\Node` (or
-re-run `vandra service install` to recreate the task).
+on macOS. On Linux, run `systemctl --user start vandra.service` or
+`systemctl --user stop vandra.service` (or re-run `vandra service install`
+to rewrite the unit). On Windows, use `schtasks /Run /TN \Vandra\Node` or
+`schtasks /End /TN \Vandra\Node` (or re-run `vandra service install` to
+recreate the task).
 
 ## What to check first
 

@@ -161,10 +161,6 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 }
 
 func serveControlWithHealth(ctx context.Context, ln net.Listener, pair func() string, appKey func() (string, error), devs *devices, waiting *pairings, owners *nodeOwners, log *slog.Logger, endpointsChanged func(), control func(context.Context, string) (string, error), local *localAPI, health func() HealthInfo) {
-	serveControlWithProbes(ctx, ln, pair, appKey, devs, waiting, owners, log, endpointsChanged, control, local, health, nil)
-}
-
-func serveControlWithProbes(ctx context.Context, ln net.Listener, pair func() string, appKey func() (string, error), devs *devices, waiting *pairings, owners *nodeOwners, log *slog.Logger, endpointsChanged func(), control func(context.Context, string) (string, error), local *localAPI, health func() HealthInfo, activity func(context.Context) ActivityInfo) {
 	var handlers sync.WaitGroup
 	defer handlers.Wait()
 	busy := make(chan struct{}, maxControlConns)
@@ -207,16 +203,6 @@ func serveControlWithProbes(ctx context.Context, ln net.Listener, pair func() st
 				serveLocalCall(ctx, c, strings.TrimPrefix(request, "call "), local.call)
 			case request == "health" && health != nil:
 				b, err := json.Marshal(health())
-				if err != nil {
-					_, _ = fmt.Fprintln(c, "error: "+err.Error())
-					return
-				}
-				_, _ = fmt.Fprintln(c, string(b))
-			case request == "activity" && activity != nil:
-				callCtx, done := context.WithTimeout(ctx, timeout)
-				info := activity(callCtx)
-				done()
-				b, err := json.Marshal(info)
 				if err != nil {
 					_, _ = fmt.Fprintln(c, "error: "+err.Error())
 					return

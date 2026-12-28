@@ -784,34 +784,9 @@ func Run(ctx context.Context, cfg Config) error {
 			Network: hex.EncodeToString(id.Network[:]),
 		}
 	}
-	activity := func(reqCtx context.Context) ActivityInfo {
-		work := application.ActiveWork(reqCtx)
-		info := ActivityInfo{
-			Known:           work.Known,
-			Turns:           work.Turns,
-			Background:      work.Background,
-			AgentOperations: work.AgentOperations,
-			Terminals:       work.Terminals,
-			Updating:        work.Updating,
-			UnknownReasons:  work.UnknownReasons,
-		}
-		if updates != nil && updates.isWorking() {
-			info.Updating = true
-		}
-		if exits, ok := application.ExitHost.(*hostedExit); ok {
-			runs, err := exits.ActiveRuns(reqCtx)
-			if err != nil {
-				info.Known = false
-				info.UnknownReasons = append(info.UnknownReasons, "could not inspect hosted Exit runs")
-			} else {
-				info.ExitRuns = runs
-			}
-		}
-		return info
-	}
 	errs := make(chan error, 4)
 	wg.Go(func() {
-		serveControlWithProbes(ctx, control, func() string {
+		serveControlWithHealth(ctx, control, func() string {
 			links, reach, _, _ := openPairing(true)
 			if reach != "" {
 				links = append(links, "code:"+reach)
@@ -842,7 +817,7 @@ func Run(ctx context.Context, cfg Config) error {
 				blob, err := application.UploadAsDevice(ctx, key, size, digest, r)
 				cfg.Log.Info("control socket upload", "device", key.String()[:12], "bytes", size, "ok", err == nil)
 				return blob, err
-			}}, health, activity)
+			}}, health)
 	})
 	if cfg.OnReady != nil {
 		cfg.OnReady()

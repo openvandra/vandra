@@ -190,12 +190,6 @@ func (m *updateManager) run() {
 	}
 }
 
-func (m *updateManager) isWorking() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.working
-}
-
 func (m *updateManager) CheckUpdate() app.UpdateInfo {
 	m.mu.Lock()
 	if m.working || m.info.State == app.UpdateReady {

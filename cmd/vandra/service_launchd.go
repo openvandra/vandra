@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/openvandra/vandra/internal/node"
@@ -22,15 +23,18 @@ const serviceLabel = "vandra.node"
 
 type launchdService struct {
 	*service
-	plist         string // where the job is defined
-	domain        string // the user's launchd domain, gui/<uid>
-	expectedDir   string // optional --dir passed to service commands
-	asJSON        bool   // optional --json passed to service commands
-	force         bool   // optional --force passed to `service stop`
-	probeHealth   func(dir string) (node.HealthInfo, error)
-	probeActivity func(dir string) (node.ActivityInfo, error)
-	probePort     func(addr string) bool
-	checkExe      func(path string) error
+	plist             string // where the job is defined
+	domain            string // the user's launchd domain, gui/<uid>
+	expectedDir       string // optional --dir passed to service commands
+	asJSON            bool   // optional --json passed to service commands
+	force             bool   // optional --force passed to `service stop`
+	probeHealth       func(dir string) (node.HealthInfo, error)
+	probePort         func(addr string) bool
+	checkExe          func(path string) error
+	startWaitTimeout  time.Duration
+	startPollInterval time.Duration
+	now               func() time.Time
+	sleep             func(time.Duration)
 }
 
 type launchdStatus struct {
@@ -47,13 +51,16 @@ type launchdStatus struct {
 func newLaunchdService(s *service, home string) *launchdService {
 	s.logs = filepath.Join(home, "Library", "Logs", "Vandra")
 	return &launchdService{
-		service:       s,
-		plist:         filepath.Join(home, "Library", "LaunchAgents", serviceLabel+".plist"),
-		domain:        "gui/" + strconv.Itoa(os.Getuid()),
-		probeHealth:   node.Health,
-		probeActivity: node.Activity,
-		probePort:     tcpPortInUse,
-		checkExe:      checkServiceExe,
+		service:           s,
+		plist:             filepath.Join(home, "Library", "LaunchAgents", serviceLabel+".plist"),
+		domain:            "gui/" + strconv.Itoa(os.Getuid()),
+		probeHealth:       node.Health,
+		probePort:         tcpPortInUse,
+		checkExe:          checkServiceExe,
+		startWaitTimeout:  5 * time.Second,
+		startPollInterval: 100 * time.Millisecond,
+		now:               time.Now,
+		sleep:             time.Sleep,
 	}
 }
 
@@ -162,7 +169,7 @@ func (s *launchdService) status() (string, error) {
 }
 
 func (s *launchdService) inspectStatus() launchdStatus {
-	plistBytes, plistErr := os.ReadFile(s.plist)
+	plistBytes, _, plistErr := readRegularFile(s.plist)
 	hasPlist := plistErr == nil
 
 	printOut, printErr := s.command("launchctl", "print", s.domain+"/"+serviceLabel)
@@ -370,28 +377,13 @@ func (s *launchdService) inspectStatus() launchdStatus {
 		}
 	}
 
-	if hasRunState && (runState.StoppedForFailures || runState.ConsecutiveFailures >= 2) {
-		detail := fmt.Sprintf("failed %d times in a row", runState.ConsecutiveFailures)
-		if runState.StoppedForFailures {
-			detail = fmt.Sprintf("automatic restarts stopped after %d consecutive failures", runState.ConsecutiveFailures)
-		}
-		if runState.LastFailureError != "" {
-			detail += ": " + runState.LastFailureError
-		}
+	if crashLoop, detail := isLaunchdCrashLoop(hasRunState, runState, loaded, info); crashLoop {
 		return launchdStatus{
 			State:    "crash loop",
 			Dir:      cmp.Or(plist.Dir, runState.Dir),
 			Listen:   listen,
 			Failures: runState.ConsecutiveFailures,
 			Detail:   detail,
-		}
-	}
-	if !hasRunState && loaded && info.hasExit && info.lastExit != 0 && info.runs >= 2 {
-		return launchdStatus{
-			State:  "crash loop",
-			Dir:    plist.Dir,
-			Listen: listen,
-			Detail: fmt.Sprintf("no failure state recorded; launchd observed %d total runs, last exit code %s", info.runs, cmp.Or(info.lastExitRaw, strconv.Itoa(info.lastExit))),
 		}
 	}
 

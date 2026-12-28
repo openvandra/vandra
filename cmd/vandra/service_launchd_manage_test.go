@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/openvandra/vandra/internal/node"
 )
@@ -27,9 +29,11 @@ func makeManagedLaunchdTestService(t *testing.T, dataDir string) (*launchdServic
 		"--agents", "auto", "--invite=false", "--log", filepath.Join(l.logs, "node.log"),
 	}
 	l.checkExe = checkServiceExe
-	l.probeActivity = func(string) (node.ActivityInfo, error) {
-		return node.ActivityInfo{Known: true}, nil
-	}
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	l.startWaitTimeout = 300 * time.Millisecond
+	l.startPollInterval = 100 * time.Millisecond
+	l.now = func() time.Time { return now }
+	l.sleep = func(d time.Duration) { now = now.Add(d) }
 	return l, exePath
 }
 
@@ -47,7 +51,7 @@ func makeShortDataDir(t *testing.T) string {
 	return dir
 }
 
-func TestLaunchdStartIdempotentAndGuardrails(t *testing.T) {
+func TestLaunchdStartIdempotentConfirmationAndGuardrails(t *testing.T) {
 	dataDir := makeShortDataDir(t)
 
 	t.Run("not installed", func(t *testing.T) {
@@ -72,30 +76,35 @@ func TestLaunchdStartIdempotentAndGuardrails(t *testing.T) {
 		}
 	})
 
-	t.Run("bootstrap when stopped and idempotent when already running", func(t *testing.T) {
+	t.Run("bootstrap waits until running and repeated start is idempotent", func(t *testing.T) {
 		l, _ := makeManagedLaunchdTestService(t, dataDir)
 		installFakePlist(t, l)
-		running := false
+		bootstrapped := false
+		pollsAfterBootstrap := 0
 		var calls []string
 		l.command = func(name string, args ...string) ([]byte, error) {
 			calls = append(calls, name+" "+strings.Join(args, " "))
 			switch args[0] {
 			case "print":
-				if running {
-					return []byte("state = running\npid = 4321\n"), nil
+				if !bootstrapped {
+					return []byte("Could not find service"), errors.New("exit 113")
 				}
-				return []byte("Could not find service"), errors.New("exit 113")
+				pollsAfterBootstrap++
+				if pollsAfterBootstrap < 2 {
+					return []byte("state = waiting\n"), nil
+				}
+				return []byte("state = running\npid = 4321\n"), nil
 			case "print-disabled":
 				return []byte("disabled services = {\n}\n"), nil
 			case "bootstrap":
-				running = true
+				bootstrapped = true
 				return nil, nil
 			default:
 				return nil, nil
 			}
 		}
 		l.probeHealth = func(dir string) (node.HealthInfo, error) {
-			if !running {
+			if pollsAfterBootstrap < 2 {
 				return node.HealthInfo{}, errors.New("not running")
 			}
 			return node.HealthInfo{
@@ -108,8 +117,8 @@ func TestLaunchdStartIdempotentAndGuardrails(t *testing.T) {
 		if err != nil {
 			t.Fatalf("first start: %v", err)
 		}
-		if !strings.HasPrefix(out, "started: running, pid 4321") {
-			t.Fatalf("first start output = %q", out)
+		if !strings.HasPrefix(out, "started: running, pid 4321") || pollsAfterBootstrap != 2 {
+			t.Fatalf("first start output = %q, polls = %d", out, pollsAfterBootstrap)
 		}
 
 		// Second start is idempotent and does not invoke bootstrap or kickstart.
@@ -130,6 +139,32 @@ func TestLaunchdStartIdempotentAndGuardrails(t *testing.T) {
 			if strings.Contains(c, "bootstrap") || strings.Contains(c, "kickstart") {
 				t.Fatalf("repeated start unexpectedly ran %q", c)
 			}
+		}
+	})
+
+	t.Run("fails when service never confirms running after bootstrap", func(t *testing.T) {
+		l, _ := makeManagedLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		bootstrapped := false
+		l.command = func(name string, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "print":
+				if bootstrapped {
+					return []byte("state = waiting\n"), nil
+				}
+				return []byte("Could not find service"), errors.New("exit 113")
+			case "print-disabled":
+				return []byte("disabled services = {\n}\n"), nil
+			case "bootstrap":
+				bootstrapped = true
+				return nil, nil
+			default:
+				return nil, nil
+			}
+		}
+		out, err := l.start()
+		if err == nil || !strings.Contains(err.Error(), "did not confirm running") {
+			t.Fatalf("unconfirmed start: out=%q err=%v", out, err)
 		}
 	})
 
@@ -167,27 +202,70 @@ func TestLaunchdStartIdempotentAndGuardrails(t *testing.T) {
 		}
 	})
 
-	t.Run("refuses crash loop, disabled, dir mismatch, missing exe, app owner, and port conflict", func(t *testing.T) {
-		// Crash loop halted
+	t.Run("refuses all crash-loop forms, corrupt state, wrong label, disabled, dir mismatch, missing exe, app owner, port conflict", func(t *testing.T) {
+		// 1. ConsecutiveFailures >= 2 (same rule as status, even before StoppedForFailures)
 		l, _ := makeManagedLaunchdTestService(t, dataDir)
 		installFakePlist(t, l)
+		kickstarted := false
 		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "kickstart" || args[0] == "bootstrap" {
+				kickstarted = true
+			}
 			if args[0] == "print" {
-				return []byte("state = not running\n"), nil
+				return []byte("state = waiting\n"), nil
 			}
 			return []byte("disabled services = {\n}\n"), nil
 		}
-		if err := writeLaunchdRunState(filepath.Join(l.logs, launchdStateFile), launchdRunState{
-			Dir: dataDir, ConsecutiveFailures: 5, StoppedForFailures: true, LastFailureKind: failureCrashed,
+		statePath := filepath.Join(l.logs, launchdStateFile)
+		if err := writeLaunchdRunState(statePath, launchdRunState{
+			Dir: dataDir, ConsecutiveFailures: 2, LastFailureKind: failureCrashed,
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := l.start(); err == nil || !strings.Contains(err.Error(), "service repair") {
-			t.Fatalf("crash loop start err = %v, want hint to repair", err)
+		if _, err := l.start(); err == nil || kickstarted || !strings.Contains(err.Error(), "service repair") {
+			t.Fatalf("2-failure crash loop start: err=%v kickstarted=%v", err, kickstarted)
 		}
-		_ = os.Remove(filepath.Join(l.logs, launchdStateFile))
 
-		// Disabled by macOS
+		// 2. Corrupted state JSON refuses and hints repair
+		if err := os.WriteFile(statePath, []byte("{corrupt"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.start(); err == nil || kickstarted || !strings.Contains(err.Error(), "service repair") {
+			t.Fatalf("corrupt state start: err=%v kickstarted=%v", err, kickstarted)
+		}
+		_ = os.Remove(statePath)
+
+		// 3. Pre-main crash loop without state file (launchd runs >= 2 and non-zero exit)
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "kickstart" || args[0] == "bootstrap" {
+				kickstarted = true
+			}
+			if args[0] == "print" {
+				return []byte("state = waiting\nruns = 3\nlast exit code = 6: Abort trap: 6\n"), nil
+			}
+			return []byte("disabled services = {\n}\n"), nil
+		}
+		if _, err := l.start(); err == nil || kickstarted || !strings.Contains(err.Error(), "service repair") {
+			t.Fatalf("pre-main crash loop start: err=%v kickstarted=%v", err, kickstarted)
+		}
+
+		// 4. Wrong Label in plist is refused
+		wrongLabel := strings.Replace(string(l.definition()), "<string>"+serviceLabel+"</string>", "<string>com.example.other</string>", 1)
+		if err := os.WriteFile(l.plist, []byte(wrongLabel), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "print" {
+				return []byte("Could not find service"), errors.New("exit 113")
+			}
+			return []byte("disabled services = {\n}\n"), nil
+		}
+		if _, err := l.start(); err == nil || !strings.Contains(err.Error(), "label") {
+			t.Fatalf("wrong label start err = %v", err)
+		}
+		installFakePlist(t, l)
+
+		// 5. Disabled by macOS
 		l.command = func(name string, args ...string) ([]byte, error) {
 			if args[0] == "print" {
 				return []byte("Could not find service"), errors.New("exit 113")
@@ -204,21 +282,21 @@ func TestLaunchdStartIdempotentAndGuardrails(t *testing.T) {
 			return []byte("disabled services = {\n}\n"), nil
 		}
 
-		// --dir mismatch
+		// 6. --dir mismatch
 		l.expectedDir = filepath.Join(filepath.Dir(dataDir), "other")
 		if _, err := l.start(); err == nil || !strings.Contains(err.Error(), "expected") {
 			t.Fatalf("dir mismatch start err = %v", err)
 		}
 		l.expectedDir = ""
 
-		// Missing executable
-		l.checkExe = func(path string) error { return errors.New("executable missing") }
+		// 7. Missing executable
+		l.checkExe = func(string) error { return errors.New("executable missing") }
 		if _, err := l.start(); err == nil || !strings.Contains(err.Error(), "service repair") {
 			t.Fatalf("missing exe start err = %v", err)
 		}
 		l.checkExe = checkServiceExe
 
-		// Directory occupied by app
+		// 8. Directory occupied by app
 		l.probeHealth = func(dir string) (node.HealthInfo, error) {
 			return node.HealthInfo{Status: "ok", Runner: node.RunnerApp, PID: 777, Dir: dir}, nil
 		}
@@ -227,7 +305,7 @@ func TestLaunchdStartIdempotentAndGuardrails(t *testing.T) {
 		}
 		l.probeHealth = func(string) (node.HealthInfo, error) { return node.HealthInfo{}, errors.New("not running") }
 
-		// Port conflict
+		// 9. Port conflict
 		l.probePort = func(string) bool { return true }
 		if _, err := l.start(); err == nil || !strings.Contains(err.Error(), "already in use") {
 			t.Fatalf("port conflict start err = %v", err)
@@ -235,7 +313,7 @@ func TestLaunchdStartIdempotentAndGuardrails(t *testing.T) {
 	})
 }
 
-func TestLaunchdStopIdempotentTaskGuardsAndForce(t *testing.T) {
+func TestLaunchdStopForceIdleUncertainAndIdempotent(t *testing.T) {
 	dataDir := makeShortDataDir(t)
 
 	setupRunning := func(t *testing.T) (*launchdService, *[]string, *bool) {
@@ -259,28 +337,22 @@ func TestLaunchdStopIdempotentTaskGuardsAndForce(t *testing.T) {
 				return nil, nil
 			}
 		}
-		l.probeHealth = func(dir string) (node.HealthInfo, error) {
-			return node.HealthInfo{Status: "ok", Runner: node.RunnerService, PID: 4321, Dir: dir}, nil
-		}
 		return l, &calls, &loaded
 	}
 
-	t.Run("refuses when tasks are running", func(t *testing.T) {
+	t.Run("refuses running service without --force", func(t *testing.T) {
 		l, calls, loaded := setupRunning(t)
-		l.probeActivity = func(string) (node.ActivityInfo, error) {
-			return node.ActivityInfo{Known: true, Turns: 2, Background: 1}, nil
-		}
 		l.asJSON = true
 		raw, err := l.stop()
 		if err == nil || !*loaded {
-			t.Fatalf("stop did not refuse busy service: err=%v loaded=%v", err, *loaded)
+			t.Fatalf("stop did not refuse running service: err=%v loaded=%v", err, *loaded)
 		}
 		var res launchdActionResult
 		if uErr := json.Unmarshal([]byte(raw), &res); uErr != nil {
 			t.Fatalf("json: %v: %s", uErr, raw)
 		}
-		if res.Result != "refused" || res.Activity == nil || res.Activity.Turns != 2 || !strings.Contains(res.Detail, "--force") {
-			t.Fatalf("busy refusal = %+v", res)
+		if res.Result != "refused" || res.State != "running" || res.PID != 4321 || !strings.Contains(res.Detail, "--force") {
+			t.Fatalf("running refusal = %+v", res)
 		}
 		for _, c := range *calls {
 			if strings.Contains(c, "bootout") || strings.Contains(c, "disable") {
@@ -289,60 +361,20 @@ func TestLaunchdStopIdempotentTaskGuardsAndForce(t *testing.T) {
 		}
 	})
 
-	t.Run("refuses when task status is uncertain or unavailable", func(t *testing.T) {
-		cases := []struct {
-			name  string
-			probe func(string) (node.ActivityInfo, error)
-		}{
-			{
-				name: "known false with zero counts",
-				probe: func(string) (node.ActivityInfo, error) {
-					return node.ActivityInfo{Known: false, UnknownReasons: []string{"background task status is not yet loaded"}}, nil
-				},
-			},
-			{
-				name: "older node unsupported",
-				probe: func(string) (node.ActivityInfo, error) {
-					return node.ActivityInfo{}, node.ErrActivityUnsupported
-				},
-			},
-			{
-				name: "socket unreachable",
-				probe: func(string) (node.ActivityInfo, error) {
-					return node.ActivityInfo{}, errors.New("connection refused")
-				},
-			},
-		}
-		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
-				l, calls, loaded := setupRunning(t)
-				l.probeActivity = tc.probe
-				if _, err := l.stop(); err == nil || !*loaded || !strings.Contains(err.Error(), "--force") {
-					t.Fatalf("uncertain stop: err=%v loaded=%v", err, *loaded)
-				}
-				for _, c := range *calls {
-					if strings.Contains(c, "bootout") {
-						t.Fatalf("uncertain stop ran %q", c)
-					}
-				}
-			})
-		}
-	})
-
-	t.Run("stops cleanly when idle, keeps plist intact, never disables, and is repeatable", func(t *testing.T) {
-		l, calls, _ := setupRunning(t)
+	t.Run("stops running service with --force, keeps plist, never disables, and is repeatable", func(t *testing.T) {
+		l, calls, loaded := setupRunning(t)
 		origPlist, err := os.ReadFile(l.plist)
 		if err != nil {
 			t.Fatal(err)
 		}
+		l.force = true
 		out, err := l.stop()
-		if err != nil {
-			t.Fatalf("idle stop: %v", err)
+		if err != nil || *loaded {
+			t.Fatalf("forced stop: out=%q err=%v loaded=%v", out, err, *loaded)
 		}
 		if !strings.HasPrefix(out, "stopped:") || !strings.Contains(out, "next login") {
-			t.Fatalf("idle stop output = %q", out)
+			t.Fatalf("forced stop output = %q", out)
 		}
-		// Plist must remain untouched so the service starts at next login.
 		afterPlist, err := os.ReadFile(l.plist)
 		if err != nil || string(afterPlist) != string(origPlist) {
 			t.Fatalf("stop modified or removed plist: err=%v", err)
@@ -353,8 +385,9 @@ func TestLaunchdStopIdempotentTaskGuardsAndForce(t *testing.T) {
 			}
 		}
 
-		// Repeated stop is idempotent and succeeds without running bootout again.
+		// Repeated stop when confirmed not loaded returns already stopped without bootout.
 		*calls = nil
+		l.force = false
 		l.asJSON = true
 		raw, err := l.stop()
 		if err != nil {
@@ -374,15 +407,72 @@ func TestLaunchdStopIdempotentTaskGuardsAndForce(t *testing.T) {
 		}
 	})
 
-	t.Run("force overrides busy and uncertain task status", func(t *testing.T) {
-		l, _, loaded := setupRunning(t)
-		l.probeActivity = func(string) (node.ActivityInfo, error) {
-			return node.ActivityInfo{}, errors.New("timed out")
+	t.Run("unloads directly without --force when loaded with confirmed idle state", func(t *testing.T) {
+		for _, idleState := range []string{"not running", "waiting"} {
+			l, _ := makeManagedLaunchdTestService(t, dataDir)
+			installFakePlist(t, l)
+			bootedOut := false
+			l.command = func(name string, args ...string) ([]byte, error) {
+				switch args[0] {
+				case "print":
+					return []byte("state = " + idleState + "\nruns = 2\nlast exit code = 1\n"), nil
+				case "bootout":
+					bootedOut = true
+					return nil, nil
+				default:
+					return nil, nil
+				}
+			}
+			out, err := l.stop()
+			if err != nil || !bootedOut || !strings.HasPrefix(out, "stopped:") {
+				t.Fatalf("idle (%s) stop: out=%q err=%v bootedOut=%v", idleState, out, err, bootedOut)
+			}
 		}
+	})
+
+	t.Run("launchctl print failure is never reported as already stopped, with or without --force", func(t *testing.T) {
+		for _, force := range []bool{false, true} {
+			l, _ := makeManagedLaunchdTestService(t, dataDir)
+			installFakePlist(t, l)
+			bootedOut := false
+			l.force = force
+			l.command = func(name string, args ...string) ([]byte, error) {
+				if args[0] == "bootout" {
+					bootedOut = true
+				}
+				return []byte("Operation not permitted"), errors.New("exit 1")
+			}
+			l.asJSON = true
+			raw, err := l.stop()
+			if err == nil || bootedOut {
+				t.Fatalf("force=%v print error: err=%v bootedOut=%v raw=%s", force, err, bootedOut, raw)
+			}
+			var res launchdActionResult
+			if err := json.Unmarshal([]byte(raw), &res); err != nil {
+				t.Fatal(err)
+			}
+			if res.Result == "already stopped" || res.Result == "stopped" {
+				t.Fatalf("force=%v print error falsely reported stopped: %+v", force, res)
+			}
+		}
+	})
+
+	t.Run("unreadable launchctl print state refuses without --force and reports bootout error with --force", func(t *testing.T) {
+		l, _ := makeManagedLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "print" {
+				return []byte("unexpected format without state line\n"), nil
+			}
+			return []byte("Boot-out failed: 3: No such process"), errors.New("exit 3")
+		}
+		if _, err := l.stop(); err == nil || !strings.Contains(err.Error(), "--force") {
+			t.Fatalf("unreadable stop without force: err=%v", err)
+		}
+		// With --force, a bootout failure (even not-loaded after unreadable print) reports error rather than already stopped.
 		l.force = true
-		out, err := l.stop()
-		if err != nil || *loaded || !strings.Contains(out, "--force") {
-			t.Fatalf("forced stop: out=%q err=%v loaded=%v", out, err, *loaded)
+		if _, err := l.stop(); err == nil {
+			t.Fatal("unreadable stop with --force and failing bootout must return error")
 		}
 	})
 
@@ -393,53 +483,46 @@ func TestLaunchdStopIdempotentTaskGuardsAndForce(t *testing.T) {
 			t.Fatalf("dir mismatch stop: err=%v loaded=%v", err, *loaded)
 		}
 	})
-
-	t.Run("refuses PID mismatch as uncertain", func(t *testing.T) {
-		l, _, loaded := setupRunning(t)
-		l.probeHealth = func(dir string) (node.HealthInfo, error) {
-			return node.HealthInfo{Status: "ok", Runner: node.RunnerManual, PID: 9999, Dir: dir}, nil
-		}
-		if _, err := l.stop(); err == nil || !*loaded || !strings.Contains(err.Error(), "--force") {
-			t.Fatalf("PID mismatch stop: err=%v loaded=%v", err, *loaded)
-		}
-	})
-
-	t.Run("unloads loaded waiting job cleanly", func(t *testing.T) {
-		l, _ := makeManagedLaunchdTestService(t, dataDir)
-		installFakePlist(t, l)
-		bootedOut := false
-		l.command = func(name string, args ...string) ([]byte, error) {
-			switch args[0] {
-			case "print":
-				return []byte("state = waiting\nruns = 2\nlast exit code = 1\n"), nil
-			case "bootout":
-				bootedOut = true
-				return nil, nil
-			default:
-				return nil, nil
-			}
-		}
-		out, err := l.stop()
-		if err != nil || !bootedOut || !strings.HasPrefix(out, "stopped:") {
-			t.Fatalf("waiting stop: out=%q err=%v bootedOut=%v", out, err, bootedOut)
-		}
-	})
 }
 
-func TestLaunchdRepairOwnFilesRollbackAndForeignRefusal(t *testing.T) {
+func TestLaunchdRepairStrictOwnershipPermissionsRollbackAndNoAutoStart(t *testing.T) {
 	dataDir := makeShortDataDir(t)
 	sentinel := filepath.Join(dataDir, "identity.json")
 	if err := os.WriteFile(sentinel, []byte(`{"id":"keep"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Run("refuses unrecognized plists and symlinks without modifying them", func(t *testing.T) {
+	t.Run("refuses running service and tells user to stop first", func(t *testing.T) {
+		l, newExe := makeManagedLaunchdTestService(t, dataDir)
+		l.exe = "/old/vandra"
+		installFakePlist(t, l)
+		l.exe = newExe
+		bootedOut := false
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "bootout" || args[0] == "bootstrap" {
+				bootedOut = true
+			}
+			return []byte("state = running\npid = 4321\n"), nil
+		}
+		if _, err := l.repair(); err == nil || bootedOut || !strings.Contains(err.Error(), "vandra service stop") {
+			t.Fatalf("running repair: err=%v bootedOut=%v", err, bootedOut)
+		}
+	})
+
+	t.Run("refuses broken, modified, legacy, custom KeepAlive, custom log, foreign, and symlink plists without modifying them", func(t *testing.T) {
+		baseSvc, _ := makeManagedLaunchdTestService(t, dataDir)
+		validDef := string(baseSvc.definition())
+		cut := strings.Index(validDef, "<key>KeepAlive</key>")
+
 		cases := map[string]string{
 			"plain text":    "not a plist at all\n",
-			"foreign label": `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>com.example.other</string><key>ProgramArguments</key><array><string>/usr/bin/true</string></array></dict></plist>`,
-			"custom script": `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>vandra.node</string><key>ProgramArguments</key><array><string>/usr/local/bin/my-wrapper.sh</string><string>node</string></array></dict></plist>`,
-			"unknown key":   `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>vandra.node</string><key>WorkingDirectory</key><string>/tmp</string><key>ProgramArguments</key><array><string>/opt/vandra</string><string>node</string></array><key>EnvironmentVariables</key><dict><key>VANDRA_SERVICE</key><string>launchd</string></dict></dict></plist>`,
-			"custom env":    `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>vandra.node</string><key>ProgramArguments</key><array><string>/opt/vandra</string><string>node</string><string>--dir</string><string>/tmp/d</string></array><key>EnvironmentVariables</key><dict><key>VANDRA_SERVICE</key><string>launchd</string><key>HTTP_PROXY</key><string>http://127.0.0.1:8080</string></dict></dict></plist>`,
+			"truncated":     validDef[:cut],
+			"legacy":        strings.Replace(validDef, "\t\t<key>VANDRA_SERVICE</key>\n\t\t<string>launchd</string>\n", "", 1),
+			"foreign label": strings.Replace(validDef, "<string>"+serviceLabel+"</string>", "<string>com.example.other</string>", 1),
+			"custom env":    strings.Replace(validDef, "<key>VANDRA_SERVICE</key>", "<key>HTTP_PROXY</key>\n\t\t<string>http://127.0.0.1:8080</string>\n\t\t<key>VANDRA_SERVICE</key>", 1),
+			"custom keep":   strings.Replace(validDef, "<key>SuccessfulExit</key>\n\t\t<false/>", "<key>PathState</key>\n\t\t<dict/>", 1),
+			"extra key":     strings.Replace(validDef, "<key>RunAtLoad</key>", "<key>WorkingDirectory</key>\n\t<string>/tmp</string>\n\t<key>RunAtLoad</key>", 1),
+			"custom log":    strings.Replace(validDef, filepath.Join(baseSvc.logs, "node.log"), sentinel, 1),
 		}
 		for name, content := range cases {
 			t.Run(name, func(t *testing.T) {
@@ -453,17 +536,17 @@ func TestLaunchdRepairOwnFilesRollbackAndForeignRefusal(t *testing.T) {
 				l.command = func(name string, args ...string) ([]byte, error) {
 					return []byte("Could not find service"), errors.New("exit 113")
 				}
-				if _, err := l.repair(); err == nil || !strings.Contains(err.Error(), "unrecognized") {
-					t.Fatalf("%s: repair err = %v, want unrecognized refusal", name, err)
+				if _, err := l.repair(); err == nil || !strings.Contains(err.Error(), "uninstall") {
+					t.Fatalf("%s: repair err = %v, want backup/uninstall/install refusal", name, err)
 				}
 				got, err := os.ReadFile(l.plist)
 				if err != nil || string(got) != content {
-					t.Fatalf("%s: repair modified unrecognized file", name)
+					t.Fatalf("%s: repair modified file", name)
 				}
 			})
 		}
 
-		// Symlink plist must also be refused.
+		// Symlink plist must be refused.
 		l, _ := makeManagedLaunchdTestService(t, dataDir)
 		if err := os.MkdirAll(filepath.Dir(l.plist), 0o755); err != nil {
 			t.Fatal(err)
@@ -478,12 +561,12 @@ func TestLaunchdRepairOwnFilesRollbackAndForeignRefusal(t *testing.T) {
 		l.command = func(name string, args ...string) ([]byte, error) {
 			return []byte("Could not find service"), errors.New("exit 113")
 		}
-		if _, err := l.repair(); err == nil || !strings.Contains(err.Error(), "non-regular") {
-			t.Fatalf("symlink repair err = %v, want non-regular refusal", err)
+		if _, err := l.repair(); err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("symlink repair err = %v", err)
 		}
 	})
 
-	t.Run("repairs moved binary path and crash loop while preserving flags and Node data", func(t *testing.T) {
+	t.Run("unloaded service: repairs moved exe and crash state, preserves mode 0600, does not auto-start, leaves Node data untouched", func(t *testing.T) {
 		l, newExe := makeManagedLaunchdTestService(t, dataDir)
 		l.args = []string{
 			"node", "--dir", dataDir, "--listen", "127.0.0.1:7890",
@@ -491,6 +574,9 @@ func TestLaunchdRepairOwnFilesRollbackAndForeignRefusal(t *testing.T) {
 		}
 		l.exe = "/old/moved/vandra"
 		installFakePlist(t, l)
+		if err := os.Chmod(l.plist, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		l.exe = newExe
 
 		statePath := filepath.Join(l.logs, launchdStateFile)
@@ -501,30 +587,13 @@ func TestLaunchdRepairOwnFilesRollbackAndForeignRefusal(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		bootstrapped := false
+		var calls []string
 		l.command = func(name string, args ...string) ([]byte, error) {
-			switch args[0] {
-			case "print":
-				if bootstrapped {
-					return []byte("state = running\npid = 5555\n"), nil
-				}
-				return []byte("state = not running\n"), nil
-			case "print-disabled":
-				return []byte("disabled services = {\n}\n"), nil
-			case "bootout":
-				return nil, nil
-			case "bootstrap":
-				bootstrapped = true
-				return nil, nil
-			default:
-				return nil, nil
+			calls = append(calls, name+" "+strings.Join(args, " "))
+			if args[0] == "print" {
+				return []byte("Could not find service"), errors.New("exit 113")
 			}
-		}
-		l.probeHealth = func(dir string) (node.HealthInfo, error) {
-			if !bootstrapped {
-				return node.HealthInfo{}, errors.New("not running")
-			}
-			return node.HealthInfo{Status: "ok", Runner: node.RunnerService, PID: 5555, Version: "0.9.5", Dir: dir, Listen: "127.0.0.1:7890"}, nil
+			return []byte("disabled services = {\n}\n"), nil
 		}
 
 		l.asJSON = true
@@ -536,8 +605,20 @@ func TestLaunchdRepairOwnFilesRollbackAndForeignRefusal(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &res); err != nil {
 			t.Fatal(err)
 		}
-		if res.Result != "repaired" || res.State != "running" || res.PID != 5555 || len(res.Changes) < 2 {
-			t.Fatalf("repair result = %+v", res)
+		if res.Result != "repaired" || res.State != "stopped" || !strings.Contains(res.Detail, "vandra service start") {
+			t.Fatalf("unloaded repair result = %+v", res)
+		}
+		for _, c := range calls {
+			if strings.Contains(c, "bootstrap") || strings.Contains(c, "bootout") {
+				t.Fatalf("unloaded repair must not auto-start or reload: %q", c)
+			}
+		}
+		fi, err := os.Stat(l.plist)
+		if err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("repaired plist permissions = %v, want 0600", fi.Mode().Perm())
+		}
+		if _, err := os.Stat(filepath.Join(l.logs, "launchd.log")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("repair created unexpected launchd.log: %v", err)
 		}
 		if _, err := os.Stat(statePath); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("crash state not removed: %v", err)
@@ -547,32 +628,15 @@ func TestLaunchdRepairOwnFilesRollbackAndForeignRefusal(t *testing.T) {
 			t.Fatal(err)
 		}
 		parsed, err := parseLaunchdPlist(repairedBytes)
-		if err != nil {
-			t.Fatalf("repaired plist invalid: %v", err)
+		if err != nil || parsed.Args[0] != newExe || !strings.Contains(string(repairedBytes), "<string>--lan</string>") {
+			t.Fatalf("repaired plist = %+v, err=%v", parsed, err)
 		}
-		if parsed.Args[0] != newExe || parsed.Listen != "127.0.0.1:7890" || !parsed.HasServiceMarker {
-			t.Fatalf("repaired plist = %+v", parsed)
-		}
-		if !strings.Contains(string(repairedBytes), "<string>--lan</string>") {
-			t.Fatalf("repair dropped --lan flag:\n%s", repairedBytes)
-		}
-		// Node data must remain completely untouched.
 		gotSentinel, err := os.ReadFile(sentinel)
 		if err != nil || string(gotSentinel) != `{"id":"keep"}` {
 			t.Fatalf("repair touched Node data: %q, %v", gotSentinel, err)
 		}
 
-		// Running repair again on a healthy service is a no-op (does not restart).
-		restarted := false
-		l.command = func(name string, args ...string) ([]byte, error) {
-			if args[0] == "bootout" || args[0] == "bootstrap" {
-				restarted = true
-			}
-			if args[0] == "print" {
-				return []byte("state = running\npid = 5555\n"), nil
-			}
-			return []byte("disabled services = {\n}\n"), nil
-		}
+		// Second repair finds nothing to fix and returns unchanged.
 		raw, err = l.repair()
 		if err != nil {
 			t.Fatalf("second repair: %v", err)
@@ -581,67 +645,18 @@ func TestLaunchdRepairOwnFilesRollbackAndForeignRefusal(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &res); err != nil {
 			t.Fatal(err)
 		}
-		if res.Result != "unchanged" || restarted {
-			t.Fatalf("second repair = %+v, restarted=%v", res, restarted)
+		if res.Result != "unchanged" {
+			t.Fatalf("second repair = %+v, want unchanged", res)
 		}
 	})
 
-	t.Run("repairs truncated Vandra plist", func(t *testing.T) {
-		l, newExe := makeManagedLaunchdTestService(t, dataDir)
-		full := string(l.definition())
-		cut := strings.Index(full, "<key>KeepAlive</key>")
-		if cut <= 0 {
-			t.Fatal("unexpected plist layout")
-		}
-		if err := os.MkdirAll(filepath.Dir(l.plist), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(l.plist, []byte(full[:cut]), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		bootstrapped := false
-		l.command = func(name string, args ...string) ([]byte, error) {
-			switch args[0] {
-			case "print":
-				if bootstrapped {
-					return []byte("state = running\npid = 6001\n"), nil
-				}
-				return []byte("Could not find service"), errors.New("exit 113")
-			case "print-disabled":
-				return []byte("disabled services = {\n}\n"), nil
-			case "bootout":
-				return []byte("Boot-out failed: 3: No such process"), errors.New("exit 3")
-			case "bootstrap":
-				bootstrapped = true
-				return nil, nil
-			default:
-				return nil, nil
-			}
-		}
-		l.probeHealth = func(dir string) (node.HealthInfo, error) {
-			if !bootstrapped {
-				return node.HealthInfo{}, errors.New("not running")
-			}
-			return node.HealthInfo{Status: "ok", Runner: node.RunnerService, PID: 6001, Dir: dir}, nil
-		}
-		out, err := l.repair()
-		if err != nil || !strings.Contains(out, "rebuilt corrupted service definition") {
-			t.Fatalf("truncated repair: out=%q err=%v", out, err)
-		}
-		repaired, err := os.ReadFile(l.plist)
-		if err != nil {
-			t.Fatal(err)
-		}
-		parsed, err := parseLaunchdPlist(repaired)
-		if err != nil || parsed.Args[0] != newExe || !sameResolvedPath(parsed.Dir, dataDir) {
-			t.Fatalf("rebuilt plist = %+v, err=%v", parsed, err)
-		}
-	})
-
-	t.Run("rolls back plist, crash state, and loaded job when bootstrap fails", func(t *testing.T) {
+	t.Run("loaded idle service: reloads and rolls back plist, permissions, crash state, and loaded job on bootstrap failure", func(t *testing.T) {
 		l, newExe := makeManagedLaunchdTestService(t, dataDir)
 		l.exe = "/old/moved/vandra"
 		installFakePlist(t, l)
+		if err := os.Chmod(l.plist, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		origPlist, err := os.ReadFile(l.plist)
 		if err != nil {
 			t.Fatal(err)
@@ -686,12 +701,79 @@ func TestLaunchdRepairOwnFilesRollbackAndForeignRefusal(t *testing.T) {
 		if err != nil || string(gotPlist) != string(origPlist) {
 			t.Fatal("failed repair did not restore original plist")
 		}
+		if fi, err := os.Stat(l.plist); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("rollback changed plist permissions to %v", fi.Mode().Perm())
+		}
 		gotState, err := os.ReadFile(statePath)
 		if err != nil || string(gotState) != string(origState) {
 			t.Fatal("failed repair did not restore original crash state")
 		}
 		if bootstraps != 2 {
 			t.Fatalf("rollback did not reload previous service: bootstraps=%d", bootstraps)
+		}
+	})
+
+	t.Run("rollback skips reload and preserves concurrently replaced plist", func(t *testing.T) {
+		l, newExe := makeManagedLaunchdTestService(t, dataDir)
+		l.exe = "/old/moved/vandra"
+		installFakePlist(t, l)
+		l.exe = newExe
+
+		concurrentContent := []byte("concurrent custom plist\n")
+		bootstraps := 0
+		l.command = func(name string, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "print":
+				return []byte("state = not running\n"), nil
+			case "print-disabled":
+				return []byte("disabled services = {\n}\n"), nil
+			case "bootout":
+				// Simulate another process replacing the plist after repair wrote it.
+				_ = writeFileAtomic(l.plist, concurrentContent, 0o644)
+				return nil, nil
+			case "bootstrap":
+				bootstraps++
+				return []byte("Bootstrap failed: 5: Input/output error"), errors.New("exit 5")
+			default:
+				return nil, nil
+			}
+		}
+
+		_, err := l.repair()
+		if err == nil || !strings.Contains(err.Error(), "modified concurrently") || !strings.Contains(err.Error(), "skipped reloading") {
+			t.Fatalf("concurrent rollback err = %v", err)
+		}
+		got, rErr := os.ReadFile(l.plist)
+		if rErr != nil || !bytes.Equal(got, concurrentContent) {
+			t.Fatalf("rollback overwrote concurrently replaced plist: %q, %v", got, rErr)
+		}
+		if bootstraps != 1 {
+			t.Fatalf("rollback should not reload when original plist was not restored: bootstraps=%d", bootstraps)
+		}
+	})
+
+	t.Run("rejects FIFO without blocking on start, stop, repair, and status", func(t *testing.T) {
+		l, _ := makeManagedLaunchdTestService(t, dataDir)
+		if err := os.MkdirAll(filepath.Dir(l.plist), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Mkfifo(l.plist, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		l.command = func(name string, args ...string) ([]byte, error) {
+			return []byte("Could not find service"), errors.New("exit 113")
+		}
+		if _, err := l.start(); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("FIFO start err = %v", err)
+		}
+		if _, err := l.stop(); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("FIFO stop err = %v", err)
+		}
+		if _, err := l.repair(); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("FIFO repair err = %v", err)
+		}
+		if st, err := l.status(); err != nil || !strings.Contains(st, "not a regular file") {
+			t.Fatalf("FIFO status = %q, %v", st, err)
 		}
 	})
 
@@ -720,30 +802,11 @@ func TestLaunchdRepairOwnFilesRollbackAndForeignRefusal(t *testing.T) {
 		if err := os.WriteFile(statePath, []byte("{corrupt json"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		bootstrapped := false
 		l.command = func(name string, args ...string) ([]byte, error) {
-			switch args[0] {
-			case "print":
-				if bootstrapped {
-					return []byte("state = running\npid = 7001\n"), nil
-				}
-				return []byte("state = not running\n"), nil
-			case "print-disabled":
-				return []byte("disabled services = {\n}\n"), nil
-			case "bootout":
-				return nil, nil
-			case "bootstrap":
-				bootstrapped = true
-				return nil, nil
-			default:
-				return nil, nil
+			if args[0] == "print" {
+				return []byte("Could not find service"), errors.New("exit 113")
 			}
-		}
-		l.probeHealth = func(dir string) (node.HealthInfo, error) {
-			if !bootstrapped {
-				return node.HealthInfo{}, errors.New("not running")
-			}
-			return node.HealthInfo{Status: "ok", Runner: node.RunnerService, PID: 7001, Dir: dir}, nil
+			return []byte("disabled services = {\n}\n"), nil
 		}
 		out, err := l.repair()
 		if err != nil || !strings.Contains(out, "corrupted crash-loop state") {

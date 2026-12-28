@@ -67,33 +67,6 @@ func TestDrainingExitRefusesNewRunsAndCountsRunning(t *testing.T) {
 	}
 }
 
-func TestActiveRunsIsReadOnly(t *testing.T) {
-	h, peer, open := hostWithGrant(t, t.TempDir())
-	if n := h.ActiveRuns(); n != 0 {
-		t.Fatalf("initial ActiveRuns = %d, want 0", n)
-	}
-	_, finish1, err := h.Begin(t.Context(), peer, open)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := h.ActiveRuns(); n != 1 {
-		t.Fatalf("ActiveRuns = %d, want 1", n)
-	}
-	// ActiveRuns must not block new runs like Drain does.
-	_, finish2, err := h.Begin(t.Context(), peer, open)
-	if err != nil {
-		t.Fatalf("second run after ActiveRuns: %v", err)
-	}
-	if n := h.ActiveRuns(); n != 2 {
-		t.Fatalf("ActiveRuns = %d, want 2", n)
-	}
-	finish1(nil)
-	finish2(nil)
-	if n := h.ActiveRuns(); n != 0 {
-		t.Fatalf("final ActiveRuns = %d, want 0", n)
-	}
-}
-
 type lateEngine struct {
 	recordEngine
 	reported, late chan error

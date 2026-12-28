@@ -112,8 +112,6 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 			case "revoke":
 				err = host.Revoke(q.Label)
 				answer = "revoked"
-			case "active":
-				answer = strconv.Itoa(host.ActiveRuns())
 			case "drain":
 				answer = strconv.Itoa(host.Drain())
 			case "resume":

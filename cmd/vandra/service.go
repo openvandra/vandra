@@ -163,7 +163,7 @@ func parseLaunchdActionFlags(l *launchdService, action string, args []string) er
 	asJSON := fl.Bool("json", false, "print result as JSON")
 	var force *bool
 	if action == "stop" {
-		force = fl.Bool("force", false, "stop even if tasks are running or task status cannot be confirmed")
+		force = fl.Bool("force", false, "stop even if the service is running or its state cannot be confirmed")
 	}
 	usage := fmt.Sprintf("usage: vandra service %s [--dir DIR] [--json]", action)
 	if action == "stop" {

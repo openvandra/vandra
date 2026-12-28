@@ -136,12 +136,6 @@ func (ts *terminals) list(session string) (*apppb.WorkspaceShellList, <-chan str
 	return &apppb.WorkspaceShellList{Items: list}, ts.changed
 }
 
-func (ts *terminals) count() int {
-	ts.mu.Lock()
-	defer ts.mu.Unlock()
-	return len(ts.shells)
-}
-
 func (ts *terminals) stop(id string) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
