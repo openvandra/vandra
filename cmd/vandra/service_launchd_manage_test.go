@@ -76,6 +76,29 @@ func TestLaunchdStartIdempotentConfirmationAndGuardrails(t *testing.T) {
 		}
 	})
 
+	t.Run("a definition gone after bootstrap does not count as started", func(t *testing.T) {
+		l, _ := makeManagedLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		bootstrapped := false
+		l.command = func(name string, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "print":
+				if !bootstrapped {
+					return []byte("Could not find service"), errors.New("exit 113")
+				}
+				return []byte("state = running\npid = 4321\n"), nil
+			case "bootstrap":
+				bootstrapped = true
+				return nil, os.Remove(l.plist)
+			default:
+				return []byte("disabled services = {\n}\n"), nil
+			}
+		}
+		if out, err := l.start(); err == nil || !strings.Contains(err.Error(), "not confirmed") {
+			t.Fatalf("start = %q, %v", out, err)
+		}
+	})
+
 	t.Run("bootstrap waits until running and repeated start is idempotent", func(t *testing.T) {
 		l, _ := makeManagedLaunchdTestService(t, dataDir)
 		installFakePlist(t, l)
@@ -933,6 +956,40 @@ func TestLaunchdRepairStrictOwnershipPermissionsRollbackAndNoAutoStart(t *testin
 		}
 		if _, err := os.Stat(missingDir); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("repair created missing Node data directory: %v", err)
+		}
+	})
+
+	t.Run("does not reload a definition replaced during repair", func(t *testing.T) {
+		l, _ := makeManagedLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		replaced := []byte("<plist>someone else's</plist>")
+		prints := 0
+		var changed []string
+		l.command = func(name string, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "print":
+				prints++
+				if prints == 2 {
+					if err := os.WriteFile(l.plist, replaced, 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return []byte("state = waiting\nruns = 3\nlast exit code = 1\n"), nil
+			case "bootout", "bootstrap":
+				changed = append(changed, args[0])
+				return nil, nil
+			default:
+				return []byte("disabled services = {\n}\n"), nil
+			}
+		}
+		if _, err := l.repair(); err == nil || !strings.Contains(err.Error(), "changed before repair could reload it") {
+			t.Fatalf("repair err = %v", err)
+		}
+		if len(changed) != 0 {
+			t.Fatalf("repair reloaded a replaced definition: %v", changed)
+		}
+		if got, err := os.ReadFile(l.plist); err != nil || !bytes.Equal(got, replaced) {
+			t.Fatalf("repair changed the replaced definition: %q, %v", got, err)
 		}
 	})
 

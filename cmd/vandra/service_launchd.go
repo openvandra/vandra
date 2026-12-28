@@ -180,10 +180,12 @@ func (s *launchdService) inspectStatus() launchdStatus {
 
 	disabled := s.isDisabled()
 
+	// A definition that is there but cannot be read, a symlink for one, leaves
+	// the data directory unknown even when the job runs.
+	if !hasPlist && !errors.Is(plistErr, os.ErrNotExist) {
+		return launchdStatus{State: "wrong directory", PID: info.pid, Detail: plistErr.Error()}
+	}
 	if !hasPlist && !loaded {
-		if plistErr != nil && !errors.Is(plistErr, os.ErrNotExist) {
-			return launchdStatus{State: "wrong directory", Detail: plistErr.Error()}
-		}
 		return launchdStatus{State: "not installed"}
 	}
 

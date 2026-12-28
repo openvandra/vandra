@@ -400,8 +400,10 @@ func (s *launchdService) start() (string, error) {
 	return s.waitForStart()
 }
 
+// isRunningHealthConfirmed needs the data directory too: without a definition
+// to read it from, a PID alone does not say which Node is running.
 func isRunningHealthConfirmed(st launchdStatus) bool {
-	return st.State == "running" && st.PID > 0 && st.Detail != detailHealthUnconfirmed
+	return st.State == "running" && st.PID > 0 && st.Dir != "" && st.Detail != detailHealthUnconfirmed
 }
 
 func (s *launchdService) waitForStart() (string, error) {
@@ -1036,6 +1038,21 @@ func (s *launchdService) repair() (string, error) {
 			Listen: plist.Listen,
 			Detail: detail,
 		})
+	}
+
+	// Never load a definition other than the one checked above. Stopping here
+	// leaves the job that is already loaded alone.
+	wantPlist := origPlistBytes
+	if needPlistWrite {
+		wantPlist = repairedBytes
+	}
+	if curBytes, _, err := readRegularFile(s.plist); err != nil || !bytes.Equal(curBytes, wantPlist) {
+		notes := rollback()
+		detail := "service definition changed before repair could reload it"
+		if len(notes) > 0 {
+			detail += " (" + strings.Join(notes, "; ") + ")"
+		}
+		return fail(launchdActionResult{Action: "repair", Result: "failed", State: "stopped", Dir: plist.Dir, Listen: plist.Listen, Detail: detail})
 	}
 
 	if out, err := s.command("launchctl", "bootout", s.domain+"/"+serviceLabel); err == nil {
