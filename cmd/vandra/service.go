@@ -178,6 +178,14 @@ func parseLaunchdActionFlags(l *launchdService, action string, args []string) er
 	if fl.NArg() != 0 {
 		return &exitError{status: 2, err: errors.New(usage)}
 	}
+	// An unset shell variable must not turn the directory check off.
+	if *dir == "" {
+		var given bool
+		fl.Visit(func(f *flag.Flag) { given = given || f.Name == "dir" })
+		if given {
+			return &exitError{status: 2, err: errors.New("--dir must not be empty")}
+		}
+	}
 	l.expectedDir = ""
 	if *dir != "" {
 		abs, err := filepath.Abs(*dir)

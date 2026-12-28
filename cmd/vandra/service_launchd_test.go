@@ -843,3 +843,14 @@ func TestLaunchdPlistReadsFlagsNotTheirValues(t *testing.T) {
 		t.Fatalf("parseLaunchdPlist = %+v, %v", got, err)
 	}
 }
+
+func TestServiceCommandsRefuseAnEmptyDirectory(t *testing.T) {
+	for _, action := range []string{"start", "stop", "repair"} {
+		if err := parseLaunchdActionFlags(&launchdService{}, action, []string{"--dir", ""}); err == nil {
+			t.Errorf("%s took an empty directory", action)
+		}
+		if err := parseLaunchdActionFlags(&launchdService{}, action, nil); err != nil {
+			t.Errorf("%s without a directory: %v", action, err)
+		}
+	}
+}
