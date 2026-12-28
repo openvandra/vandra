@@ -7,8 +7,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -241,10 +243,13 @@ func (s *launchdService) start() (string, error) {
 
 	if loaded && info.state == "running" && info.pid > 0 {
 		st := s.inspectStatus()
-		if st.State == "wrong directory" {
-			return fail(actionFromStatus("start", "refused", st))
+		if isRunningHealthConfirmed(st) {
+			return s.formatAction(actionFromStatus("start", "already running", st), nil)
 		}
-		return s.formatAction(actionFromStatus("start", "already running", st), nil)
+		if st.State == "running" {
+			return fail(actionFromStatus("start", "failed", st))
+		}
+		return fail(actionFromStatus("start", "refused", st))
 	}
 
 	if dirErr := checkServiceDir(plist.Dir); dirErr != nil {
@@ -395,6 +400,10 @@ func (s *launchdService) start() (string, error) {
 	return s.waitForStart()
 }
 
+func isRunningHealthConfirmed(st launchdStatus) bool {
+	return st.State == "running" && st.PID > 0 && st.Detail != detailHealthUnconfirmed
+}
+
 func (s *launchdService) waitForStart() (string, error) {
 	timeout := s.startWaitTimeout
 	if timeout <= 0 {
@@ -409,9 +418,10 @@ func (s *launchdService) waitForStart() (string, error) {
 	var st launchdStatus
 	for {
 		st = s.inspectStatus()
-		switch st.State {
-		case "running":
+		if isRunningHealthConfirmed(st) {
 			return s.formatAction(actionFromStatus("start", "started", st), nil)
+		}
+		switch st.State {
 		case "disabled", "crash loop", "port conflict", "wrong directory", "not installed":
 			res := actionFromStatus("start", "failed", st)
 			msg := cmp.Or(res.Detail, res.State)
@@ -423,7 +433,7 @@ func (s *launchdService) waitForStart() (string, error) {
 		s.sleepFor(interval)
 	}
 
-	detail := fmt.Sprintf("service did not confirm running state (current state: %s)", formatLaunchdStatus(st))
+	detail := fmt.Sprintf("service start not confirmed in time (current state: %s)", formatLaunchdStatus(st))
 	res := actionFromStatus("start", "failed", st)
 	res.Detail = detail
 	return s.formatAction(res, errors.New(detail))
@@ -489,24 +499,15 @@ func (s *launchdService) stop() (string, error) {
 	}
 
 	if printErr != nil {
-		// Never treat an inspection failure as "already stopped", even with --force.
-		if !s.force {
-			return fail(launchdActionResult{
-				Action: "stop",
-				Result: "refused",
-				State:  "unknown",
-				Dir:    plist.Dir,
-				Listen: plist.Listen,
-				Detail: fmt.Sprintf("cannot determine whether the service is running (launchctl print: %v: %s); stopping it would interrupt active work; verify status or pass --force", printErr, bytes.TrimSpace(printOut)),
-			})
-		}
+		// Never treat an inspection failure as "already stopped"; --force
+		// cannot bypass a failing launchctl print either.
 		return fail(launchdActionResult{
 			Action: "stop",
 			Result: "failed",
 			State:  "unknown",
 			Dir:    plist.Dir,
 			Listen: plist.Listen,
-			Detail: fmt.Sprintf("launchctl print failed: %v: %s", printErr, bytes.TrimSpace(printOut)),
+			Detail: fmt.Sprintf("cannot inspect service state (launchctl print: %v: %s); resolve the launchctl error and check \"vandra service status\"", printErr, bytes.TrimSpace(printOut)),
 		})
 	}
 
@@ -520,10 +521,12 @@ func (s *launchdService) stop() (string, error) {
 		}, nil)
 	}
 
-	// Loaded in launchd: classify into running, explicitly idle, or unreadable.
+	// Loaded in launchd: only "not running" with no PID is idle; "waiting"
+	// can be spawned by launchd at any moment and requires --force.
 	idle := loaded && info.pid == 0 && isLaunchdIdleState(info.state)
 	running := loaded && (info.pid > 0 || info.state == "running")
-	unreadable := loaded && !idle && !running
+	waiting := loaded && !running && info.state == "waiting"
+	unreadable := loaded && !idle && !running && !waiting
 
 	if running && !s.force {
 		return fail(launchdActionResult{
@@ -536,6 +539,16 @@ func (s *launchdService) stop() (string, error) {
 			Detail: "service is running; stopping it will interrupt active work; confirm and pass --force to stop",
 		})
 	}
+	if waiting && !s.force {
+		return fail(launchdActionResult{
+			Action: "stop",
+			Result: "refused",
+			State:  "stopped",
+			Dir:    plist.Dir,
+			Listen: plist.Listen,
+			Detail: "service is waiting and launchd may start it at any moment; stopping it may interrupt work; confirm and pass --force to stop",
+		})
+	}
 	if unreadable && !s.force {
 		return fail(launchdActionResult{
 			Action: "stop",
@@ -545,6 +558,48 @@ func (s *launchdService) stop() (string, error) {
 			Listen: plist.Listen,
 			Detail: "cannot determine whether a service process is running from launchctl print; stopping it may interrupt active work; confirm and pass --force to stop",
 		})
+	}
+
+	// Re-check immediately before unforced bootout so a job that transitioned
+	// out of idle is not unloaded without --force.
+	if !s.force {
+		reLoaded, reNotLoaded, reInfo, reOut, reErr := s.inspectPrint()
+		if reErr != nil {
+			return fail(launchdActionResult{
+				Action: "stop",
+				Result: "failed",
+				State:  "unknown",
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
+				Detail: fmt.Sprintf("cannot inspect service state before unload (launchctl print: %v: %s)", reErr, bytes.TrimSpace(reOut)),
+			})
+		}
+		if reNotLoaded {
+			return s.formatAction(launchdActionResult{
+				Action: "stop",
+				Result: "already stopped",
+				State:  "stopped",
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
+			}, nil)
+		}
+		if reLoaded && !(reInfo.pid == 0 && isLaunchdIdleState(reInfo.state)) {
+			state := "unknown"
+			if reInfo.pid > 0 || reInfo.state == "running" {
+				state = "running"
+			} else if reInfo.state == "waiting" {
+				state = "stopped"
+			}
+			return fail(launchdActionResult{
+				Action: "stop",
+				Result: "refused",
+				State:  state,
+				PID:    reInfo.pid,
+				Dir:    plist.Dir,
+				Listen: plist.Listen,
+				Detail: "service state changed before unload; confirm and pass --force to stop",
+			})
+		}
 	}
 
 	// bootout unloads the job from the current login session so launchd does
@@ -563,7 +618,7 @@ func (s *launchdService) stop() (string, error) {
 		state := "running"
 		if unreadable {
 			state = "unknown"
-		} else if idle {
+		} else if idle || waiting {
 			state = "stopped"
 		}
 		return fail(launchdActionResult{
@@ -596,30 +651,46 @@ func (s *launchdService) verifyOwnedPlist(origBytes []byte) (launchdPlist, *laun
 	if err != nil {
 		return launchdPlist{}, nil, err
 	}
-	if plist.Label != serviceLabel || len(plist.Args) < 2 || plist.Args[1] != "node" || plist.Dir == "" || !plist.HasServiceMarker {
+	if plist.Label != serviceLabel || len(plist.Args) < 2 || plist.Args[1] != "node" || !plist.HasServiceMarker {
 		return launchdPlist{}, nil, errors.New("not a current Vandra service definition")
 	}
+
+	// Parse using only service install's flag subset (plus the two flags
+	// configureNode emits) and regenerate via configureNode to reject extra,
+	// positional, duplicate, or install-unsupported flags.
+	fl := flag.NewFlagSet("service repair", flag.ContinueOnError)
+	fl.SetOutput(io.Discard)
+	opts := nodeFlags(fl)
+	invite := fl.Bool("invite", true, "")
+	logPath := fl.String("log", "", "")
+	*opts.dir = ""
+	*opts.scratch = ""
+	if err := fl.Parse(plist.Args[2:]); err != nil {
+		return launchdPlist{}, nil, err
+	}
+	if fl.NArg() != 0 {
+		return launchdPlist{}, nil, errors.New("unexpected positional arguments")
+	}
 	wantLog := filepath.Join(s.logs, "node.log")
-	if plist.Log != wantLog {
-		return launchdPlist{}, nil, errors.New("service log path does not match the installer log path")
+	if *opts.dir == "" || *invite || *logPath != wantLog {
+		return launchdPlist{}, nil, errors.New("service arguments do not match installer output")
 	}
-	if logInfo, lErr := os.Lstat(plist.Log); lErr == nil && (logInfo.Mode()&os.ModeSymlink != 0 || !logInfo.Mode().IsRegular()) {
+	if logInfo, lErr := os.Lstat(wantLog); lErr == nil && (logInfo.Mode()&os.ModeSymlink != 0 || !logInfo.Mode().IsRegular()) {
 		return launchdPlist{}, nil, errors.New("service log path is not a regular file")
-	}
-	if !hasInviteFalseFlag(plist.Args[2:]) {
-		return launchdPlist{}, nil, errors.New("missing --invite=false")
-	}
-	o, err := parseNode(plist.Args[2:], flag.ContinueOnError)
-	if err != nil || validateAgentsFlag(*o.agents) != nil || *o.tethered || *o.witness {
-		return launchdPlist{}, nil, errors.New("unrecognized node arguments")
 	}
 
 	svcCopy := *s.service
 	svcCopy.exe = plist.Args[0]
-	svcCopy.args = plist.Args[1:]
 	svcCopy.env = onlyPathAndHomeEnv(plist.Env)
 	candidate := *s
 	candidate.service = &svcCopy
+	svcCopy.backend = &candidate
+	if err := svcCopy.configureNode(opts); err != nil {
+		return launchdPlist{}, nil, err
+	}
+	if !slices.Equal(svcCopy.args, plist.Args[1:]) {
+		return launchdPlist{}, nil, errors.New("service arguments differ from installer format")
+	}
 	if !bytes.Equal(candidate.definition(), origBytes) {
 		return launchdPlist{}, nil, errors.New("service definition differs from installer format")
 	}
@@ -653,6 +724,14 @@ func (s *launchdService) repair() (string, error) {
 				State:  "running",
 				PID:    info.pid,
 				Detail: "service is running; run \"vandra service stop\" before repairing",
+			})
+		}
+		if info.state == "waiting" {
+			return fail(launchdActionResult{
+				Action: "repair",
+				Result: "refused",
+				State:  "stopped",
+				Detail: "service is waiting and launchd may start it at any moment; run \"vandra service stop --force\" before repairing",
 			})
 		}
 		if !isLaunchdIdleState(info.state) {
@@ -817,8 +896,8 @@ func (s *launchdService) repair() (string, error) {
 		return s.formatAction(actionFromStatus("repair", "unchanged", st), nil)
 	}
 
-	// Re-verify files immediately before mutating so concurrent replacements
-	// are never overwritten.
+	// Re-verify files immediately before mutating to reduce the window for
+	// overwriting concurrent replacements.
 	if needPlistWrite {
 		curBytes, curInfo, err := readRegularFile(s.plist)
 		if err != nil || !os.SameFile(origPlistInfo, curInfo) || !bytes.Equal(curBytes, origPlistBytes) {
@@ -923,6 +1002,40 @@ func (s *launchdService) repair() (string, error) {
 			Changes: changes,
 			Detail:  "run \"vandra service start\" to start the service",
 		}, nil)
+	}
+
+	// Re-check launchd right before bootout; if the job left the idle state
+	// or disappeared, abort and roll back any file changes already made.
+	reLoaded, _, reInfo, reOut, reErr := s.inspectPrint()
+	if reErr != nil || !reLoaded || reInfo.pid > 0 || !isLaunchdIdleState(reInfo.state) {
+		notes := rollback()
+		var detail string
+		switch {
+		case reErr != nil:
+			detail = fmt.Sprintf("launchctl print before reload: %v: %s", reErr, bytes.TrimSpace(reOut))
+		case !reLoaded:
+			detail = "service was unloaded before repair could reload it"
+		default:
+			detail = "service state changed before repair could reload it; run \"vandra service stop\" first"
+		}
+		if len(notes) > 0 {
+			detail += " (" + strings.Join(notes, "; ") + ")"
+		}
+		state := "stopped"
+		if reErr != nil {
+			state = "unknown"
+		} else if reInfo.pid > 0 || reInfo.state == "running" {
+			state = "running"
+		}
+		return fail(launchdActionResult{
+			Action: "repair",
+			Result: "failed",
+			State:  state,
+			PID:    reInfo.pid,
+			Dir:    plist.Dir,
+			Listen: plist.Listen,
+			Detail: detail,
+		})
 	}
 
 	if out, err := s.command("launchctl", "bootout", s.domain+"/"+serviceLabel); err == nil {

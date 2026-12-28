@@ -21,6 +21,8 @@ import (
 // serviceLabel names the Node's launchd job.
 const serviceLabel = "vandra.node"
 
+const detailHealthUnconfirmed = "process is alive, but health check did not confirm configured directory"
+
 type launchdService struct {
 	*service
 	plist             string // where the job is defined
@@ -283,7 +285,7 @@ func (s *launchdService) inspectStatus() launchdStatus {
 					PID:    info.pid,
 					Dir:    plist.Dir,
 					Listen: plist.Listen,
-					Detail: "process is alive, but health check did not confirm configured directory",
+					Detail: detailHealthUnconfirmed,
 				}
 			}
 		}

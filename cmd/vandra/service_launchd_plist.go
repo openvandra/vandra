@@ -167,18 +167,6 @@ func onlyPathAndHomeEnv(env [][2]string) [][2]string {
 	return out
 }
 
-func hasInviteFalseFlag(args []string) bool {
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--" {
-			break
-		}
-		if args[i] == "--invite=false" || args[i] == "-invite=false" {
-			return true
-		}
-	}
-	return false
-}
-
 type launchdPrintInfo struct {
 	state       string
 	pid         int
@@ -220,7 +208,7 @@ func parseLaunchdPrint(out []byte) launchdPrintInfo {
 }
 
 func isLaunchdIdleState(state string) bool {
-	return state == "not running" || state == "waiting"
+	return state == "not running"
 }
 
 func isLaunchdCrashLoop(hasRunState bool, runState launchdRunState, loaded bool, info launchdPrintInfo) (bool, string) {

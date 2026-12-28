@@ -209,10 +209,12 @@ vandra service uninstall
 - `vandra service stop [--dir DIR] [--force] [--json]` stops and unloads
   the service for the current session so macOS will not immediately restart
   it, while keeping the LaunchAgent installed for your next login. If the
-  service has a running process or its state cannot be confirmed, `stop`
-  refuses because stopping will interrupt active work; confirm and pass
-  `--force` to stop it. If the service is loaded with no running process,
-  `stop` unloads it directly.
+  service is running, waiting to be restarted by launchd, or loaded with an
+  unrecognized state, `stop` refuses because stopping may interrupt active
+  work; confirm and pass `--force` to unload it. If `launchctl` itself
+  cannot inspect the service, `stop` reports that error (even with
+  `--force`). If the service is loaded and explicitly not running with no
+  PID, `stop` unloads it directly.
 - `vandra service repair [--dir DIR] [--json]` updates an unmodified Vandra
   LaunchAgent definition when the `vandra` executable path has changed and
   resets the crash-loop counter. It refuses while the service is running
