@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -777,7 +778,7 @@ func hubRunFindTools(all []hubExposedTool, rawArgs json.RawMessage) map[string]a
 	}
 }
 
-func (h *mcpHub) hubRunCallTool(ctx context.Context, all []hubExposedTool, rawArgs json.RawMessage) map[string]any {
+func (h *mcpHub) hubRunCallTool(ctx context.Context, all []hubExposedTool, rawArgs json.RawMessage) any {
 	var args struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -788,7 +789,7 @@ func (h *mcpHub) hubRunCallTool(ctx context.Context, all []hubExposedTool, rawAr
 	return h.invokeExposed(ctx, all, strings.TrimSpace(args.Name), args.Arguments)
 }
 
-func (h *mcpHub) invokeExposed(ctx context.Context, all []hubExposedTool, name string, args json.RawMessage) map[string]any {
+func (h *mcpHub) invokeExposed(ctx context.Context, all []hubExposedTool, name string, args json.RawMessage) any {
 	var target *hubExposedTool
 	for i := range all {
 		if all[i].Name == name {
@@ -810,16 +811,17 @@ func (h *mcpHub) invokeExposed(ctx context.Context, all []hubExposedTool, name s
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	text, err := cl.CallTool(cctx, target.RemoteName, args)
+	raw, err := cl.CallToolRaw(cctx, target.RemoteName, args)
 	if err != nil {
 		if errors.Is(err, mcpclient.ErrTransportClosed) || cl.Closed() {
 			target.Backend.invalidateClient(cl)
 		}
 		return hubToolError(err.Error())
 	}
-	return map[string]any{
-		"content": []map[string]any{{"type": "text", "text": text}},
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return map[string]any{"content": []any{}}
 	}
+	return raw
 }
 
 func hubToolError(msg string) map[string]any {

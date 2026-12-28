@@ -284,3 +284,152 @@ func TestStdioStalledWriteCancelsOnContext(t *testing.T) {
 		t.Fatal("expected follow-up call on broken transport to fail")
 	}
 }
+
+func TestHTTPProtocolVersionPaginationAndRawContent(t *testing.T) {
+	var seenHeaders []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params struct {
+				Cursor string `json:"cursor"`
+			} `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad", http.StatusBadRequest)
+			return
+		}
+		if req.Method != "initialize" {
+			seenHeaders = append(seenHeaders, req.Method+":"+r.Header.Get("MCP-Protocol-Version"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-03-26","capabilities":{}}}`, req.ID)
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/list":
+			if req.Params.Cursor == "" {
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"t1"}],"nextCursor":"p2"}}`, req.ID)
+			} else {
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"t2"}]}}`, req.ID)
+			}
+		case "tools/call":
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"caption"},{"type":"image","data":"AAAA","mimeType":"image/png"}]}}`, req.ID)
+		}
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cl, err := Connect(ctx, ServerConfig{
+		Name:      "http-proto",
+		Transport: apppb.McpTransport_MCP_TRANSPORT_HTTP,
+		URL:       srv.URL,
+	})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = cl.Close() }()
+
+	tools, total, err := cl.ListTools(ctx)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	if total != 2 || len(tools) != 2 || tools[0].Name != "t1" || tools[1].Name != "t2" {
+		t.Fatalf("paginated tools = %+v (total=%d), want [t1 t2]", tools, total)
+	}
+
+	raw, err := cl.CallToolRaw(ctx, "t1", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("CallToolRaw: %v", err)
+	}
+	if !strings.Contains(string(raw), `"type":"image"`) || !strings.Contains(string(raw), `"caption"`) {
+		t.Fatalf("CallToolRaw lost non-text content: %s", raw)
+	}
+
+	for _, want := range []string{
+		"notifications/initialized:2025-03-26",
+		"tools/list:2025-03-26",
+		"tools/call:2025-03-26",
+	} {
+		found := false
+		for _, got := range seenHeaders {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("missing negotiated MCP-Protocol-Version header %q in %v", want, seenHeaders)
+		}
+	}
+}
+
+func TestHelperStdioStderrLeak(t *testing.T) {
+	if os.Getenv("VANDRA_MCPCLIENT_STDERR_HELPER") != "1" {
+		return
+	}
+	_, _ = fmt.Fprintln(os.Stderr, "SECRET_TOKEN=top-secret-value")
+	os.Exit(1)
+}
+
+func TestProbeOmitsStdioStderrFromErrors(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := Probe(ctx, ServerConfig{
+		Name:      "stderr-leak",
+		Transport: apppb.McpTransport_MCP_TRANSPORT_STDIO,
+		Command:   os.Args[0],
+		Args:      []string{"-test.run=^TestHelperStdioStderrLeak$"},
+		Env:       map[string]string{"VANDRA_MCPCLIENT_STDERR_HELPER": "1"},
+	})
+	if err == nil {
+		t.Fatal("expected probe error from failing stdio server")
+	}
+	if strings.Contains(err.Error(), "top-secret-value") || strings.Contains(err.Error(), "SECRET_TOKEN") {
+		t.Fatalf("probe error leaked stderr: %v", err)
+	}
+}
+
+func TestStdioBoundsInFlightRequests(t *testing.T) {
+	was := maxInFlightRequests
+	maxInFlightRequests = 2
+	t.Cleanup(func() { maxInFlightRequests = was })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cl, err := Connect(ctx, ServerConfig{
+		Name:      "bound",
+		Transport: apppb.McpTransport_MCP_TRANSPORT_STDIO,
+		Command:   os.Args[0],
+		Args:      []string{"-test.run=^TestHelperStdioStall$"},
+		Env:       map[string]string{"VANDRA_MCPCLIENT_STALL_HELPER": "1"},
+	})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = cl.Close() }()
+
+	callCtx, callCancel := context.WithCancel(ctx)
+	defer callCancel()
+	started := make(chan struct{}, 2)
+	for range 2 {
+		go func() {
+			started <- struct{}{}
+			_, _ = cl.CallToolRaw(callCtx, "slow", json.RawMessage(`{}`))
+		}()
+	}
+	<-started
+	<-started
+	// Wait briefly until both requests have registered in the waiting map.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		_, err = cl.CallToolRaw(ctx, "overflow", json.RawMessage(`{}`))
+		if errors.Is(err, ErrTooManyRequests) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("expected ErrTooManyRequests when in-flight limit reached, got %v", err)
+}

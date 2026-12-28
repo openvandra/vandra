@@ -33,9 +33,17 @@ const (
 	maxSSEEventBytes = 4 << 20
 	maxSSEEventLines = 4096
 	maxTools         = 256
-	maxStderr        = 4 << 10
+	maxToolPages     = 32
 	probeTimeout     = 15 * time.Second
 )
+
+// maxInFlightRequests bounds concurrent pending JSON-RPC requests per stateful
+// MCP transport (stdio / SSE); variable for tests.
+var maxInFlightRequests = 64
+
+// ErrTooManyRequests indicates that a stateful MCP transport already has
+// maxInFlightRequests pending calls.
+var ErrTooManyRequests = errors.New("mcpclient: too many in-flight requests")
 
 func effectivePort(u *url.URL) string {
 	if p := u.Port(); p != "" {
@@ -124,12 +132,13 @@ var ErrTransportClosed = errors.New("mcpclient: transport closed")
 
 // Client is a connected MCP session.
 type Client struct {
-	cfg    ServerConfig
-	nextID atomic.Int64
-	call   func(ctx context.Context, id int64, method string, params any) (json.RawMessage, error)
-	notify func(ctx context.Context, method string, params any) error
-	close  func() error
-	dead   func() bool
+	cfg         ServerConfig
+	nextID      atomic.Int64
+	call        func(ctx context.Context, id int64, method string, params any) (json.RawMessage, error)
+	notify      func(ctx context.Context, method string, params any) error
+	close       func() error
+	dead        func() bool
+	setProtocol func(string)
 }
 
 // Closed reports whether the underlying stateful transport has terminated.
@@ -165,9 +174,20 @@ func Connect(ctx context.Context, cfg ServerConfig) (*Client, error) {
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "vandra", "version": "1"},
 	}
-	if _, err := c.request(ctx, "initialize", initParams); err != nil {
+	initRaw, err := c.request(ctx, "initialize", initParams)
+	if err != nil {
 		_ = c.Close()
 		return nil, fmt.Errorf("initialize: %w", err)
+	}
+	if c.setProtocol != nil {
+		negotiated := protocolVersion
+		var initRes struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		if json.Unmarshal(initRaw, &initRes) == nil && strings.TrimSpace(initRes.ProtocolVersion) != "" {
+			negotiated = strings.TrimSpace(initRes.ProtocolVersion)
+		}
+		c.setProtocol(negotiated)
 	}
 	if err := c.notify(ctx, "notifications/initialized", map[string]any{}); err != nil {
 		_ = c.Close()
@@ -184,33 +204,62 @@ func (c *Client) Close() error {
 	return c.close()
 }
 
-// ListTools fetches the server's tools, returning at most maxTools entries
-// alongside the total count reported by the server.
+// ListTools fetches the server's tools across paginated cursor responses,
+// returning at most maxTools entries alongside the total count reported by the
+// server across visited pages.
 func (c *Client) ListTools(ctx context.Context) ([]Tool, uint32, error) {
-	raw, err := c.request(ctx, "tools/list", map[string]any{})
-	if err != nil {
-		return nil, 0, fmt.Errorf("tools/list: %w", err)
+	var all []Tool
+	var total uint32
+	cursor := ""
+	seenCursors := map[string]bool{}
+	for range maxToolPages {
+		params := map[string]any{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		raw, err := c.request(ctx, "tools/list", params)
+		if err != nil {
+			return nil, 0, fmt.Errorf("tools/list: %w", err)
+		}
+		var res struct {
+			Tools      []Tool `json:"tools"`
+			NextCursor string `json:"nextCursor"`
+		}
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return nil, 0, fmt.Errorf("tools/list: invalid response: %w", err)
+		}
+		total += uint32(len(res.Tools))
+		if rem := maxTools - len(all); rem > 0 {
+			if len(res.Tools) > rem {
+				all = append(all, res.Tools[:rem]...)
+			} else {
+				all = append(all, res.Tools...)
+			}
+		}
+		next := strings.TrimSpace(res.NextCursor)
+		if next == "" || seenCursors[next] || len(all) >= maxTools {
+			break
+		}
+		seenCursors[next] = true
+		cursor = next
 	}
-	var res struct {
-		Tools []Tool `json:"tools"`
+	return all, total, nil
+}
+
+// CallToolRaw invokes a tool by name with JSON object arguments and returns
+// the complete MCP tools/call JSON result object (preserving text, image,
+// audio, resource, structuredContent, and isError fields).
+func (c *Client) CallToolRaw(ctx context.Context, name string, args json.RawMessage) (json.RawMessage, error) {
+	if len(args) == 0 || string(bytes.TrimSpace(args)) == "null" {
+		args = json.RawMessage("{}")
 	}
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return nil, 0, fmt.Errorf("tools/list: invalid response: %w", err)
-	}
-	total := uint32(len(res.Tools))
-	if len(res.Tools) > maxTools {
-		res.Tools = res.Tools[:maxTools]
-	}
-	return res.Tools, total, nil
+	return c.request(ctx, "tools/call", map[string]any{"name": name, "arguments": args})
 }
 
 // CallTool invokes a tool by name with JSON object arguments and returns its
 // textual output.
 func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage) (string, error) {
-	if len(args) == 0 || string(bytes.TrimSpace(args)) == "null" {
-		args = json.RawMessage("{}")
-	}
-	raw, err := c.request(ctx, "tools/call", map[string]any{"name": name, "arguments": args})
+	raw, err := c.CallToolRaw(ctx, name, args)
 	if err != nil {
 		return "", err
 	}
@@ -299,32 +348,6 @@ type stdioTransport struct {
 	waiting  map[int64]chan rpcEnvelope
 	done     chan struct{}
 	err      error
-	stderr   *cappedBuffer
-}
-
-type cappedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-	max int
-}
-
-func (b *cappedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if rem := b.max - b.buf.Len(); rem > 0 {
-		if len(p) > rem {
-			_, _ = b.buf.Write(p[:rem])
-		} else {
-			_, _ = b.buf.Write(p)
-		}
-	}
-	return len(p), nil
-}
-
-func (b *cappedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return strings.TrimSpace(b.buf.String())
 }
 
 func connectStdio(_ context.Context, cfg ServerConfig) (*Client, error) {
@@ -352,8 +375,9 @@ func connectStdio(_ context.Context, cfg ServerConfig) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	stderr := &cappedBuffer{max: maxStderr}
-	cmd.Stderr = stderr
+	// Discard child stderr so secrets printed by misconfigured servers are
+	// never returned in probe/call errors and stderr cannot block the child.
+	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -363,7 +387,6 @@ func connectStdio(_ context.Context, cfg ServerConfig) (*Client, error) {
 		writeSem: make(chan struct{}, 1),
 		waiting:  map[int64]chan rpcEnvelope{},
 		done:     make(chan struct{}),
-		stderr:   stderr,
 	}
 	go tr.readLoop(stdout)
 	return &Client{
@@ -416,17 +439,14 @@ func (t *stdioTransport) readLoop(stdout io.Reader) {
 	if err == nil {
 		err = io.EOF
 	}
-	if detail := t.stderr.String(); detail != "" {
-		err = fmt.Errorf("%w: %s", err, detail)
-	}
 	t.mu.Lock()
 	t.err = err
 	for id, ch := range t.waiting {
 		delete(t.waiting, id)
 		close(ch)
 	}
-	t.mu.Unlock()
 	close(t.done)
+	t.mu.Unlock()
 }
 
 func (t *stdioTransport) writeLine(ctx context.Context, b []byte) error {
@@ -473,6 +493,10 @@ func (t *stdioTransport) call(ctx context.Context, id int64, method string, para
 		t.mu.Unlock()
 		return nil, fmt.Errorf("%w: %w", ErrTransportClosed, err)
 	default:
+		if len(t.waiting) >= maxInFlightRequests {
+			t.mu.Unlock()
+			return nil, ErrTooManyRequests
+		}
 		t.waiting[id] = ch
 	}
 	t.mu.Unlock()
@@ -527,11 +551,12 @@ func (t *stdioTransport) close() error {
 // --- Streamable HTTP transport ---
 
 type httpTransport struct {
-	client    *http.Client
-	url       string
-	headers   map[string]string
-	mu        sync.Mutex
-	sessionID string
+	client          *http.Client
+	url             string
+	headers         map[string]string
+	mu              sync.Mutex
+	sessionID       string
+	protocolVersion string
 }
 
 func connectHTTP(cfg ServerConfig) (*Client, error) {
@@ -545,11 +570,18 @@ func connectHTTP(cfg ServerConfig) (*Client, error) {
 		headers: cfg.Headers,
 	}
 	return &Client{
-		cfg:    cfg,
-		call:   tr.call,
-		notify: tr.notify,
-		close:  func() error { return nil },
+		cfg:         cfg,
+		call:        tr.call,
+		notify:      tr.notify,
+		close:       func() error { return nil },
+		setProtocol: tr.setProtocol,
 	}, nil
+}
+
+func (t *httpTransport) setProtocol(version string) {
+	t.mu.Lock()
+	t.protocolVersion = version
+	t.mu.Unlock()
 }
 
 func (t *httpTransport) post(ctx context.Context, body []byte) (*http.Response, error) {
@@ -561,9 +593,13 @@ func (t *httpTransport) post(ctx context.Context, body []byte) (*http.Response, 
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	t.mu.Lock()
 	sid := t.sessionID
+	protoVer := t.protocolVersion
 	t.mu.Unlock()
 	if sid != "" {
 		req.Header.Set("Mcp-Session-Id", sid)
+	}
+	if protoVer != "" {
+		req.Header.Set("MCP-Protocol-Version", protoVer)
 	}
 	for k, v := range t.headers {
 		req.Header.Set(k, v)
@@ -873,8 +909,8 @@ func (t *sseTransport) readStream(body io.ReadCloser, base *url.URL, endpointCh 
 		delete(t.waiting, id)
 		close(ch)
 	}
-	t.mu.Unlock()
 	close(t.done)
+	t.mu.Unlock()
 }
 
 func (t *sseTransport) post(ctx context.Context, payload []byte) error {
@@ -919,6 +955,10 @@ func (t *sseTransport) call(ctx context.Context, id int64, method string, params
 		t.mu.Unlock()
 		return nil, fmt.Errorf("%w: %w", ErrTransportClosed, err)
 	default:
+		if len(t.waiting) >= maxInFlightRequests {
+			t.mu.Unlock()
+			return nil, ErrTooManyRequests
+		}
 		t.waiting[id] = ch
 	}
 	t.mu.Unlock()
