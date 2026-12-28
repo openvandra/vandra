@@ -457,17 +457,17 @@ func TestPluginTerminalBoundsAndFallbackClose(t *testing.T) {
 	var track pluginTerminalTrack
 	cancels := make([]func(), 0, MaxTerminalViewers)
 	for range MaxTerminalViewers {
-		untrack, ok := track.add(sidA, func() {})
+		_, untrack, ok := track.add(sidA, func() {})
 		if !ok {
 			t.Fatal("expected viewer slot within MaxTerminalViewers")
 		}
 		cancels = append(cancels, untrack)
 	}
-	if _, ok := track.add(sidA, func() {}); ok {
+	if _, _, ok := track.add(sidA, func() {}); ok {
 		t.Fatal("expected viewer beyond MaxTerminalViewers to be rejected")
 	}
 	cancels[0]()
-	if untrack, ok := track.add(sidA, func() {}); !ok {
+	if _, untrack, ok := track.add(sidA, func() {}); !ok {
 		t.Fatal("expected viewer slot to be freed after untrack")
 	} else {
 		untrack()
@@ -852,7 +852,33 @@ func TestPluginTerminalLocalAccountReservation(t *testing.T) {
 	}
 	f.app.endAccountSwitch(sidB, "", acctID)
 
-	// 5. Direct switch path (Turns > 0, Native == "") rejects while a plugin terminal is open and succeeds once closed.
+	// 5. Zero-turn session (Turns == 0, Native == "") rejects provider change while a plugin terminal is open and succeeds once closed.
+	chZero := newPipeChannel()
+	doneZero := make(chan error, 1)
+	go func() { doneZero <- f.app.viewTerminal(ctx, member, openB, chZero) }()
+	select {
+	case <-chZero.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for zero-turn sidB initial screen")
+	}
+	prov := acctID
+	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &prov}); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("zero-turn switch with open terminal err = %v, want busy", err)
+	}
+	close(chZero.toServer)
+	if err := <-doneZero; err != nil {
+		t.Fatalf("close zero-turn sidB viewer err = %v", err)
+	}
+	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &prov}); err != nil {
+		t.Fatalf("zero-turn switch after terminal close err = %v, want nil", err)
+	}
+	// Reset sidB provider back to default before testing the Turns > 0, Native == "" direct switch branch.
+	emptyProv := ""
+	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &emptyProv}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 6. Direct switch path (Turns > 0, Native == "") rejects while a plugin terminal is open and succeeds once closed.
 	if err := f.app.srv.Update(f.ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, sidB)
 		if err != nil {
@@ -871,7 +897,6 @@ func TestPluginTerminalLocalAccountReservation(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for sidB initial screen")
 	}
-	prov := acctID
 	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &prov}); !errors.As(err, &r) || r.Code != "busy" {
 		t.Fatalf("no-native direct switch with open terminal err = %v, want busy", err)
 	}
@@ -912,7 +937,9 @@ func TestPluginTerminalReconcileArchivedViewers(t *testing.T) {
 
 	// Archive while no watch loop is running, then reconcile as resubscription does.
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
-	f.app.reconcileArchivedPluginTerminals(ctx)
+	if err := f.app.reconcileArchivedPluginTerminals(ctx); err != nil {
+		t.Fatalf("reconcileArchivedPluginTerminals err = %v", err)
+	}
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {
@@ -922,22 +949,32 @@ func TestPluginTerminalReconcileArchivedViewers(t *testing.T) {
 		t.Fatal("reconcileArchivedPluginTerminals did not disconnect active viewer")
 	}
 
-	// Retiring snapshotted viewer IDs must not cancel a newer viewer added after restore.
+	// Retiring at an archive version disconnects pre-archive viewers (even after
+	// restore) without disconnecting viewers opened at or after restore.
 	var track pluginTerminalTrack
-	var oldCanceled, newCanceled atomic.Bool
-	untrackOld, ok := track.add(sidA, func() { oldCanceled.Store(true) })
-	if !ok {
-		t.Fatal("add old viewer failed")
+	var oldCanceled, newCanceled, raceCanceled atomic.Bool
+	oldID, untrackOld, ok := track.add(sidA, func() { oldCanceled.Store(true) })
+	if !ok || !track.setVersion(sidA, oldID, 1) {
+		t.Fatal("add/bind old viewer failed")
 	}
 	defer untrackOld()
-	snap := track.snapshot()
-	untrackNew, ok := track.add(sidA, func() { newCanceled.Store(true) })
-	if !ok {
-		t.Fatal("add new viewer failed")
+	newID, untrackNew, ok := track.add(sidA, func() { newCanceled.Store(true) })
+	if !ok || !track.setVersion(sidA, newID, 3) {
+		t.Fatal("add/bind new viewer failed")
 	}
 	defer untrackNew()
-	track.retireIDs(sidA, snap[sidA])
+	raceID, untrackRace, ok := track.add(sidA, func() { raceCanceled.Store(true) })
+	if !ok {
+		t.Fatal("add unbound viewer failed")
+	}
+	defer untrackRace()
+
+	track.retireBefore(sidA, 2)
 	if !oldCanceled.Load() || newCanceled.Load() || !track.has(sidA) {
-		t.Fatalf("retireIDs old=%v new=%v has=%v, want true/false/true", oldCanceled.Load(), newCanceled.Load(), track.has(sidA))
+		t.Fatalf("retireBefore(2) old=%v new=%v has=%v, want true/false/true", oldCanceled.Load(), newCanceled.Load(), track.has(sidA))
+	}
+	// An unbound viewer that opened at version 1 while archive v2 arrived is rejected on setVersion.
+	if track.setVersion(sidA, raceID, 1) || !raceCanceled.Load() {
+		t.Fatalf("setVersion(1) after pending archive v2 should cancel viewer")
 	}
 }

@@ -166,29 +166,36 @@ type TerminalStreamer interface {
 	OpenTerminal(ctx context.Context, s SessionRef, opts TerminalOpenOptions) (TerminalStream, error)
 }
 
+type pluginTerminalViewer struct {
+	cancel                context.CancelFunc
+	openVersion           uint64
+	pendingArchiveVersion uint64
+	bound                 bool
+}
+
 type pluginTerminalTrack struct {
 	mu      sync.Mutex
 	next    uint64
-	viewers map[string]map[uint64]context.CancelFunc
+	viewers map[string]map[uint64]*pluginTerminalViewer
 }
 
-func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) (func(), bool) {
+func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) (uint64, func(), bool) {
 	t.mu.Lock()
 	if t.viewers == nil {
-		t.viewers = make(map[string]map[uint64]context.CancelFunc)
+		t.viewers = make(map[string]map[uint64]*pluginTerminalViewer)
 	}
 	if len(t.viewers[sessionID]) >= MaxTerminalViewers {
 		t.mu.Unlock()
-		return nil, false
+		return 0, nil, false
 	}
 	t.next++
 	id := t.next
 	if t.viewers[sessionID] == nil {
-		t.viewers[sessionID] = make(map[uint64]context.CancelFunc)
+		t.viewers[sessionID] = make(map[uint64]*pluginTerminalViewer)
 	}
-	t.viewers[sessionID][id] = cancel
+	t.viewers[sessionID][id] = &pluginTerminalViewer{cancel: cancel}
 	t.mu.Unlock()
-	return func() {
+	return id, func() {
 		t.mu.Lock()
 		if m := t.viewers[sessionID]; m != nil {
 			delete(m, id)
@@ -200,14 +207,32 @@ func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) (
 	}, true
 }
 
-func (t *pluginTerminalTrack) retire(sessionID string) {
+// setVersion binds a viewer to the session row version it observed on open.
+// Returns false (and cancels the viewer) if an archive at a newer version
+// already arrived while opening.
+func (t *pluginTerminalTrack) setVersion(sessionID string, viewerID, openVersion uint64) bool {
+	var cancel context.CancelFunc
 	t.mu.Lock()
-	m := t.viewers[sessionID]
-	delete(t.viewers, sessionID)
-	t.mu.Unlock()
-	for _, cancel := range m {
-		cancel()
+	if m := t.viewers[sessionID]; m != nil {
+		if v := m[viewerID]; v != nil {
+			if v.pendingArchiveVersion > openVersion {
+				cancel = v.cancel
+				delete(m, viewerID)
+				if len(m) == 0 {
+					delete(t.viewers, sessionID)
+				}
+			} else {
+				v.openVersion = openVersion
+				v.bound = true
+			}
+		}
 	}
+	t.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		return false
+	}
+	return true
 }
 
 func (t *pluginTerminalTrack) has(sessionID string) bool {
@@ -231,19 +256,32 @@ func (t *pluginTerminalTrack) snapshot() map[string][]uint64 {
 	return snap
 }
 
-func (t *pluginTerminalTrack) snapshotSession(sessionID string) []uint64 {
+// retireBefore cancels every viewer of sessionID opened before archiveVersion,
+// preserving viewers opened at or after archiveVersion (e.g. after a restore).
+func (t *pluginTerminalTrack) retireBefore(sessionID string, archiveVersion uint64) {
+	var cancels []context.CancelFunc
 	t.mu.Lock()
-	m := t.viewers[sessionID]
-	if len(m) == 0 {
-		t.mu.Unlock()
-		return nil
-	}
-	ids := make([]uint64, 0, len(m))
-	for id := range m {
-		ids = append(ids, id)
+	if m := t.viewers[sessionID]; m != nil {
+		for id, v := range m {
+			if !v.bound {
+				if archiveVersion > v.pendingArchiveVersion {
+					v.pendingArchiveVersion = archiveVersion
+				}
+				continue
+			}
+			if v.openVersion < archiveVersion {
+				cancels = append(cancels, v.cancel)
+				delete(m, id)
+			}
+		}
+		if len(m) == 0 {
+			delete(t.viewers, sessionID)
+		}
 	}
 	t.mu.Unlock()
-	return ids
+	for _, cancel := range cancels {
+		cancel()
+	}
 }
 
 func (t *pluginTerminalTrack) retireIDs(sessionID string, ids []uint64) {
@@ -251,8 +289,8 @@ func (t *pluginTerminalTrack) retireIDs(sessionID string, ids []uint64) {
 	t.mu.Lock()
 	if m := t.viewers[sessionID]; m != nil {
 		for _, id := range ids {
-			if cancel, ok := m[id]; ok {
-				cancels = append(cancels, cancel)
+			if v, ok := m[id]; ok {
+				cancels = append(cancels, v.cancel)
 				delete(m, id)
 			}
 		}
@@ -374,7 +412,7 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 	viewCtx, viewCancel := context.WithCancel(ctx)
 	defer viewCancel()
 	// Register before reading session state so a concurrent archive cannot miss this viewer.
-	untrack, ok := a.pluginTerminals.add(id, viewCancel)
+	viewerID, untrack, ok := a.pluginTerminals.add(id, viewCancel)
 	if !ok {
 		return &state.Rejection{Code: "busy", Message: "too many terminal viewers"}
 	}
@@ -444,6 +482,19 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 		return err
 	}
 	defer l.release()
+	// Bind this viewer to the committed row version so archive events retire
+	// only viewers opened before the archive (and never post-restore viewers).
+	row, rowOK, err := a.srv.Get(viewCtx, sessions, id)
+	if err != nil {
+		return err
+	}
+	var curSession apppb.Session
+	if !rowOK || proto.Unmarshal(row.Data, &curSession) != nil || curSession.GetUnlisted() {
+		return invalid("session is archived")
+	}
+	if !a.pluginTerminals.setVersion(id, viewerID, row.Version) {
+		return invalid("session is archived")
+	}
 	stream, err := streamer.OpenTerminal(viewCtx, sessionRef, opts)
 	if err != nil {
 		return err
@@ -812,7 +863,7 @@ func (a *App) retireArchivedTerminals(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			a.reconcileArchivedPluginTerminals(ctx)
+			_ = a.reconcileArchivedPluginTerminals(ctx)
 			select {
 			case <-time.After(time.Second):
 			case <-ctx.Done():
@@ -820,21 +871,36 @@ func (a *App) retireArchivedTerminals(ctx context.Context) {
 			}
 			continue
 		}
-		a.reconcileArchivedPluginTerminals(ctx)
+		if err := a.reconcileArchivedPluginTerminals(ctx); err != nil {
+			_ = sub.Close()
+			if ctx.Err() != nil {
+				return
+			}
+			select {
+			case <-time.After(time.Second):
+			case <-ctx.Done():
+				return
+			}
+			continue
+		}
 		for {
 			batch, err := sub.Next(ctx)
 			if err != nil {
 				break
 			}
 			for _, row := range batch.Rows {
+				if row.Deleted {
+					a.pluginTerminals.retireBefore(row.ID, row.Version)
+					continue
+				}
 				var s apppb.Session
-				if row.Deleted || proto.Unmarshal(row.Data, &s) != nil || !s.Unlisted {
+				if proto.Unmarshal(row.Data, &s) != nil || !s.Unlisted {
 					continue
 				}
 				if s.NativeTerminal {
 					a.retireArchivedTerminal(ctx, s.Id)
 				} else {
-					a.reconcileArchivedPluginTerminal(ctx, s.Id)
+					a.pluginTerminals.retireBefore(s.Id, row.Version)
 				}
 			}
 		}
@@ -842,7 +908,7 @@ func (a *App) retireArchivedTerminals(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		a.reconcileArchivedPluginTerminals(ctx)
+		_ = a.reconcileArchivedPluginTerminals(ctx)
 		select {
 		case <-time.After(time.Second):
 		case <-ctx.Done():
@@ -851,32 +917,26 @@ func (a *App) retireArchivedTerminals(ctx context.Context) {
 	}
 }
 
-func (a *App) reconcileArchivedPluginTerminal(ctx context.Context, id string) {
-	viewerIDs := a.pluginTerminals.snapshotSession(id)
-	if len(viewerIDs) == 0 {
-		return
-	}
-	row, ok, err := a.srv.Get(ctx, sessions, id)
-	if err != nil {
-		return
-	}
-	var s apppb.Session
-	if !ok || proto.Unmarshal(row.Data, &s) != nil || s.Unlisted {
-		a.pluginTerminals.retireIDs(id, viewerIDs)
-	}
-}
-
-func (a *App) reconcileArchivedPluginTerminals(ctx context.Context) {
+func (a *App) reconcileArchivedPluginTerminals(ctx context.Context) error {
+	var firstErr error
 	for id, viewerIDs := range a.pluginTerminals.snapshot() {
 		row, ok, err := a.srv.Get(ctx, sessions, id)
 		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
 			continue
 		}
 		var s apppb.Session
-		if !ok || proto.Unmarshal(row.Data, &s) != nil || s.Unlisted {
+		if !ok {
 			a.pluginTerminals.retireIDs(id, viewerIDs)
+			continue
+		}
+		if proto.Unmarshal(row.Data, &s) != nil || s.Unlisted {
+			a.pluginTerminals.retireBefore(id, row.Version)
 		}
 	}
+	return firstErr
 }
 
 func (a *App) retireArchivedTerminal(ctx context.Context, id string) {
