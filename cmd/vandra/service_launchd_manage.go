@@ -583,7 +583,7 @@ func (s *launchdService) stop() (string, error) {
 				Listen: plist.Listen,
 			}, nil)
 		}
-		if reLoaded && !(reInfo.pid == 0 && isLaunchdIdleState(reInfo.state)) {
+		if reLoaded && (reInfo.pid != 0 || !isLaunchdIdleState(reInfo.state)) {
 			state := "unknown"
 			if reInfo.pid > 0 || reInfo.state == "running" {
 				state = "running"
