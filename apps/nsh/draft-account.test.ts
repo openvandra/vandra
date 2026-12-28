@@ -25,7 +25,7 @@ for (const account of ["missing", "signedOut", "during"]) {
     expect(app.texts().some((t) => t.includes(message))).toBe(true);
 
     await app.press("id:agent-model-picker");
-    if (account !== "missing") await app.press("Synthetic provider");
+    await app.press("Synthetic provider");
     await app.waitFor("synthetic-model");
     await app.press("synthetic-model");
     await app.press("role:button[Send]");

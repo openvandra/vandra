@@ -1,12 +1,12 @@
-import { en as webEn } from "../../../web/src/shared/locales/en.ts";
-import { ja } from "../../../web/src/shared/locales/ja.ts";
-import { ko } from "../../../web/src/shared/locales/ko.ts";
-import { zhHans } from "../../../web/src/shared/locales/zh-Hans.ts";
-import { currentLanguage } from "../language.ts";
+import { currentLanguage, type Language } from "../language.ts";
+import { type MessageKey, sharedText } from "../shared/messages.ts";
+
+export { sharedText };
 
 const en = {
   "bar.panel": "Side panel",
   "chats.completedChildren": "{n} completed",
+  "guest.replyByTyping": "Reply by typing a message.",
   "browser.actionFailed": "Browser action failed",
   "browser.actionPending": "Browser action pending…",
   "browser.checking": "Checking for a browser…",
@@ -26,6 +26,27 @@ const en = {
   "childDefaults.reset": "Back to the Network default",
   "childDefaults.network": "Network default",
   "providers.own": "Own configuration",
+  "account.defaultSignIn": "Default sign-in",
+  "account.defaultShort": "Default",
+  "account.signedOutBadge": "Signed out",
+  "account.signedOutHint": "Signed out · Sign in again to use this account.",
+  "account.signedOutNamed": "{account} is signed out. Sign in again or choose another model.",
+  "account.sessionSignedOut":
+    "This conversation's account is signed out. Sign in again or choose another model.",
+  "account.modelUnavailable": "{model} is not listed by {account}.",
+  "account.unconfirmed": "Unable to confirm source ({source}).",
+  "account.localOnly": "This machine only",
+  "account.models": "Models",
+  "account.noModels": "No models reported yet.",
+  "account.switching": "Switching to {account}…",
+  "account.switchingBadge": "Switching…",
+  "account.waitForSend":
+    "Wait for attachments and card replies to finish sending before switching accounts.",
+  "account.switchUnavailable":
+    "This Node does not support switching accounts in existing conversations.",
+  "draft.agentSwitched": "{from} is unavailable for new conversations — switched to {to}.",
+  "draft.destinationChanged":
+    "The selected agent or account changed since this conversation was prepared. Review the destination and send again.",
   "model.default": "Default",
   "scheme.title": "Theme",
   "scheme.system": "System",
@@ -195,7 +216,14 @@ const en = {
     "The Node truncated this input. Review it in the agent before allowing it.",
   "file.download": "Download",
   "media.video": "Video",
+  "media.videoUnsupported": "Inline video playback is not supported — download to watch",
   "media.image": "Image",
+  "image.error.timeout": "Image load timed out",
+  "image.error.tooLarge": "Image exceeds 4 MB preview limit",
+  "image.error.unsupported": "Unsupported image format",
+  "image.error.incomplete": "Image download was incomplete",
+  "image.error.failed": "Could not load image",
+  "image.sharpFailed": "Showing preview — full resolution failed to load",
   "usage.model": "model",
   "plan.title": "Plan",
   "message.edit": "Edit from here",
@@ -211,8 +239,7 @@ const en = {
   "tool.earlierCall": "Tool result · earlier call not loaded",
 } as const;
 
-const catalogs = { en: webEn, "zh-Hans": zhHans, ja, ko };
-const localized: Partial<Record<keyof typeof en, Record<keyof typeof catalogs, string>>> = {
+const localized: Partial<Record<keyof typeof en, Record<Language, string>>> = {
   "bar.panel": { en: en["bar.panel"], "zh-Hans": "侧面板", ja: "サイドパネル", ko: "사이드 패널" },
   "chats.completedChildren": {
     en: en["chats.completedChildren"],
@@ -220,14 +247,164 @@ const localized: Partial<Record<keyof typeof en, Record<keyof typeof catalogs, s
     ja: "完了 {n} 件",
     ko: "완료됨 {n}개",
   },
+  "guest.replyByTyping": {
+    en: en["guest.replyByTyping"],
+    "zh-Hans": "请打字回复。",
+    ja: "メッセージを入力して返信してください。",
+    ko: "메시지를 입력해 답장하세요.",
+  },
   "voice.denied": {
     en: "Microphone access is off: allow it in Settings.",
     "zh-Hans": "麦克风访问已关闭：请在设置中允许",
     ja: "マイクへのアクセスが無効です：設定で許可してください",
     ko: "마이크 접근 권한이 꺼져 있습니다: 설정에서 허용하세요",
   },
+  "account.defaultSignIn": {
+    en: "Default sign-in",
+    "zh-Hans": "默认登录",
+    ja: "デフォルトのサインイン",
+    ko: "기본 로그인",
+  },
+  "account.defaultShort": {
+    en: "Default",
+    "zh-Hans": "默认登录",
+    ja: "デフォルト",
+    ko: "기본 로그인",
+  },
+  "account.signedOutBadge": {
+    en: "Signed out",
+    "zh-Hans": "需重新登录",
+    ja: "再サインインが必要",
+    ko: "다시 로그인 필요",
+  },
+  "account.signedOutHint": {
+    en: "Signed out · Sign in again to use this account.",
+    "zh-Hans": "登录已失效 · 需要重新登录后才能使用此账号。",
+    ja: "サインアウト済み · このアカウントを使うには再サインインしてください。",
+    ko: "로그아웃됨 · 이 계정을 사용하려면 다시 로그인하세요.",
+  },
+  "account.signedOutNamed": {
+    en: "{account} is signed out. Sign in again or choose another model.",
+    "zh-Hans": "{account} 登录已失效，请重新登录或改选其他模型。",
+    ja: "{account} はサインアウト済みです。再サインインするか別のモデルを選んでください。",
+    ko: "{account} 계정이 로그아웃되었습니다. 다시 로그인하거나 다른 모델을 선택하세요.",
+  },
+  "account.sessionSignedOut": {
+    en: "This conversation's account is signed out. Sign in again or choose another model.",
+    "zh-Hans": "当前会话使用的账号登录已失效，请重新登录或改选其他模型。",
+    ja: "この会話のアカウントはサインアウト済みです。再サインインするか別のモデルを選んでください。",
+    ko: "이 대화의 계정이 로그아웃되었습니다. 다시 로그인하거나 다른 모델을 선택하세요.",
+  },
+  "account.modelUnavailable": {
+    en: "{model} is not listed by {account}.",
+    "zh-Hans": "{account} 未列出模型 {model}。",
+    ja: "{model} は {account} のモデル一覧にありません。",
+    ko: "{account}에서 {model} 모델을 찾을 수 없습니다.",
+  },
+  "account.unconfirmed": {
+    en: "Unable to confirm source ({source}).",
+    "zh-Hans": "无法确认来源（{source}）。",
+    ja: "ソース（{source}）を確認できません。",
+    ko: "출처({source})를 확인할 수 없습니다.",
+  },
+  "draft.agentSwitched": {
+    en: "{from} is unavailable for new conversations — switched to {to}.",
+    "zh-Hans": "{from} 不可用于新对话，已切换为 {to}。",
+    ja: "{from} は新しい会話では使用できないため、{to} に切り替えました。",
+    ko: "{from}은(는) 새 대화에 사용할 수 없어 {to}(으)로 전환되었습니다.",
+  },
+  "draft.destinationChanged": {
+    en: "The selected agent or account changed since this conversation was prepared. Review the destination and send again.",
+    "zh-Hans": "已准备好的会话与当前所选助手或账号不一致，已保留草稿，请确认后再发送。",
+    ja: "準備済みの会話と現在選択中のエージェントまたはアカウントが一致しません。下書きを保持したため、確認してから再送信してください。",
+    ko: "준비된 대화가 현재 선택한 에이전트 또는 계정과 다릅니다. 초안을 유지했으니 확인 후 다시 보내세요.",
+  },
+  "account.localOnly": {
+    en: "This machine only",
+    "zh-Hans": "仅此机器",
+    ja: "このマシンのみ",
+    ko: "이 머신 전용",
+  },
+  "account.models": {
+    en: "Models",
+    "zh-Hans": "模型",
+    ja: "モデル",
+    ko: "모델",
+  },
+  "account.noModels": {
+    en: "No models reported yet.",
+    "zh-Hans": "暂未上报可用模型。",
+    ja: "利用可能なモデルはまだ報告されていません。",
+    ko: "보고된 모델이 아직 없습니다.",
+  },
+  "account.switching": {
+    en: en["account.switching"],
+    "zh-Hans": "正在切换到 {account}…",
+    ja: "{account} に切り替えています…",
+    ko: "{account} 계정으로 전환하는 중…",
+  },
+  "account.switchingBadge": {
+    en: en["account.switchingBadge"],
+    "zh-Hans": "切换中…",
+    ja: "切替中…",
+    ko: "전환 중…",
+  },
+  "account.waitForSend": {
+    en: en["account.waitForSend"],
+    "zh-Hans": "请等附件和卡片回复发送完成后再切换账号。",
+    ja: "添付ファイルとカードの返信の送信が完了してから、アカウントを切り替えてください。",
+    ko: "첨부 파일과 카드 답장이 전송된 후 계정을 전환하세요.",
+  },
+  "account.switchUnavailable": {
+    en: en["account.switchUnavailable"],
+    "zh-Hans": "这台机器不支持在已有会话中切换账号。",
+    ja: "このノードでは既存の会話のアカウントを切り替えられません。",
+    ko: "이 노드에서는 기존 대화의 계정을 전환할 수 없습니다.",
+  },
+  "media.videoUnsupported": {
+    en: "Inline video playback is not supported — download to watch",
+    "zh-Hans": "暂不支持直接播放视频，请下载查看",
+    ja: "動画のインライン再生には未対応です — ダウンロードしてご覧ください",
+    ko: "인라인 동영상 재생은 지원되지 않습니다 — 다운로드하여 보세요",
+  },
+  "image.error.timeout": {
+    en: "Image load timed out",
+    "zh-Hans": "图片加载超时",
+    ja: "画像の読み込みがタイムアウトしました",
+    ko: "이미지 불러오기 시간이 초과되었습니다",
+  },
+  "image.error.tooLarge": {
+    en: "Image exceeds 4 MB preview limit",
+    "zh-Hans": "图片超过 4 MB 预览上限",
+    ja: "画像が 4 MB のプレビュー上限を超えています",
+    ko: "이미지가 4 MB 미리보기 한도를 초과했습니다",
+  },
+  "image.error.unsupported": {
+    en: "Unsupported image format",
+    "zh-Hans": "不支持的图片格式",
+    ja: "未対応の画像形式です",
+    ko: "지원되지 않는 이미지 형식입니다",
+  },
+  "image.error.incomplete": {
+    en: "Image download was incomplete",
+    "zh-Hans": "图片数据不完整",
+    ja: "画像の読み込みが完了しませんでした",
+    ko: "이미지를 끝까지 불러오지 못했습니다",
+  },
+  "image.error.failed": {
+    en: "Could not load image",
+    "zh-Hans": "图片加载失败",
+    ja: "画像を読み込めませんでした",
+    ko: "이미지를 불러올 수 없습니다",
+  },
+  "image.sharpFailed": {
+    en: "Showing preview — full resolution failed to load",
+    "zh-Hans": "当前显示预览图，高清图加载失败",
+    ja: "プレビューを表示中 — 高解像度画像の読み込みに失敗しました",
+    ko: "미리보기 표시 중 — 고해상도 이미지를 불러오지 못했습니다",
+  },
 };
-const sharedKeys: Partial<Record<keyof typeof en, keyof typeof webEn>> = {
+const sharedKeys: Partial<Record<keyof typeof en, MessageKey>> = {
   "settings.general": "settings.general",
   "childDefaults.title": "childDefaults.title",
   "childDefaults.agent": "childDefaults.agent",
@@ -332,12 +509,8 @@ const sharedKeys: Partial<Record<keyof typeof en, keyof typeof webEn>> = {
 };
 
 export function t(key: keyof typeof en): string {
-  const locale = currentLanguage();
   const local = localized[key];
-  if (local) return local[locale];
+  if (local) return local[currentLanguage()];
   const shared = sharedKeys[key];
-  return shared ? catalogs[locale][shared] : en[key];
-}
-export function sharedText(key: keyof typeof webEn): string {
-  return catalogs[currentLanguage()][key];
+  return shared ? sharedText(shared) : en[key];
 }

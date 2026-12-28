@@ -2,7 +2,9 @@ import {
   type Attachment,
   type Item,
   type Request,
+  type SentMessage,
   type Session,
+  SessionState,
   type Turn,
   TurnStatus,
   type TurnVia,
@@ -20,13 +22,31 @@ import {
   UserMessageText,
 } from "agentui/native";
 import { cleanup, computed, effect, signal, View, type ViewRef } from "nsh";
+import type { A2uiTurnContext } from "../a2ui/A2uiTurnCard.tsx";
+import { cardPrefix } from "../a2ui/receipt.ts";
+import { A2uiReplyController, type A2uiSendFn } from "../a2ui/reply.ts";
+import { answeredElsewhere } from "../a2ui/send.ts";
+import {
+  type CardCache,
+  collectA2uiTranscript,
+  needsEarlierCardHistory,
+  type QueueEntry,
+} from "../a2ui/transcript.ts";
 import { decideHistoryFill, startsAtTurnBoundary } from "../client/history-fill.ts";
+import type { Unsent } from "../client/outbox.ts";
 import { measured } from "../client/profile.ts";
-import type { ScrollPosition } from "../client/session-cache.ts";
+import { readingTarget, type ScrollPosition } from "../client/session-cache.ts";
+import { receivedEnvelope } from "../queue-message.ts";
 import { CatchingUp } from "./CatchingUp.tsx";
 import { GuestAttribution } from "./GuestAttribution.tsx";
 import { sharedText, t } from "./messages.ts";
-import { type NearHandler, NearImages } from "./NearTranscriptImages.tsx";
+import {
+  type LayoutSize,
+  type NearHandler,
+  NearImages,
+  nextLayoutSize,
+} from "./NearTranscriptImages.tsx";
+import { ReceivedMessage } from "./ReceivedMessage.tsx";
 import { currentRequest, requestSummary } from "./requestWaiting.ts";
 import { needsPendingTurn, type ProjectedRow, projectRows } from "./rowProjection.ts";
 import type { ShownFile } from "./shownFiles.ts";
@@ -34,7 +54,7 @@ import { TranscriptAttachments } from "./TranscriptMedia.tsx";
 import { TurnView } from "./TurnView.tsx";
 import type { TranscriptMediaState } from "./transcriptMedia.ts";
 import { failedTurn } from "./turnFailure.ts";
-import { promptPlacements } from "./turnPrompts.ts";
+import { type KnownTurns, promptPlacements, turnBounds } from "./turnPrompts.ts";
 import { turnRecordsForItems } from "./turnTiming.ts";
 
 let nextScroller = 1;
@@ -69,6 +89,8 @@ function scrollerSummary(requests: readonly Request[]): string | undefined {
 }
 
 export type PendingMessageRow = {
+  cardReply?: boolean;
+  sentId?: string;
   key: string;
   text: string;
   attachments: readonly Attachment[];
@@ -76,17 +98,22 @@ export type PendingMessageRow = {
   statusLabel: string;
   detail?: string;
   note?: string;
+  localCard?: "pending" | "answered";
+  onViewCard?: () => void;
   onRetry?: () => void;
   onCheck?: () => void;
   onPutBack?: () => void;
   onDismiss?: () => void;
 };
 
+const knownTurns = new Map<string, KnownTurns>();
+
 export function SessionView(props: {
   items: Item[];
   sender?: string;
   pendingMessages?: readonly PendingMessageRow[];
   session?: Session;
+  sessionId?: string;
   sessionKey?: string;
   savedScrollPosition?: ScrollPosition;
   onScrollPositionChange?: (position: ScrollPosition) => void;
@@ -96,6 +123,7 @@ export function SessionView(props: {
   liveIds?: readonly string[];
   attachments?: Readonly<Record<string, readonly Attachment[]>>;
   media?: TranscriptMediaState;
+  mediaRevision?: () => unknown;
   onNearMedia?: NearHandler;
   onLoadMedia?: (blob: string) => void;
   onDownloadFile?: (file: ShownFile) => void;
@@ -113,6 +141,7 @@ export function SessionView(props: {
   turnsReady?: boolean;
   itemOffsets?: ReadonlyMap<string, bigint>;
   transcriptEpoch?: Uint8Array;
+  transcriptRevision?: number;
   selection?: {
     mode: "from" | "range" | "pick";
     selected: readonly string[];
@@ -128,7 +157,18 @@ export function SessionView(props: {
   historyLimited: boolean;
   onLoadEarlier: () => unknown;
   onFollowChange?: (atEnd: boolean) => void;
+  a2uiMetrics?: { onRender: (id: string) => void; onParse: () => void };
+  onDismissA2ui?: (id: string) => Promise<void>;
+  a2uiReceipts?: readonly SentMessage[];
+  a2uiQueue?: readonly QueueEntry[];
+  a2uiOutbox?: readonly Unsent[];
+  a2uiSendDisabled?: boolean;
+  onA2uiReply?: A2uiSendFn;
+  replyHistoryReady?: boolean;
+  a2uiHint?: string;
 }) {
+  const sessionScope = computed(() => props.sessionKey ?? props.session?.id ?? "");
+  let previousSession: string | undefined;
   let previous = new Map<string, ProjectedRow>();
   type Row = { id: string; projected?: ProjectedRow; prompt?: Turn };
   const placement = computed(() => {
@@ -151,17 +191,39 @@ export function SessionView(props: {
     }
     return { matches, prompts, visible };
   });
-  const messages = computed(() =>
-    (props.pendingMessages ?? []).filter((entry) => !placement().visible.has(entry.key)),
+  const unmatched = computed(() =>
+    (props.pendingMessages ?? []).filter(
+      (entry) =>
+        !placement().visible.has(entry.key) &&
+        !(entry.sentId && placement().visible.has(entry.sentId)),
+    ),
+  );
+  const findBounds = turnBounds(knownTurns);
+  const bounds = computed(() =>
+    props.turnRecords && props.itemOffsets && props.transcriptEpoch
+      ? findBounds(
+          `${props.sessionKey ?? props.session?.id ?? ""}/${props.transcriptEpoch.join()}`,
+          props.session?.turns ?? 0n,
+          props.turnRecords,
+          props.items,
+          props.itemOffsets,
+          props.transcriptBase ?? 0n,
+          props.transcriptEpoch,
+        )
+      : undefined,
   );
   const rows = computed(() => {
+    if (previousSession !== sessionScope()) {
+      previous.clear();
+      previousSession = sessionScope();
+    }
     const { prompts } = placement();
     const next: Row[] = [];
     let from = 0;
     const append = (end: number) => {
       next.push(
         ...measured("projection", () =>
-          projectRows(props.items.slice(from, end), props.requests, previous),
+          projectRows(props.items.slice(from, end), props.requests, previous, bounds()?.starts),
         ).map((projected) => ({ id: projected.row.id, projected })),
       );
       from = end;
@@ -177,6 +239,13 @@ export function SessionView(props: {
     return next;
   });
   const byId = computed(() => new Map(rows().map((entry) => [entry.id, entry])));
+  const rowKeys = computed((prev: string[] | undefined): string[] => {
+    const next = rows().map((entry) => entry.id);
+    if (prev && prev.length === next.length && prev.every((id, i) => id === next[i])) {
+      return prev;
+    }
+    return next;
+  });
   const lastRowId = computed(() => rows().at(-1)?.id);
   const records = computed(() =>
     props.turnRecords && props.itemOffsets && props.transcriptEpoch
@@ -186,7 +255,12 @@ export function SessionView(props: {
   const request = () => currentRequest(props.requests);
   const failure = () => failedTurn(props.session, props.turnRecords ?? [], props.transcriptEpoch);
   const pending = () =>
-    needsPendingTurn(props.running, rows().at(-1)?.projected?.row, props.requests);
+    needsPendingTurn(
+      props.running,
+      rows().at(-1)?.projected?.row,
+      props.requests,
+      bounds()?.waiting,
+    );
   const runningSince = () => {
     const elsewhere = props.session?.elsewhere;
     return (
@@ -209,72 +283,224 @@ export function SessionView(props: {
   const underfilled = signal(false);
   const inFlight = signal(false);
   const autoStopped = signal(false);
-  const scrolledUp = signal(Boolean(props.savedScrollPosition && !props.savedScrollPosition.atEnd));
-  let lastOffset = 0;
+  const end: ScrollPosition = { atEnd: true };
+  let intent = 0;
+  let reading: ScrollPosition | undefined = props.savedScrollPosition ?? end;
+  const scrolledUp = signal(!reading.atEnd);
+  const remember = (at: ScrollPosition) => {
+    reading = at;
+    scrolledUp.set(!at.atEnd);
+    props.onScrollPositionChange?.(at);
+  };
   let fillGen = 0;
-  let restoreGen = 0;
-  let restoring = false;
+  let restoring: { target: ScrollPosition; intent: number } | undefined;
   let disposed = false;
   cleanup(() => {
     disposed = true;
     fillGen++;
-    restoreGen++;
+    restoring = undefined;
   });
   const epochKey = (epoch?: Uint8Array) =>
     epoch?.length ? Array.from(epoch, (b) => b.toString(16).padStart(2, "0")).join("") : "";
-  const sessionScope = computed(() => props.sessionKey ?? props.session?.id ?? "");
   const scopeKey = computed(() => `${sessionScope()}\0${epochKey(props.transcriptEpoch)}`);
-  const applyRestore = (saved: ScrollPosition | undefined, gen: number) => {
-    if (disposed || gen !== restoreGen) return;
-    const ref = scrollerRef;
-    if (!ref) return;
-    if (saved && !saved.atEnd && byId().has(saved.id)) {
-      scrolledUp.set(true);
-      ref.restore({ id: saved.id, offset: saved.offset });
-    } else {
-      scrolledUp.set(false);
-      ref.scrollToEnd();
-    }
-  };
+  // A partial reply can have a different first item after a cache round trip.
+  const rowFor = (id: string) =>
+    byId().get(id) ?? rows().find((r) => r.projected?.row.items.some((item) => item.id === id));
   let lastSession: string | undefined;
-  let lastScope: string | undefined;
+  const a2uiController = new A2uiReplyController();
+  cleanup(() => a2uiController.dispose());
+  const replyMode: A2uiTurnContext["replyMode"] = () =>
+    !props.onA2uiReply ? "view" : props.replyHistoryReady === false ? "syncing" : "ready";
+  let editScope = "";
+  const cardCache: CardCache = new Map();
+  const a2uiEntries = computed(() =>
+    collectA2uiTranscript(props.items, props.turnRecords ?? [], props.a2uiQueue, {
+      cache: cardCache,
+      incomplete: replyMode() === "syncing",
+      byItem: records(),
+      liveMatches: placement().matches,
+      offsets: props.itemOffsets,
+      sent: props.a2uiReceipts,
+      onParse: props.a2uiMetrics?.onParse,
+    }),
+  );
   effect(() => {
     const scope = scopeKey();
-    const currentSession = sessionScope();
-    if (lastScope === undefined) {
-      lastScope = scope;
-      lastSession = currentSession;
-      return;
+    if (scope !== editScope || replyMode() === "view") a2uiController.clearDrafts();
+    editScope = scope;
+    if (replyMode() !== "ready") return;
+    const activeSessionId = props.sessionId ?? props.session?.id;
+    const outbox = activeSessionId
+      ? (props.a2uiOutbox ?? []).filter((row) => row.session === activeSessionId)
+      : [];
+    const history = a2uiEntries();
+    a2uiController.syncDrafts(history, outbox);
+    for (const entry of history.values()) {
+      const key = `${scope}:${entry.cardKey}`;
+      a2uiController.reconcile(key, Boolean(entry.answeredSummary), outbox, entry.cardKey);
     }
-    if (scope === lastScope) return;
-    const switchedSession = currentSession !== lastSession;
-    lastScope = scope;
-    lastSession = currentSession;
-    fillGen++;
-    inFlight.set(false);
-    autoStopped.set(false);
-    underfilled.set(false);
-    lastOffset = 0;
-    if (switchedSession) {
-      const saved = props.savedScrollPosition;
-      const gen = ++restoreGen;
-      restoring = true;
-      scrolledUp.set(Boolean(saved && !saved.atEnd));
-      queueMicrotask(() => {
-        if (disposed || gen !== restoreGen) return;
-        applyRestore(saved, gen);
-        requestAnimationFrame(() => {
-          if (disposed || gen !== restoreGen) return;
-          applyRestore(saved, gen);
-          requestAnimationFrame(() => {
-            if (disposed || gen !== restoreGen) return;
-            restoring = false;
-          });
+  });
+  const mountedCards = new Set<string>();
+  const visibleCards = new Set<string>();
+  const pendingRevision = signal(0);
+  let revision = 0;
+  const refreshPending = () => {
+    if (!disposed) pendingRevision.set(++revision);
+  };
+  cleanup(a2uiController.subscribe(refreshPending));
+  const a2uiContext: A2uiTurnContext = {
+    entryFor: (itemId) => a2uiEntries().get(itemId),
+    onRender: props.a2uiMetrics?.onRender,
+    controller: a2uiController,
+    scroller,
+    visible: (id, visible) => {
+      if (visible === visibleCards.has(id)) return;
+      if (visible) visibleCards.add(id);
+      else visibleCards.delete(id);
+      refreshPending();
+    },
+    mount: (id) => {
+      mountedCards.add(id);
+      // Match initiallyNear until the first native measurement. Otherwise
+      // an on-screen rejection appears twice during the first layout.
+      visibleCards.add(id);
+      refreshPending();
+      return () => {
+        mountedCards.delete(id);
+        visibleCards.delete(id);
+        refreshPending();
+      };
+    },
+    dismiss: async (id) => {
+      if (!props.onDismissA2ui) throw new Error("Cannot remove this message.");
+      await props.onDismissA2ui(id);
+    },
+    scopeKey,
+    replyMode,
+    sendDisabled: () => Boolean(props.a2uiSendDisabled),
+    needsEarlier: (entry) => needsEarlierCardHistory(entry, props),
+    hint: () => props.a2uiHint,
+    sendReply: (text, sentId, replace, waiting) =>
+      replyMode() === "ready" && props.onA2uiReply
+        ? props.onA2uiReply(text, sentId, replace, waiting)
+        : Promise.reject<never>(new Error("Replying is not allowed in view-only mode.")),
+  };
+  const messages = computed(() => {
+    const pending = unmatched();
+    if (!pending.length) return pending;
+    pendingRevision();
+    const cards = new Map(
+      Array.from(a2uiEntries().values())
+        .filter((e) => e.messages && !e.readOnly)
+        .map((e) => [cardPrefix(e.cardKey), e]),
+    );
+    const result: PendingMessageRow[] = [];
+    for (const row of pending) {
+      const card = row.cardReply && row.sentId ? cards.get(row.sentId.slice(0, 8)) : undefined;
+      if (
+        row.localCard &&
+        (row.localCard === "answered" ||
+          (card?.answeredSummary && row.status !== "uncertain" && row.onDismiss))
+      ) {
+        result.push({
+          ...row,
+          status: "failed",
+          statusLabel: answeredElsewhere,
+          detail: undefined,
+          note: undefined,
         });
-      });
-    } else {
-      scrolledUp.set(false);
+        continue;
+      }
+      if (!card || card.answeredSummary || row.status === "uncertain") {
+        result.push(row);
+        continue;
+      }
+      const part = card.anchorItemId;
+      const local = a2uiController.get(`${scopeKey()}:${card.cardKey}`);
+      // Mounted includes overscan. A failure needs a route back even
+      // when its turn still exists just outside the visible viewport.
+      const jump = row.localCard || row.status === "failed";
+      if (
+        local &&
+        local.sentId === row.sentId &&
+        local.status !== "uncertain" &&
+        (jump ? visibleCards : mountedCards).has(part)
+      )
+        continue;
+      const target =
+        jump &&
+        !visibleCards.has(part) &&
+        rows().find((r) => r.projected?.row.items.some((i) => i.id === part));
+      result.push(
+        target
+          ? {
+              ...row,
+              onViewCard: () => {
+                scrolledUp.set(true);
+                scrollerRef?.scrollToMessage(target.id, { part });
+              },
+            }
+          : row,
+      );
     }
+    return result;
+  });
+  let lastScope: string | undefined;
+  let lastRevision: number | undefined;
+  let lastBase: bigint | undefined;
+  effect(() => {
+    const scope = scopeKey();
+    const revision = props.transcriptRevision ?? 0;
+    const session = sessionScope();
+    const switched = session !== lastSession;
+    const changed = scope !== lastScope || revision !== lastRevision;
+    const mounted = lastScope !== undefined;
+    const base = props.transcriptBase;
+    const prepended = lastBase !== undefined && base !== undefined && base < lastBase;
+    lastBase = base;
+    lastSession = session;
+    lastScope = scope;
+    lastRevision = revision;
+    if (!mounted && reading && (reading.atEnd || (!reading.item && byId().has(reading.id)))) return;
+    if (changed) {
+      fillGen++;
+      inFlight.set(false);
+      autoStopped.set(false);
+      underfilled.set(false);
+      if (switched) {
+        reading = props.savedScrollPosition ?? end;
+        scrolledUp.set(!reading.atEnd);
+      }
+    }
+    if (!reading || (!changed && !restoring && !(prepended && !reading.atEnd && reading.item)))
+      return;
+    // A revision may arrive before its rows. Replace even a waiting request.
+    const request = { target: reading, intent };
+    restoring = request;
+    const { target } = request;
+    if (!target.atEnd && props.catchingUp && !readingTarget(target, rowFor)) return;
+    queueMicrotask(() => {
+      if (restoring !== request || request.intent !== intent) return;
+      const found = readingTarget(target, rowFor);
+      if (!target.atEnd && !found && props.catchingUp) return;
+      restoring = undefined;
+      if (!target.atEnd && found) {
+        const { row, item } = found;
+        const position = { id: row.id, offset: target.offset, intent: request.intent };
+        if (item && target.itemId) {
+          const owner = row.projected?.partOwners?.get(item.id) ?? item.id;
+          const part = owner === target.itemId ? item : { id: target.itemId, offset: 0 };
+          remember({ ...target, id: row.id, item: part });
+          scrollerRef?.restoreItem(position, part, target.itemId);
+        } else {
+          remember({ atEnd: false, id: row.id, offset: target.offset });
+          scrollerRef?.restore(position);
+        }
+        return;
+      }
+      remember(end);
+      scrollerRef?.followEnd(request.intent);
+    });
   });
   let wasConnected = props.connected;
   effect(() => {
@@ -296,7 +522,7 @@ export function SessionView(props: {
     )
       return;
     const gen = fillGen;
-    const followEnd = !manual && !scrolledUp();
+    const started = intent;
     const baseBefore = props.transcriptBase;
     const lenBefore = props.items.length;
     const timeoutMs = props.earlierTimeoutMs ?? 20_000;
@@ -334,9 +560,8 @@ export function SessionView(props: {
           autoStopped.set(true);
         }
         inFlight.set(false);
-        if (progressed && followEnd) {
-          scrolledUp.set(false);
-          scrollerRef?.scrollToEnd();
+        if (progressed && !manual && started === intent && !scrolledUp()) {
+          scrollerRef?.followEnd(started);
         }
       },
       () => {
@@ -352,7 +577,7 @@ export function SessionView(props: {
   effect(() => {
     const count = messages().length;
     if (count > lastPendingCount && !scrolledUp()) {
-      scrollerRef?.scrollToEnd();
+      scrollerRef?.followEnd(intent);
     }
     lastPendingCount = count;
   });
@@ -379,11 +604,15 @@ export function SessionView(props: {
     });
     if (shouldLoad) triggerEarlier(false);
   });
+  const viewportLayout = signal(0);
+  let lastViewportSize: LayoutSize | undefined;
   return (
     <NearImages.Provider
       value={{
         near: props.onNearMedia,
         connected: () => props.connected,
+        mediaRevision: props.mediaRevision ?? (() => props.media),
+        viewportLayout,
         scroller,
         viewport: () => viewport,
       }}
@@ -392,6 +621,11 @@ export function SessionView(props: {
         class="relative flex-1 min-h-0"
         ref={(ref) => {
           viewport = ref;
+        }}
+        onLayout={({ bounds: { size } }) => {
+          const update = nextLayoutSize(lastViewportSize, size);
+          lastViewportSize = update.next;
+          if (update.changed) viewportLayout.set(viewportLayout() + 1);
         }}
       >
         <MessageScroller
@@ -409,31 +643,41 @@ export function SessionView(props: {
               : undefined
           }
           reportsPosition
+          onReaderInput={({ intent: next, end: following }) => {
+            if (next <= intent) return;
+            intent = next;
+            restoring = undefined;
+            // Invalidate local restores without erasing the last confirmed
+            // place in the session cache while a new measurement is pending.
+            if (following) remember(end);
+            else {
+              reading = undefined;
+              scrolledUp.set(true);
+            }
+          }}
           onPositionChange={({ state }) => {
+            if (state.intent !== intent) return;
             underfilled.set(state.underfilled);
-            if (!restoring && !inFlight() && !props.loadingHistory) {
-              if (!state.atEnd || (state.scrollOffset <= 1 && lastOffset > 1)) {
-                scrolledUp.set(true);
-              } else if (state.atEnd && state.scrollOffset > 1) {
-                scrolledUp.set(false);
-              }
-              if (rows().length > 0) {
-                if (state.atEnd) {
-                  props.onScrollPositionChange?.({ atEnd: true });
-                } else if (state.position && byId().has(state.position.id)) {
-                  props.onScrollPositionChange?.({
-                    atEnd: false,
-                    id: state.position.id,
-                    offset: state.position.offset,
-                  });
-                }
+            if (!restoring && rows().length > 0) {
+              const at = state.position;
+              if (state.following) remember(end);
+              else if (at && byId().has(at.id)) {
+                const item = state.item ?? undefined;
+                const owners = byId().get(at.id)?.projected?.partOwners;
+                remember({
+                  atEnd: false,
+                  id: at.id,
+                  offset: at.offset,
+                  itemId: item && (owners?.get(item.id) ?? item.id),
+                  item,
+                });
               }
             }
-            lastOffset = state.scrollOffset;
-            props.onFollowChange?.(state.atEnd);
+            props.onFollowChange?.(state.following ?? false);
           }}
-          keys={rows().map((entry) => entry.id)}
+          keys={rowKeys()}
           autoScroll
+          followOnDisjoint
           onLoadMoreAtStart={
             props.moreHistory &&
             props.connected &&
@@ -540,6 +784,8 @@ export function SessionView(props: {
                       <TranscriptAttachments
                         attachments={entry().attachments}
                         media={props.media}
+                        onLoadMedia={props.onLoadMedia}
+                        onDownloadFile={props.onDownloadFile}
                       />
                       <If when={entry().text.trim().length > 0}>
                         <UserMessageText>{entry().text}</UserMessageText>
@@ -553,6 +799,15 @@ export function SessionView(props: {
                         >
                           {entry().statusLabel}
                         </Text>
+                        <If when={entry().onViewCard}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onPress={() => entry().onViewCard?.()}
+                          >
+                            View card
+                          </Button>
+                        </If>
                         <If when={entry().onRetry}>
                           <Button size="sm" variant="outline" onPress={() => entry().onRetry?.()}>
                             {sharedText("voice.retry")}
@@ -570,7 +825,7 @@ export function SessionView(props: {
                         </If>
                         <If when={entry().onDismiss}>
                           <Button size="sm" variant="ghost" onPress={() => entry().onDismiss?.()}>
-                            Dismiss notice
+                            {entry().localCard ? "Remove" : "Dismiss notice"}
                           </Button>
                         </If>
                       </View>
@@ -610,12 +865,15 @@ export function SessionView(props: {
             const initial = byId().get(key);
             if (!initial) return null;
             const row = () => byId().get(key) ?? initial;
-            const running = () => props.running && key === lastRowId();
+            // Until the running turn shows something, the last one stays as it ended.
+            const running = () => props.running && key === lastRowId() && !bounds()?.before;
+            const envelope = () => receivedEnvelope(row().prompt);
             return (
               <If
                 when={row().prompt}
                 else={
                   <TurnView
+                    scroller={scroller}
                     readingHistory={scrolledUp()}
                     row={row().projected!.row}
                     guest={
@@ -666,25 +924,39 @@ export function SessionView(props: {
                     onOpenMessageParty={props.onOpenMessageParty}
                     onShowLocalPath={props.onShowLocalPath}
                     connected={props.connected}
+                    cancelling={props.session?.state === SessionState.CANCELLING}
                     running={running()}
+                    a2ui={a2uiContext}
                   />
                 }
               >
                 <View
                   class={`w-full max-w-196 self-center px-4 pb-3 ${rows()[0]?.id === key ? "pt-4" : "pt-3"}`}
                 >
-                  <UserMessage>
-                    <GuestAttribution guest={row().prompt?.guest} />
-                    <TranscriptAttachments
-                      attachments={row().prompt?.attachments ?? []}
-                      media={props.media}
-                      onLoadMedia={props.onLoadMedia}
-                      onDownloadFile={props.onDownloadFile}
+                  <If
+                    when={envelope()}
+                    else={
+                      <UserMessage>
+                        <GuestAttribution guest={row().prompt?.guest} />
+                        <TranscriptAttachments
+                          attachments={row().prompt?.attachments ?? []}
+                          media={props.media}
+                          onLoadMedia={props.onLoadMedia}
+                          onDownloadFile={props.onDownloadFile}
+                        />
+                        <If when={row().prompt?.prompt.trim()}>
+                          <UserMessageText>{row().prompt?.prompt ?? ""}</UserMessageText>
+                        </If>
+                      </UserMessage>
+                    }
+                  >
+                    <ReceivedMessage
+                      envelope={envelope()!}
+                      canOpenParty={props.canOpenMessageParty}
+                      onOpenParty={props.onOpenMessageParty}
+                      atMs={Number(row().prompt?.startedMs) || undefined}
                     />
-                    <If when={row().prompt?.prompt.trim()}>
-                      <UserMessageText>{row().prompt?.prompt ?? ""}</UserMessageText>
-                    </If>
-                  </UserMessage>
+                  </If>
                 </View>
               </If>
             );

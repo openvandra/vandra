@@ -22,6 +22,7 @@ const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAhklEQVR4nO3R2w2AIBBE0S3NcqzDMq3CDpTEH4P7msXVSEjmU+4JSNs8pY4G8BtgX5cUoHTvewxg66ghAkodMnoFzLrf6PWJ3gB0w1k3AMnw123gKkFdGAiPAreOAElMaVLjP1TS5xigkak6IhBg2IIBOBnlrAtQGPMUAFSM83sYQDeA74EDDwmMiM7+ONUAAAAASUVORK5CYII=";
 const PNG_BYTES = Uint8Array.from(atob(PNG_BASE64), (c) => c.charCodeAt(0));
 const blob = "image/sample/user/1";
+const guestBlob = "image/shared/user/1";
 const picture = (blob: string) =>
   create(ItemSchema, {
     id: "user",
@@ -37,6 +38,7 @@ const picture = (blob: string) =>
   });
 
 const item = picture(blob);
+const guestItem = picture(guestBlob);
 
 mount(() => {
   languagePreference.set("en");
@@ -78,6 +80,17 @@ mount(() => {
   };
   client.open = (selected) => update({ selected });
   client.findFiles = async () => ({ files: [] }) as never;
+  let sharpBehavior: "ok" | "fail-once" = "ok";
+  let sharpAttempts = 0;
+  client.readSharpImage = async (id: string) => {
+    sharpAttempts++;
+    void Storage.setItem("sharp-attempts", String(sharpAttempts));
+    if (sharpBehavior === "fail-once" && sharpAttempts === 1) {
+      throw new Error("sharp failed");
+    }
+    if (id === blob) return `data:image/png;base64,${PNG_BASE64}`;
+    return undefined;
+  };
 
   const shared = create(SharedSchema, {
     id: new Uint8Array([1, 2, 3, 4]),
@@ -105,7 +118,7 @@ mount(() => {
       },
     ) {
       handler.reset(0n, new Uint8Array([1]));
-      handler.entries(0n, [toBinary(ItemSchema, item)], true);
+      handler.entries(0n, [toBinary(ItemSchema, guestItem)], true);
       return { close() {} };
     },
     readBlob: async () => ({
@@ -138,6 +151,16 @@ mount(() => {
   return (
     <View class="flex-1 min-h-0">
       <View class="flex-row shrink-0">
+        <Button
+          testID="sharp-fail-once"
+          onPress={() => {
+            sharpBehavior = "fail-once";
+            sharpAttempts = 0;
+            void Storage.setItem("sharp-attempts", "0");
+          }}
+        >
+          Sharp fail once
+        </Button>
         <Button
           testID="local-preview"
           onPress={() => {

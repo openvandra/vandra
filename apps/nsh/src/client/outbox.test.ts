@@ -201,3 +201,157 @@ test("one image send keeps file references through acceptance and unknown outcom
   expect(restored.list()[0]).toMatchObject({ attachments: files });
   restored.close();
 });
+
+import { receipt } from "../a2ui/receipt.ts";
+import { A2uiReplyController } from "../a2ui/reply.ts";
+
+test("card restarts keep one durable write, and repeated rejected retries release the old slot", async () => {
+  const f = fixture();
+  const start = () => new Outbox(f.remote, f.storage, "device", () => {});
+  const card = "call:surface";
+  const old = start();
+  await old.start();
+  await old.send("session", "Selected: West", [], false, receipt(card), [], true);
+  old.close();
+  const box = start();
+  await box.start();
+  const ctrl = new A2uiReplyController();
+  const recover = () => ctrl.reconcile("key", false, box.list(), card);
+  const send = async (text: string, id: string, replace?: readonly string[]) => {
+    await box.send("session", text, [], false, id, replace, true);
+    return "persisted" as const;
+  };
+  recover();
+  expect(ctrl.get("key")?.status).toBe("sending");
+  expect(ctrl.submit("key", "West", "Selected: West", send, card)).toBe(false);
+  for (let i = 0; i < 10; i++) {
+    f.calls.at(-1)!.resolve({ accepted: false, message: "Try again" } as CommandOutcome);
+    await tick();
+    recover();
+    expect(ctrl.get("key")?.status).toBe("failed");
+    expect(ctrl.retry("key", send)).toBe(true);
+    expect(ctrl.retry("key", send)).toBe(false);
+    await tick();
+    expect(box.list().length).toBe(1);
+  }
+  f.calls.at(-1)!.reject(new Error("Disconnected"));
+  await tick();
+  ctrl.dispose();
+  const restored = new A2uiReplyController();
+  restored.reconcile("key", false, box.list(), card);
+  expect(restored.get("key")?.status).toBe("uncertain");
+  expect(restored.retry("key", send)).toBe(false);
+  expect(restored.edit("key")).toBe(false);
+  restored.dispose();
+  box.close();
+});
+
+test("retry replaces a rejected write in one durable snapshot even when its view closes", async () => {
+  const f = fixture();
+  const box = new Outbox(f.remote, f.storage, "device", () => {});
+  await box.start();
+  const card = "call:report";
+  await box.send("session", "Selected: Go", [], false, receipt(card), [], true);
+  f.calls[0].resolve({ accepted: false, message: "Rejected" } as CommandOutcome);
+  await tick();
+  for (let i = 0; i < 7; i++) await box.send("other", String(i));
+  const old = box.list()[0];
+  const c = new A2uiReplyController();
+  c.reconcile("key", false, box.list(), card);
+  const send = async (text: string, id: string, replace?: readonly string[]) => {
+    await box.send("session", text, [], false, id, replace, true);
+    return "persisted" as const;
+  };
+  expect(c.retry("key", send)).toBe(true);
+  c.dispose();
+  await tick();
+  expect(box.list().length).toBe(8);
+  expect(box.list().some((row) => row.id === old.id)).toBe(false);
+  expect(box.list().find((row) => row.session === "session")?.status).toBe("pending");
+  expect(JSON.parse(f.raw()!).length).toBe(8);
+  expect(f.calls.length).toBe(9);
+  box.close();
+});
+test("dismissing an uncertain card releases one of eight slots and its lock", async () => {
+  const f = fixture();
+  const box = new Outbox(f.remote, f.storage, "device", () => {});
+  const c = new A2uiReplyController();
+  await box.start();
+  await box.send("session", "Selected: Go", [], false, receipt("card"), [], true);
+  f.calls[0].reject(new Error("offline"));
+  await tick();
+  for (let i = 0; i < 7; i++) await box.send("other", String(i));
+  c.reconcile("card", false, box.list());
+  expect(c.get("card")?.status).toBe("uncertain");
+  await box.dismiss(box.list()[0].id);
+  c.reconcile("card", false, box.list());
+  await box.send("other", "one more");
+  expect(box.list().length).toBe(8);
+  expect(c.get("card")).toBeUndefined();
+  c.dispose();
+  box.close();
+});
+
+test("a failed retry write leaves the previous rejection on disk and in the card", async () => {
+  const f = fixture();
+  const box = new Outbox(f.remote, f.storage, "device", () => {});
+  await box.start();
+  await box.send("session", "Selected: Go", [], false, receipt("card"), [], true);
+  f.calls[0].resolve({ accepted: false, message: "Rejected" } as CommandOutcome);
+  await tick();
+  const before = f.raw();
+  const old = box.list()[0];
+  const ctrl = new A2uiReplyController();
+  ctrl.reconcile("card", false, [old]);
+  f.fail();
+  ctrl.retry("card", (text, id, replace) =>
+    box.send("session", text, [], false, id, replace, true),
+  );
+  await tick();
+  expect(f.raw()).toBe(before);
+  expect(box.list()[0]).toEqual(old);
+  expect(ctrl.get("card")?.failedWrite).toBe(old.id);
+  expect(f.calls.length).toBe(1);
+  ctrl.dispose();
+  box.close();
+});
+
+import { outboxRow } from "../views/outbox-row.ts";
+
+test("a normal rejected write with a matching ui id stays editable after restart", async () => {
+  const f = fixture();
+  const box = new Outbox(f.remote, f.storage, "device", () => {});
+  await box.start();
+  const sentId = receipt("card");
+  await box.send("session", "Just a note", [], false, sentId);
+  f.calls[0].resolve({ accepted: false, message: "Rejected" } as CommandOutcome);
+  await tick();
+  const saved = Outbox.saved(f.raw());
+  const putBack = () => {};
+  const row = outboxRow(saved[0], { check: () => {}, dismiss: () => {}, putBack });
+  expect(row.onPutBack).toBe(putBack);
+  expect(row.key).toBe(sentId);
+  const ctrl = new A2uiReplyController();
+  ctrl.reconcile("card", false, saved);
+  expect(ctrl.get("card")).toBeUndefined();
+  ctrl.dispose();
+  box.close();
+});
+
+test("card retries cannot replace an ordinary rejection even on an exact tag match", async () => {
+  const f = fixture();
+  const box = new Outbox(f.remote, f.storage, "device", () => {});
+  await box.start();
+  await box.send("s", "Ordinary", [], false, receipt("a"));
+  f.calls[0].resolve({ accepted: false, message: "Rejected" } as CommandOutcome);
+  await tick();
+  const old = f.raw();
+  const retry = box.send("s", "West", [], false, receipt("a"), [box.list()[0].id], true);
+  expect(await retry.then(() => "sent", String)).toContain("unrelated");
+  expect(f.raw()).toBe(old);
+  expect(f.calls.length).toBe(1);
+  const invalid = JSON.parse(old!);
+  invalid[0].cardReply = "true";
+  expect(() => Outbox.saved(JSON.stringify(invalid))).toThrow();
+  box.close();
+});

@@ -2,26 +2,30 @@ import { type Item, type Request, ToolKind } from "@vandra/app";
 import { liveText } from "./live-text.ts";
 
 export type TurnRow = { id: string; user?: Item; items: Item[] };
-export function turns(items: readonly Item[]): TurnRow[] {
+const shownKinds = new Set<string>([
+  "user",
+  "agent",
+  "reasoning",
+  "toolCall",
+  "toolResult",
+  "compaction",
+  "plan",
+  "usage",
+  "interruption",
+  "notice",
+]);
+// opensRow tells whether an item can begin a row, given the messages before it.
+export function opensRow(item: Item, users: ReadonlySet<string>) {
+  if (item.kind.case === "user" && users.has(item.kind.value.attachedTo)) return false;
+  return shownKinds.has(item.kind.case ?? "");
+}
+// starts holds the first items of turns the agent began on its own, with no message.
+export function turns(items: readonly Item[], starts?: ReadonlySet<string>): TurnRow[] {
   const rows: TurnRow[] = [];
   const users = new Map<string, TurnRow>();
   let current: TurnRow | undefined;
   for (const item of items) {
-    if (
-      ![
-        "user",
-        "agent",
-        "reasoning",
-        "toolCall",
-        "toolResult",
-        "compaction",
-        "plan",
-        "usage",
-        "interruption",
-        "notice",
-      ].includes(item.kind.case ?? "")
-    )
-      continue;
+    if (!shownKinds.has(item.kind.case ?? "")) continue;
     if (item.kind.case === "compaction") {
       rows.push({ id: item.id, items: [item] });
       current = undefined;
@@ -55,7 +59,7 @@ export function turns(items: readonly Item[]): TurnRow[] {
       rows.push(row);
       current = undefined;
     } else {
-      if (!current) {
+      if (!current || starts?.has(item.id)) {
         current = { id: item.id, items: [] };
         rows.push(current);
       }

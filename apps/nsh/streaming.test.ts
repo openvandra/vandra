@@ -45,6 +45,7 @@ test("a call opened while it runs shows its output and image, still open", async
   await reads(app, "Result not available in loaded history.");
   await app.press("id:next");
   await reads(app, "Synthetic output.");
+  expect(app.count("id:tool-output")).toBe(1);
   await app.press("role:button[Load image]");
   await app.waitUntil(() => app.storage()["requested-blob"] === "image/read");
 });
@@ -63,4 +64,12 @@ test("a reply can be picked once the selection takes more than a start", async (
   await reads(app, "Synthet");
   await app.press("id:selection-mode");
   await app.waitFor("id:share-select:answer");
+});
+
+test("a desktop image-only read retains its input label, output box and picture", async () => {
+  const app = await probe("picture");
+  await app.press("id:call");
+  await app.waitFor("role:button[Load image]");
+  expect(app.texts().includes("Tool input")).toBe(true);
+  expect(app.count("id:tool-output")).toBe(1);
 });

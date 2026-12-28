@@ -45,6 +45,7 @@ const stages: Record<string, Item[][]> = {
   ],
   plan: [[plan("First step")], [plan("First step, reworded")]],
   tool: [[call(ToolKind.READ)], [call(ToolKind.READ), result("Synthetic output.", "image/read")]],
+  picture: [[call(ToolKind.READ), result("", "image/only")]],
   images: [
     [call(ToolKind.EXECUTE), result("", "image/first")],
     [call(ToolKind.EXECUTE), result("", "image/second")],

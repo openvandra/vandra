@@ -20,11 +20,15 @@ const unhex = (value: string) =>
 const MAX_BYTES = 256 * 1024;
 const DAY = 24 * 60 * 60 * 1000;
 type Status = "pending" | "accepted" | "rejected" | "uncertain" | "stale";
-type Held = PendingCommand & { atMs: number; status: Status; error: string };
+type Held = PendingCommand & { atMs: number; status: Status; error: string; cardReply?: boolean };
 export type Unsent = {
+  local?: boolean;
+  unverified?: boolean;
+  cardReply?: boolean;
   id: string;
   sentId?: string;
   attachments?: readonly Attachment[];
+  atMs?: number;
   session: string;
   text: string;
   status: Status;
@@ -83,6 +87,7 @@ export class Outbox {
         if (
           row?.name !== "session.send" ||
           !/^[0-9a-f]{32}$/.test(row.id) ||
+          (row.cardReply !== undefined && typeof row.cardReply !== "boolean") ||
           typeof row.payload !== "string" ||
           !/^(?:[0-9a-f]{2})*$/.test(row.payload) ||
           row.payload.length > 132 * 1024 ||
@@ -142,6 +147,8 @@ export class Outbox {
       return {
         id,
         sentId: message.sentId,
+        cardReply: h.cardReply,
+        atMs: h.atMs,
         session: message.sessionId,
         text: message.text,
         attachments: message.attachments,
@@ -156,19 +163,43 @@ export class Outbox {
     attachments: SentFile[] = [],
     steer = false,
     sentId = newId(),
+    replace: readonly string[] = [],
+    cardReply = false,
   ) {
     if (this.#closed) throw new Error("Outbox is closed");
     const payload = toBinary(
       SendMessageSchema,
       create(SendMessageSchema, { sessionId, text, attachments, steer, sentId }),
     );
+    // A retry exchanges only confirmed rejections from this same card.
+    // Validate every id before changing the map. One snapshot is committed
+    // before submission, so a restart sees either the rejection or its retry.
+    const previous = new Map<string, Held>();
+    for (const id of replace) {
+      const old = this.#held.get(id);
+      if (old?.status !== "rejected")
+        throw new Error("This failed message is no longer available.");
+      const message = fromBinary(SendMessageSchema, old.payload);
+      if (
+        message.sessionId !== sessionId ||
+        !cardReply ||
+        !old.cardReply ||
+        message.sentId.slice(0, 8) !== sentId.slice(0, 8)
+      )
+        throw new Error("Cannot replace an unrelated message.");
+      previous.set(id, old);
+    }
     if (
-      this.#held.size >= 8 ||
-      [...this.#held.values()].reduce((n, h) => n + h.payload.length, payload.length) > MAX_BYTES
+      this.#held.size - previous.size >= 8 ||
+      [...this.#held].reduce(
+        (n, [id, h]) => n + (previous.has(id) ? 0 : h.payload.length),
+        payload.length,
+      ) > MAX_BYTES
     )
       throw new Error("Resolve pending messages before sending more");
     const held: Held = {
       id: newCommandId(),
+      cardReply: cardReply || undefined,
       name: "session.send",
       payload,
       sinceMs: this.now(),
@@ -178,10 +209,12 @@ export class Outbox {
     };
     const id = hex(held.id);
     this.#held.set(id, held);
+    for (const key of previous.keys()) this.#held.delete(key);
     try {
       await this.#persist();
     } catch (error) {
       this.#held.delete(id);
+      for (const [key, old] of previous) this.#held.set(key, old);
       throw error;
     }
     if (!this.#closed) this.changed();
@@ -228,7 +261,12 @@ export class Outbox {
     if (!held) return;
     this.#held.delete(id);
     this.remote.withdraw(held.id);
-    await this.#persist();
+    try {
+      await this.#persist();
+    } catch (error) {
+      this.#held.set(id, held);
+      throw error;
+    }
     if (!this.#closed) this.changed();
   }
   async settle(session: string, sent: readonly SentMessage[]) {

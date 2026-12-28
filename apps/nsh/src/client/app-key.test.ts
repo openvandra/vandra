@@ -46,3 +46,32 @@ test("identity parsing does not duplicate keywire record policy", () => {
   const records = [...Array(2049).fill("AQID"), btoa("x".repeat(1537))];
   expect(parseAppKey(JSON.stringify({ ...fixture, records })).records.length).toBe(2050);
 });
+
+import { KeptDevice, memoryDeviceStore } from "@openvandra/keywire/nodekit";
+import { NativeClient } from "./client.ts";
+
+for (const field of ["public", "network", "node"]) {
+  test(`owned connection preserves a saved identity with a different ${field} key`, async () => {
+    const store = memoryDeviceStore();
+    const saved = parseAppKey(JSON.stringify({ ...fixture, [field]: "09".repeat(32) }));
+    await store.save(saved.device, saved.records);
+    let saves = 0;
+    store.save = async () => {
+      saves++;
+      throw new Error("Unexpected write");
+    };
+    const client = new NativeClient(store);
+    const of = KeptDevice.of;
+    Object.assign(KeptDevice, { of: async () => ({}) });
+    try {
+      await client.connectOwned(JSON.stringify(fixture)).catch(() => {});
+      expect(saves).toBe(0);
+      expect(client.snapshot.phase).toBe("unpaired");
+      expect(client.snapshot.error).toContain("saved");
+      expect((await store.load())?.device.sealed.publicKey).toEqual(saved.device.sealed.publicKey);
+    } finally {
+      Object.assign(KeptDevice, { of });
+      await client.close();
+    }
+  });
+}

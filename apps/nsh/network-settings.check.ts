@@ -62,5 +62,6 @@ test("Network settings mirror password changes, rename, invites and Node configu
   await app.waitUntil(() => !held().pending && held().invite.links.join(" ") !== previous);
   if (capture) await app.screenshot(".nsh/add-machine-macos.png");
   await app.press("label:Settings");
-  expect(app.count("role:button[Updates]")).toBe(0);
+  await app.press("role:button[Updates]");
+  if (capture) await app.screenshot(".nsh/node-updates.png");
 }, 60000);

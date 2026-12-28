@@ -17,6 +17,7 @@ import {
   Icon,
 } from "agentui/native";
 import { batch, type JSX, keyboardFrame, platform, signal, View } from "nsh";
+import { compactControls } from "../client/device-os.ts";
 import type { dictation } from "../dictation.ts";
 import { droppedText, type FileInput, type NativeFiles } from "../pick-composer-files.ts";
 import type { MentionSuggestion } from "./mentionSuggestions.ts";
@@ -92,7 +93,7 @@ export function NewConversationComposer(props: {
             testID="message"
             // A phone's options are behind the add button, which the wide screen of
             // one that folds would leave out.
-            oneLine={platform.idiom === "phone" || undefined}
+            oneLine={compactControls() || undefined}
             labels={{
               tools: sharedText("composer.options"),
               // The error's one button. A failed message is sent again from the box.
@@ -127,7 +128,7 @@ export function NewConversationComposer(props: {
             error={props.error || undefined}
             retryable={!!props.onErrorDismiss}
             onRetry={() => props.onErrorDismiss?.()}
-            submitOnEnter={props.enterSends ?? true}
+            submitOnEnter={platform.os !== "android" && (props.enterSends ?? true)}
             suggestions={props.suggestions?.map(({ execute, ...item }) => ({
               ...item,
               executes: !!execute,
@@ -144,6 +145,7 @@ export function NewConversationComposer(props: {
             onSuggestionPathChange={({ path }) => props.onSuggestionPathChange?.(path)}
             toolItems={props.toolItems?.map(({ onPress, content, ...item }) => ({
               ...item,
+              disabled: item.disabled || (platform.idiom === "desktop" && !content && !onPress),
               content: !!content,
             }))}
             renderToolContent={(id) => tool(id)?.content ?? null}

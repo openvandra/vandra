@@ -27,8 +27,8 @@ import {
   UserMessageText,
 } from "agentui/native";
 import { computed, type JSX, signal, View } from "nsh";
-import { messageEnvelope } from "../../../web/src/sessions/messageEnvelope.ts";
-import { retryMessage } from "../../../web/src/sessions/retryMessage.ts";
+import { A2uiTurnCard, type A2uiTurnContext } from "../a2ui/A2uiTurnCard.tsx";
+import { isUiShowTool } from "../a2ui/transcript.ts";
 import { liveText } from "../client/live-text.ts";
 import {
   indexedToolPart,
@@ -36,6 +36,8 @@ import {
   type TurnRow,
   turnStatus,
 } from "../client/turns.ts";
+import { messageEnvelope } from "../shared/messageEnvelope.ts";
+import { retryMessage } from "../shared/retryMessage.ts";
 import { Compaction } from "./Compaction.tsx";
 import { editChanges, editToolParts } from "./editChanges.ts";
 import { GuestAttribution } from "./GuestAttribution.tsx";
@@ -44,7 +46,7 @@ import { sharedText, t } from "./messages.ts";
 import type { PlanStep } from "./plan.ts";
 import { ReceivedMessage } from "./ReceivedMessage.tsx";
 import { ShownFiles } from "./ShownFiles.tsx";
-import { type ShownFile, shownFiles } from "./shownFiles.ts";
+import { type ShownFile, shownFilesForCall } from "./shownFiles.ts";
 import { ToolDetails } from "./ToolDetails.tsx";
 import { TranscriptAttachments, TranscriptImages } from "./TranscriptMedia.tsx";
 import type { TranscriptMediaState } from "./transcriptMedia.ts";
@@ -52,6 +54,7 @@ import { turnDuration } from "./turnTiming.ts";
 
 export function TurnView(props: {
   row: TurnRow;
+  scroller?: number;
   guest?: Guest;
   startedAt?: number;
   timing?: { startedAt: number; endedAt?: number };
@@ -74,6 +77,8 @@ export function TurnView(props: {
   running: boolean;
   readingHistory?: boolean;
   connected: boolean;
+  cancelling?: boolean;
+  a2ui?: A2uiTurnContext;
   selection?: {
     mode: "from" | "range" | "pick";
     selected: readonly string[];
@@ -136,13 +141,27 @@ export function TurnView(props: {
       return [
         {
           type: "content",
-          id: item.id,
+          // A stop or error notice can replace this item under the same id.
+          // Give the native content slot a distinct lifetime in that case.
+          id: `compaction:${item.id}`,
           content() {
             const compaction = latest(item.id, "compaction", kind.value);
+            // Only a live start dates the operation. Recorded timestamps may
+            // denote completion, and the enclosing turn can be much older.
+            const start = () => Number(itemsById().get(item.id)?.atMs ?? 0n);
+            // A summary-free completion can reach this slot before the
+            // transcript. It clears the start on the same id. Older agents
+            // never send a start, so their live labels still animate.
+            const live = () =>
+              props.liveIds.includes(item.id) &&
+              !compaction().summary &&
+              (!item.atMs || start() > 0);
             return (
               <Compaction
                 summary={compaction().summary}
-                running={props.liveIds.includes(item.id)}
+                running={live()}
+                paused={!props.connected || !props.running || !!props.cancelling}
+                startedAt={live() && start() > 0 && start() !== startedAt() ? start() : undefined}
               />
             );
           },
@@ -150,8 +169,11 @@ export function TurnView(props: {
       ];
     if (kind.case === "toolCall") {
       const part = indexedToolPart(item, props.index);
-      const images = props.index.results.get(kind.value.callId)?.images ?? [];
-      const shown = shownFiles(kind.value.tool, part.output ?? "");
+      const result = props.index.results.get(kind.value.callId);
+      const images = result?.images ?? [];
+      // Read the raw result output rather than part.output, which indexedToolPart
+      // clears while a liveText buffer is attached.
+      const shown = shownFilesForCall(kind.value, result?.output ?? "");
       const now = () => {
         const call = latest(item.id, "toolCall", kind.value);
         const result = computed(() => props.index.results.get(call().callId));
@@ -184,17 +206,21 @@ export function TurnView(props: {
             ];
       const hasDirectImages = images.length > 0 && kind.value.kind !== ToolKind.READ;
       const hasShown = shown.media.length > 0 || shown.files.length > 0;
-      if ((hasDirectImages || hasShown) && steps[0]) {
+      const hasUiCard = Boolean(props.a2ui) && isUiShowTool(kind.value.tool, kind.value.nodeTool);
+      if ((hasDirectImages || hasShown || hasUiCard) && steps[0]) {
         steps[0] = {
           ...steps[0],
           media() {
             const { call, result } = now();
-            const files = computed(() => shownFiles(call().tool, result()?.output ?? ""));
+            const files = computed(() => shownFilesForCall(call(), result()?.output ?? ""));
             const directImages = computed(() =>
               call().kind === ToolKind.READ ? [] : (result()?.images ?? []),
             );
             return (
               <View class="gap-2">
+                <If when={hasUiCard && Boolean(props.a2ui)}>
+                  <A2uiTurnCard messageId={props.row.id} itemId={item.id} context={props.a2ui!} />
+                </If>
                 <If when={directImages().length > 0}>
                   <TranscriptImages
                     images={directImages()}
@@ -302,17 +328,26 @@ export function TurnView(props: {
     return [];
   };
   const cache = new Map<string, { dependencies: unknown[]; parts: Part[] }>();
-  const endedAt = () =>
+  const endedAt = computed(() =>
     props.timing
       ? props.timing.endedAt
-      : Number(props.row.items.findLast((item) => item.atMs > 0n)?.atMs ?? 0n) || undefined;
-  const startedAt = () => props.timing?.startedAt ?? props.startedAt;
-  const duration = () => {
+      : Number(props.row.items.findLast((item) => item.atMs > 0n)?.atMs ?? 0n) || undefined,
+  );
+  const startedAt = computed(() => props.timing?.startedAt ?? props.startedAt);
+  const duration = computed(() => {
     if (props.running) return undefined;
     const start = startedAt();
     const end = endedAt();
     return start && end && end >= start ? turnDuration(end - start) : undefined;
-  };
+  });
+  const endedTime = computed(() =>
+    endedAt()
+      ? new Date(endedAt()!).toLocaleTimeString("en", {
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : undefined,
+  );
   const forkBusy = () => !!props.forkBusy?.(forkItem()?.id ?? "");
   const forkItem = () =>
     props.row.items.findLast(
@@ -325,10 +360,17 @@ export function TurnView(props: {
           .flatMap((item) => (item.kind.case === "agent" ? [item.kind.value.text] : []))
           .join("\n\n"),
   );
-  const usage = () => {
+  const usage = computed(() => {
     const kind = props.row.items.findLast((item) => item.kind.case === "usage")?.kind;
     return kind?.case === "usage" ? kind.value : undefined;
-  };
+  });
+  const model = computed(() => {
+    const id = usage()?.model;
+    return id ? (props.modelName?.(id) ?? id) : undefined;
+  });
+  const hasVia = computed(() => Boolean(props.via));
+  const viaShort = computed(() => props.via?.short);
+  const viaFull = computed(() => props.via?.full);
   const parts = computed(() => {
     const retained = new Set<string>();
     const result = props.row.items.flatMap((item) => {
@@ -464,6 +506,7 @@ export function TurnView(props: {
           <View>
             <AgentTurn
               id={props.row.id}
+              scroller={props.scroller}
               status={turnStatus(props.row, props.running)}
               readingHistory={!!props.readingHistory}
               parts={parts().data}
@@ -515,12 +558,12 @@ export function TurnView(props: {
                 info={
                   <AgentTurnInfo
                     details={
-                      usage() || props.via ? (
+                      usage() || hasVia() ? (
                         <View>
-                          <If when={props.via}>
+                          <If when={hasVia()}>
                             <AgentTurnDetails>
                               <AgentTurnDetail label={sharedText("turn.via")}>
-                                {props.via?.full}
+                                {viaFull()}
                               </AgentTurnDetail>
                             </AgentTurnDetails>
                           </If>
@@ -542,30 +585,21 @@ export function TurnView(props: {
                     }
                   >
                     {[
-                      ...(props.via
+                      ...(hasVia()
                         ? [
                             <AgentTurnFact
                               tooltip={sharedText("turn.viaTooltip").replace(
                                 "{where}",
-                                props.via.full,
+                                viaFull() ?? "",
                               )}
                             >
-                              {props.via.short}
+                              {viaShort() ?? ""}
                             </AgentTurnFact>,
                           ]
                         : []),
-                      ...(usage()?.model
-                        ? [props.modelName?.(usage()!.model) ?? usage()!.model]
-                        : []),
+                      ...(model() ? [model()!] : []),
                       ...(duration() ? [duration()!] : []),
-                      ...(endedAt()
-                        ? [
-                            new Date(endedAt()!).toLocaleTimeString("en", {
-                              hour: "numeric",
-                              minute: "2-digit",
-                            }),
-                          ]
-                        : []),
+                      ...(endedTime() ? [endedTime()!] : []),
                     ]}
                   </AgentTurnInfo>
                 }

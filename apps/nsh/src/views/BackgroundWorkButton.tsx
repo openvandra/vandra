@@ -16,11 +16,7 @@ import {
 } from "agentui/native";
 import { View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import {
-  backgroundWork,
-  type WorkItem,
-  workCount,
-} from "../../../web/src/sessions/backgroundWork.ts";
+import { backgroundWork, type WorkItem, workCount } from "../shared/backgroundWork.ts";
 import { sharedText } from "./messages.ts";
 import { turnDuration } from "./turnTiming.ts";
 
@@ -61,7 +57,7 @@ export function BackgroundWorkButton(props: { session?: Session; now: number }) 
         trigger={
           <BaseButton
             accessibilityLabel={sharedText("work.label").replace("{n}", String(count()))}
-            class="min-h-8 flex-row items-center gap-1 rounded-(--radius-md) px-2 hover:bg-muted"
+            class="min-h-8 flex-row items-center gap-1 rounded-(--radius-md) px-2 hover:bg-muted cursor-pointer"
           >
             <StatusMark tone="info" busy label={sharedText("work.busy")} />
             <Text size="sm">{String(count())}</Text>

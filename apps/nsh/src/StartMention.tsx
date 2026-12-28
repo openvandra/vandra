@@ -4,7 +4,11 @@ import { FieldDialog } from "agentui/native";
 import { signal } from "nsh";
 import type { Snapshot } from "./client/client.ts";
 import { AgentModelPicker } from "./views/AgentModelPicker.tsx";
-import type { ModelSelection } from "./views/agentModels.ts";
+import {
+  catalogModelName,
+  draftSelectableAgents,
+  type ModelSelection,
+} from "./views/agentModels.ts";
 
 export function StartMention(props: {
   state: Snapshot;
@@ -13,7 +17,8 @@ export function StartMention(props: {
   onPick: (mention: ComposerMention) => void;
 }) {
   const pickedAgent = signal("");
-  const agent = () => pickedAgent() || props.state.agents[0]?.id || "";
+  const selectable = () => draftSelectableAgents(props.state.agents);
+  const agent = () => pickedAgent() || selectable()[0]?.id || "";
   const choice = signal<ModelSelection>({ provider: "", model: "", effort: "" });
   const session = () => props.state.sessions.find((item) => item.id === props.state.selected);
   return (
@@ -26,17 +31,17 @@ export function StartMention(props: {
         props.state.connected &&
         !!props.state.networkId &&
         !!props.state.nodeResourceId &&
-        props.state.agents.some((item) => item.id === agent())
+        selectable().some((item) => item.id === agent())
       }
       onSave={() => {
         const selected = choice();
         const offered = props.state.agents.find((item) => item.id === agent());
+        const provider = props.state.providers.find((item) => item.id === selected.provider);
         props.onPick({
           trigger: "@",
-          label:
-            offered?.models.find((item) => item.id === selected.model)?.name ||
-            selected.model ||
-            "Default",
+          label: selected.model
+            ? catalogModelName(offered, selected.model, provider, selected.provider)
+            : "Default",
           id: formatRef("start", {
             uri: agentUri(
               Uint8Array.from(props.state.networkId.match(/../g) ?? [], (byte) =>
@@ -59,7 +64,7 @@ export function StartMention(props: {
     >
       {() => (
         <AgentModelPicker
-          agents={props.state.agents}
+          agents={selectable()}
           providers={props.state.providers}
           limits={props.state.limits}
           machines={props.state.machines}

@@ -53,8 +53,12 @@ export function GuestManagement(props: {
           model: session().model,
           effort: session().effort,
         }}
+        accountLocked={Boolean(props.view.agent?.agentAccounts)}
         disabled={props.blocked}
-        onValueChange={(choice) => act(() => props.guest.setModel(choice))}
+        onValueChange={(choice) => {
+          if (props.view.agent?.agentAccounts && choice.provider !== session().provider) return;
+          act(() => props.guest.setModel(choice));
+        }}
       />
       <If when={props.view.agent?.permissions.length}>
         <WorkspaceChoice

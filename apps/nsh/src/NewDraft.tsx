@@ -6,15 +6,16 @@ import {
   ProjectPicker,
   Text,
 } from "agentui/native";
-import { cleanup, computed, effect, platform, signal, View } from "nsh";
-import { worktreeName } from "../../web/src/sessions/worktreeName.ts";
+import { cleanup, computed, effect, signal, View } from "nsh";
 import type { NativeClient, Snapshot } from "./client/client.ts";
+import { compactControls } from "./client/device-os.ts";
 import type { PcmCapture } from "./client/dictation.ts";
 import { type Checkout, NEW_DRAFT, placeOf, worktreeKey } from "./client/new-start.ts";
 import { BranchTaken } from "./client/worktrees.ts";
 import { readerMoved } from "./notifications.ts";
 import { type DraftPlace, ProjectComposer } from "./ProjectComposer.tsx";
 import { inNewWorktree } from "./shared/lastChoices.ts";
+import { worktreeName } from "./shared/worktreeName.ts";
 import { MachinePicker } from "./views/MachinePicker.tsx";
 import { sharedText, t } from "./views/messages.ts";
 import {
@@ -40,7 +41,7 @@ export function NewDraft(props: {
   onManageProviders?: () => void;
   capture?: PcmCapture;
 }) {
-  const phone = platform.idiom === "phone";
+  const phone = compactControls();
   const { worktrees } = props.client;
   const machineOpen = signal(false);
   const projectOpen = signal(false);

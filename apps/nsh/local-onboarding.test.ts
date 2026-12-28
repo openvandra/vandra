@@ -27,6 +27,7 @@ test("first-launch onboarding covers late start, timeout confirmation latch, pas
 
   // 3. Same Node toggles password true -> false: clearing password unlocks Connect with no password in target.
   await app.press("id:probe-set-local-password");
+  await app.press("id:refresh-local-node");
   await app.waitUntil(() => state().localPassword === true);
   await app.press("id:connect-local-node");
   await app.waitFor("id:local-node-password");

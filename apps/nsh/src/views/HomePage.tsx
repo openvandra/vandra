@@ -12,8 +12,7 @@ import {
   TabsTrigger,
   Text,
 } from "agentui/native";
-import { batch, computed, effect, type JSX, platform, signal, View } from "nsh";
-import type { Route } from "../../../web/src/sessions/network.ts";
+import { batch, computed, effect, type JSX, platform, Scroll, signal, View } from "nsh";
 import type { Snapshot } from "../client/client.ts";
 import type { NetworkStore } from "../client/network-store.ts";
 import { nodeConnection } from "../client/node-connection.ts";
@@ -21,21 +20,43 @@ import type { HomeGroupIds, NodeHomeIndex } from "../client/node-home.ts";
 import type { ConnectionPhase } from "../client/node-state.ts";
 import type { NodeStore } from "../client/node-store.ts";
 import { reuse } from "../client/reuse.ts";
+import type { Route } from "../shared/network.ts";
 import { ConnectionMark } from "./ConnectionMark.tsx";
 import { ConversationLines, IndexedConversationLines } from "./ConversationLines.tsx";
 import {
   type ConversationGroup,
+  type ConversationRow,
   conversationGroups,
   conversationRows,
 } from "./conversationRows.ts";
 import { type HomeProject, homeProjects } from "./homeProjects.ts";
-import { homeSessions } from "./homeSessions.ts";
+import { homeSessions, keepOrder } from "./homeSessions.ts";
 import { sharedText, t } from "./messages.ts";
 import { NodeIcon } from "./NodeIcon.tsx";
 import { type PageMention, PageMentions, type PageMentionsAnswer } from "./PageMentions.tsx";
 import { IndexedProjectLines, ProjectLines } from "./ProjectLines.tsx";
 
 const INITIAL_HOME_ROWS = 30;
+
+function MachineTabs(props: {
+  value: string;
+  onNode: (id: string) => void;
+  children: JSX.Element;
+}) {
+  const tabs = () => (
+    <Tabs value={props.value} onValueChange={({ value }) => props.onNode(value)}>
+      <TabsList variant="line">{props.children}</TabsList>
+    </Tabs>
+  );
+  if (platform.os !== "android") return tabs();
+  return (
+    <Scroll horizontal class="h-9 w-full shrink-0" keyboardShouldPersistTaps="handled">
+      {tabs()}
+    </Scroll>
+  );
+}
+
+const tabClass = platform.os === "android" ? "flex-none" : undefined;
 
 function StoreNodeTab(props: { nodeKey: string; network: () => NetworkStore }) {
   const name = signal("");
@@ -57,7 +78,7 @@ function StoreNodeTab(props: { nodeKey: string; network: () => NetworkStore }) {
     };
   });
   return (
-    <TabsTrigger value={props.nodeKey}>
+    <TabsTrigger class={tabClass} value={props.nodeKey}>
       <View class="flex-row items-center gap-1.5">
         <NodeIcon os={os()} />
         <Text>{name() || props.nodeKey.slice(0, 12)}</Text>
@@ -181,9 +202,18 @@ function StoreHomePage(props: {
     const u4 = node.connection.watchField("connection", connPhase.set);
     const u5 = node.connection.watchField("route", route.set);
     const u6 = node.connection.watchField("rtt", rtt.set);
-    const u7 = idx.watchPressing(pressingIds.set);
+    // The ordering belongs to this visit, never to the shared Node index.
+    let active = idx.pressingIds;
+    let paths = idx.projectIds;
+    const u7 = idx.watchPressing((next) => {
+      active = platform.os === "android" ? keepOrder(active, next) : next;
+      pressingIds.set(active);
+    });
     const u8 = idx.watchLoose(looseGroups.set);
-    const u9 = idx.watchProjectOrder(projectIds.set);
+    const u9 = idx.watchProjectOrder((next) => {
+      paths = platform.os === "android" ? keepOrder(paths, next) : next;
+      projectIds.set(paths);
+    });
     return () => {
       u1();
       u2();
@@ -243,13 +273,11 @@ function StoreHomePage(props: {
     <AgentAppPage
       tabs={
         <If when={nodeKeys().length > 1}>
-          <Tabs value={activeNode()?.key ?? ""} onValueChange={({ value }) => props.onNode(value)}>
-            <TabsList variant="line">
-              <Each of={nodeKeys()} key={(key) => key}>
-                {(key) => <StoreNodeTab nodeKey={key()} network={() => props.network} />}
-              </Each>
-            </TabsList>
-          </Tabs>
+          <MachineTabs value={activeNode()?.key ?? ""} onNode={props.onNode}>
+            <Each of={nodeKeys()} key={(key) => key}>
+              {(key) => <StoreNodeTab nodeKey={key()} network={() => props.network} />}
+            </Each>
+          </MachineTabs>
         </If>
       }
       title={nodeName() || "Node"}
@@ -292,6 +320,7 @@ function StoreHomePage(props: {
           <Icon name="Search01" tone="muted" />
         </InputGroupAddon>
         <InputGroupInput
+          style={platform.os === "android" ? { boxShadow: "none" } : undefined}
           placeholder="Search"
           accessibilityLabel="Search"
           value={query()}
@@ -453,7 +482,20 @@ function SnapshotHomePage(props: {
       ),
     ),
   );
-  const pressing = computed(() => groups().find((group) => group.key === "now")?.rows ?? []);
+  let scope = "";
+  const pressing = computed((previous: ConversationRow[] | undefined) => {
+    const next = groups().find((group) => group.key === "now")?.rows ?? [];
+    if (platform.os !== "android") return next;
+    const key = JSON.stringify([props.state.nodeId, query()]);
+    const reset = scope !== key;
+    scope = key;
+    if (reset || !previous?.length) return next;
+    const byId = new Map(next.map((row) => [row.session.id, row]));
+    return keepOrder(
+      previous.map((row) => row.session.id),
+      [...byId.keys()],
+    ).map((id) => byId.get(id)!);
+  });
   const loose = computed(() => groups().filter((group) => group.key !== "now"));
   const projects = computed((previous: HomeProject[] | undefined) =>
     reuse(previous, homeProjects(saved(), rows(), query())),
@@ -463,33 +505,31 @@ function SnapshotHomePage(props: {
     <AgentAppPage
       tabs={
         <If when={machines().length > 1}>
-          <Tabs value={props.state.nodeId} onValueChange={({ value }) => props.onNode(value)}>
-            <TabsList variant="line">
-              <Each of={machines()} key={(machine) => machine.id}>
-                {(machine) => (
-                  <TabsTrigger value={machine().id}>
-                    <View class="flex-row items-center gap-1.5">
-                      <NodeIcon os={machine().os} />
-                      <Text>{machine().name}</Text>
-                    </View>
-                    <Badge variant="secondary">
-                      {machine().connection !== "connected"
-                        ? machine().connection === "connecting"
-                          ? t("connection.connecting")
-                          : "Offline"
-                        : String(
-                            (machine().id === props.state.nodeId
-                              ? props.state.projects
-                              : (props.state.sidebarNodes.find((node) => node.key === machine().id)
-                                  ?.projects ?? [])
-                            ).filter((project) => !project.hidden).length,
-                          )}
-                    </Badge>
-                  </TabsTrigger>
-                )}
-              </Each>
-            </TabsList>
-          </Tabs>
+          <MachineTabs value={props.state.nodeId} onNode={props.onNode}>
+            <Each of={machines()} key={(machine) => machine.id}>
+              {(machine) => (
+                <TabsTrigger class={tabClass} value={machine().id}>
+                  <View class="flex-row items-center gap-1.5">
+                    <NodeIcon os={machine().os} />
+                    <Text>{machine().name}</Text>
+                  </View>
+                  <Badge variant="secondary">
+                    {machine().connection !== "connected"
+                      ? machine().connection === "connecting"
+                        ? t("connection.connecting")
+                        : "Offline"
+                      : String(
+                          (machine().id === props.state.nodeId
+                            ? props.state.projects
+                            : (props.state.sidebarNodes.find((node) => node.key === machine().id)
+                                ?.projects ?? [])
+                          ).filter((project) => !project.hidden).length,
+                        )}
+                  </Badge>
+                </TabsTrigger>
+              )}
+            </Each>
+          </MachineTabs>
         </If>
       }
       title={props.state.nodeName}
@@ -534,6 +574,7 @@ function SnapshotHomePage(props: {
           <Icon name="Search01" tone="muted" />
         </InputGroupAddon>
         <InputGroupInput
+          style={platform.os === "android" ? { boxShadow: "none" } : undefined}
           placeholder="Search"
           accessibilityLabel="Search"
           value={query()}

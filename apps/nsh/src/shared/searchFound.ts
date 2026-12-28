@@ -1,5 +1,5 @@
 import type { Session } from "@vandra/app";
-import { looksAbsolute } from "../../../web/src/sessions/folders.ts";
+import { looksAbsolute } from "./folders.ts";
 import { type MatchedProject, visibleProjects } from "./projectMatch.ts";
 import { titleHas } from "./searchHits.ts";
 

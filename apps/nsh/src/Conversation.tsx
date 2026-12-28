@@ -22,15 +22,20 @@ import {
   UsageMeterBreakdown,
   UsageMeterGraphic,
 } from "agentui/native";
-import { cleanup, computed, effect, platform, signal, View } from "nsh";
+import { cleanup, computed, effect, signal, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import { compactAction } from "../../web/src/sessions/compact.ts";
-import { tightestWindow } from "../../web/src/sessions/planLimits.ts";
+import { cardQueue, cardWrites, hasCardReceipt, sendCardReply } from "./a2ui/send.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
+import { compactControls } from "./client/device-os.ts";
 import type { PcmCapture } from "./client/dictation.ts";
 import { type EditPoint, editablePoints, editRewound } from "./client/edit.ts";
 import { type Attached, MAX_FILES, OWN_FILES } from "./client/files.ts";
-import { ownModelUnavailable } from "./client/own-model.ts";
+import {
+  canSubmitSessionModelChange,
+  isSessionAccountLocked,
+  ownModelUnavailable,
+  sessionAccountIssue,
+} from "./client/own-model.ts";
 import { runningSince } from "./client/session-actions.ts";
 import { nameTurnVia } from "./client/turn-via.ts";
 import { ComposerFiles } from "./composer-files.ts";
@@ -45,15 +50,31 @@ import { PermissionRequest } from "./PermissionRequest.tsx";
 import { type FileInput, fileError, pickComposerFiles } from "./pick-composer-files.ts";
 import { enterSends } from "./preferences.ts";
 import { QuestionRequest } from "./QuestionRequest.tsx";
+import { editableRefs, queueMessage } from "./queue-message.ts";
+import {
+  createQueueThumbnails,
+  isQueuedImageAttachment,
+  type QueueThumbnailBinding,
+} from "./queue-thumbnails.ts";
 import { SessionRecovery } from "./SessionRecovery.tsx";
 import { StartMention } from "./StartMention.tsx";
 import { saveFile } from "./save-file.ts";
 import { restoredFiles, sentMedia } from "./sent-media.ts";
+import { compactAction } from "./shared/compact.ts";
+import { tightestWindow } from "./shared/planLimits.ts";
 import { UploadLine } from "./UploadLine.tsx";
 import { AsideKeyboard } from "./views/AsideKeyboard.tsx";
-import { catalogModelName, effortOptions, pickerLimits } from "./views/agentModels.ts";
+import {
+  catalogModelName,
+  choiceDisplayLabel,
+  effortOptions,
+  pickerLimits,
+  sourceModelNotice,
+} from "./views/agentModels.ts";
 import { sharedText, t } from "./views/messages.ts";
 import { NewConversationComposer } from "./views/NewConversationComposer.tsx";
+import { outboxRow } from "./views/outbox-row.ts";
+import { queueSender } from "./views/QueueSender.tsx";
 import type { QuestionResponse } from "./views/questionAnswers.ts";
 import { type PendingMessageRow, SessionView } from "./views/SessionView.tsx";
 import { previewSource } from "./views/transcriptMedia.ts";
@@ -141,7 +162,8 @@ export function Conversation(props: {
   let disposed = false;
   const currentScope = () =>
     `${props.snapshot.networkId}/${props.snapshot.nodeId}/${props.snapshot.selected}`;
-  const ops = conversationOps(currentScope, () => disposed);
+  const switches = props.client.accountSwitches;
+  const ops = conversationOps(currentScope, () => disposed, switches);
   const { error, unattached, compacting, uploading } = ops;
   let routerScope = currentScope();
   let attachmentEpoch = 0;
@@ -192,7 +214,10 @@ export function Conversation(props: {
   const editingBusy = signal(false);
   const pendingOps = signal<ReadonlySet<string>>(new Set());
   const operationKey = (name: string) => JSON.stringify([currentScope(), name]);
-  const opBusy = (name: string) => pendingOps().has(operationKey(name));
+  const switchingAccount = () => switches.target(currentScope());
+  const opBusy = (name: string) =>
+    (name === "model" && switchingAccount() !== undefined) || pendingOps().has(operationKey(name));
+  const modelDisabled = () => opBusy("model") || opBusy("effort") || !props.snapshot.connected;
   const modelOpen = signal(false);
   const permissionOpen = signal(false);
   // Read in many places, of lists with thousands of entries.
@@ -213,7 +238,54 @@ export function Conversation(props: {
       : list.find((u) => u.agent === agent && u.native === native);
   });
   const agent = () => props.snapshot.agents.find((a) => a.id === session()?.agent);
+  const currentProvider = () =>
+    session()?.provider
+      ? props.snapshot.providers.find((p) => p.id === session()?.provider)
+      : undefined;
   const ownBlocked = () => ownModelUnavailable(agent(), session()?.provider ?? "", session());
+  const ownDevice = () =>
+    props.snapshot.ownKey
+      ? props.snapshot.devices.find((device) => device.key === props.snapshot.ownKey)
+      : undefined;
+  const accountLocked = () => isSessionAccountLocked(agent(), session(), ownDevice());
+  const waitingToSwitch = computed(() => {
+    if (!agent()?.agentAccounts || accountLocked()) return false;
+    const { networkId, nodeId, selected, unsent } = props.snapshot;
+    // Upload progress is only displayed for large files. Check the FIFO
+    // itself, including replies waiting behind a file and the outbox handoff.
+    return (
+      localSends
+        .forScope(networkId, nodeId, selected)
+        .some((m) => m.status === "sending" && (m.files.length > 0 || m.cardReply)) ||
+      unsent.some(
+        (m) =>
+          m.session === selected &&
+          m.status === "pending" &&
+          (m.cardReply || m.attachments?.length),
+      )
+    );
+  });
+  const pickerDisabled = () => modelDisabled() || waitingToSwitch();
+  const accountIssue = () =>
+    sessionAccountIssue(agent(), props.snapshot.providers, session()?.provider ?? "", session());
+  const switchingText = () => t("account.switching").replace("{account}", switchingAccount() ?? "");
+  const sendDisabled = () => !!switchingAccount() || ownBlocked() || !!accountIssue();
+  const modelNotice = () =>
+    session() && !session()!.elsewhere && !session()!.removed
+      ? sourceModelNotice({
+          agent: agent(),
+          providers: props.snapshot.providers,
+          providerId: session()!.provider,
+          modelId: session()!.model,
+          defaultSignInLabel: t("account.defaultSignIn"),
+          signedOutNamed: (account) => t("account.signedOutNamed").replace("{account}", account),
+          modelUnavailable: (modelName, account) =>
+            t("account.modelUnavailable")
+              .replace("{model}", modelName)
+              .replace("{account}", account),
+          unconfirmed: (source) => t("account.unconfirmed").replace("{source}", source),
+        })
+      : undefined;
   const chosen = computed(() => ({
     provider: session()?.provider ?? "",
     model: session()?.model ?? "",
@@ -224,30 +296,33 @@ export function Conversation(props: {
     props.client.snapshot.networkId === originNetwork &&
     props.client.snapshot.nodeId === originNode &&
     props.client.snapshot.selected === originSession;
-  // Per-action change runner for non-send controls (model, permission, router, fork)
-  // so they never share or lock the composer's send pending state.
-  const change = async (opKey: string, action: () => Promise<void>) => {
+  const change = async (opKey: string, action: () => Promise<void>, targetAccount?: string) => {
     if (opBusy(opKey)) return;
+    const originScope = currentScope();
     const epoch = attachmentEpoch;
     const originNetwork = props.snapshot.networkId;
     const originNode = props.snapshot.nodeId;
     const originSession = props.snapshot.selected;
-    const next = new Set(pendingOps());
     const key = operationKey(opKey);
-    next.add(key);
-    pendingOps.set(next);
+    const uncertain = t("devices.uncertain");
     error.set("");
+    const finish =
+      targetAccount === undefined ? undefined : switches.begin(originScope, targetAccount);
+    if (!finish) pendingOps.set(new Set(pendingOps()).add(key));
+    let message: string | undefined;
     try {
       await action();
     } catch (cause) {
-      if (epoch === attachmentEpoch && sameScope(originNetwork, originNode, originSession))
-        error.set(
-          cause instanceof Uncertain
-            ? `${t("devices.uncertain")}. ${cause.message}`
-            : String(cause),
-        );
+      message = cause instanceof Uncertain ? `${uncertain}. ${cause.message}` : String(cause);
+      if (
+        !finish &&
+        epoch === attachmentEpoch &&
+        sameScope(originNetwork, originNode, originSession)
+      )
+        error.set(message);
     } finally {
-      if (!disposed) {
+      if (finish) finish(message);
+      else if (!disposed) {
         const after = new Set(pendingOps());
         after.delete(key);
         pendingOps.set(after);
@@ -274,6 +349,27 @@ export function Conversation(props: {
     requestId = next;
   });
   const sends = sentMedia(localSends, () => props.snapshot);
+  const renderSender = queueSender(() => sends().entries);
+  const queueThumbs = createQueueThumbnails();
+  effect(() => {
+    const scope = currentScope();
+    if (props.snapshot.sessionInvalidated) {
+      queueThumbs.clear();
+      return;
+    }
+    const { entries, originals } = sends();
+    const bindings: QueueThumbnailBinding[] = [];
+    for (const entry of entries) {
+      if (entry.sender !== props.snapshot.ownKey || !entry.sentId) continue;
+      const original = originals.get(entry.sentId);
+      if (!original) continue;
+      entry.attachments.forEach((_file, index) => {
+        const localFile = original.files[index];
+        if (localFile) bindings.push({ scope, sentId: entry.sentId, index, file: localFile });
+      });
+    }
+    queueThumbs.sync(bindings);
+  });
   const media = (blob: string) => previewSource(props.snapshot.media[blob], sends().sources[blob]);
   const loadMedia = (blob: string) => {
     void props.client.loadImage(blob, props.snapshot.media);
@@ -327,7 +423,7 @@ export function Conversation(props: {
     const keepTalk = () => {
       if (talk && !disposed) setValue(appendDraftParts(next, value()));
     };
-    if (ownBlocked() || (held && (editingBusy() || held.phase === "uncertain"))) {
+    if (sendDisabled() || (held && (editingBusy() || held.phase === "uncertain"))) {
       keepTalk();
       return;
     }
@@ -455,13 +551,15 @@ export function Conversation(props: {
     });
   };
   const planWindow = () =>
-    tightestWindow(
-      pickerLimits(
-        props.snapshot.limits ?? new Map(),
-        { provider: session()?.provider ?? "", agent: session()?.agent ?? "" },
-        props.snapshot.providers,
-      ),
-    );
+    !props.snapshot.connected || accountIssue() === "signedOut"
+      ? undefined
+      : tightestWindow(
+          pickerLimits(
+            props.snapshot.limits ?? new Map(),
+            { provider: session()?.provider ?? "", agent: session()?.agent ?? "" },
+            props.snapshot.providers,
+          ),
+        );
   const effortItems = () =>
     effortOptions(agent(), props.snapshot.providers, chosen(), t("model.default"));
   const Options = () => (
@@ -503,18 +601,21 @@ export function Conversation(props: {
         onOpenChange={({ open: next }) => effortOpen.set(next)}
         value={session()?.effort}
         items={effortItems()}
-        onValueChange={(effort) =>
+        disabled={modelDisabled()}
+        onValueChange={(effort) => {
+          if (modelDisabled()) return;
           void change("effort", () =>
             props.client.setModel({
               provider: session()?.provider ?? "",
               model: session()?.model ?? "",
               effort,
             }),
-          )
-        }
+          );
+        }}
       />
       <VandraModelPicker
-        class={platform.idiom === "phone" ? "hidden" : undefined}
+        testID="session-model"
+        class={compactControls() ? "hidden" : undefined}
         combined
         open={modelOpen()}
         onOpenChange={modelOpen.set}
@@ -525,13 +626,42 @@ export function Conversation(props: {
         nodeResourceId={props.snapshot.nodeResourceId}
         nodeName={props.snapshot.nodeName}
         value={chosen()}
-        disabled={opBusy("model") || !props.snapshot.connected}
-        onValueChange={(choice) => void change("model", () => props.client.setModel(choice))}
+        accountLocked={accountLocked()}
+        switching={Boolean(switchingAccount())}
+        disabled={pickerDisabled()}
+        onValueChange={(choice) => {
+          if (pickerDisabled()) return;
+          // Re-check live session state at submit time in case a turn queued
+          // while the picker was open.
+          const live =
+            props.client.network
+              ?.node(props.snapshot.nodeId)
+              ?.sessions.get(props.snapshot.selected) ?? session();
+          const runner = agent();
+          if (
+            !live ||
+            !runner ||
+            !canSubmitSessionModelChange(runner, live, choice.provider, ownDevice())
+          )
+            return;
+          let targetAccount: string | undefined;
+          if (
+            runner.agentAccounts &&
+            (live.native !== "" || live.turns > 0n) &&
+            choice.provider !== live.provider
+          ) {
+            const target = props.snapshot.providers.find((item) => item.id === choice.provider);
+            targetAccount = choice.provider
+              ? target?.name || choice.provider
+              : t("account.defaultSignIn");
+          }
+          void change("model", () => props.client.setModel(choice), targetAccount);
+        }}
         onManage={props.onManageProviders}
       />
       <If when={agent()?.permissions.length}>
         <WorkspaceChoice
-          class={platform.idiom === "phone" ? "hidden" : undefined}
+          class={compactControls() ? "hidden" : undefined}
           open={permissionOpen()}
           onOpenChange={({ open: next }) => permissionOpen.set(next)}
           title="Permissions"
@@ -599,7 +729,7 @@ export function Conversation(props: {
         label="Context"
         open={contextOpen()}
         onOpenChange={({ open }) => contextOpen.set(open)}
-        graphicClass={platform.idiom === "phone" ? "size-5" : undefined}
+        graphicClass={compactControls() ? "size-5" : undefined}
         // The words beside the ring need a button wider than an icon's.
         hasChildren
         value={
@@ -629,7 +759,7 @@ export function Conversation(props: {
         }}
       >
         <If
-          when={platform.idiom === "phone"}
+          when={compactControls()}
           else={
             <Text size="2sm">
               {usage()!.window > 0n
@@ -656,64 +786,44 @@ export function Conversation(props: {
   );
   const pendingMessages = computed((): PendingMessageRow[] => {
     const originScope = currentScope();
+    const originNode = props.snapshot.nodeId;
     const { outbox, pending, originals, previews, queued, mine } = sends();
     const outboxRows: PendingMessageRow[] = outbox.map((m) => {
       const original = originals.get(m.sentId ?? "");
       const dismiss = () => {
         void props.client
-          .dismissMessage(m.id)
+          .dismissMessage(m.id, originNode)
           ?.then(() => {
             if (original) localSends.forget(original.id);
           })
           .catch((cause) => ops.setErrorFor(originScope, String(cause)));
       };
-      const sending = m.status === "pending" || m.status === "accepted";
-      const uncertain = m.status === "uncertain" || m.status === "stale";
-      return {
-        key: m.sentId || `outbox:${m.id}`,
-        text: m.text,
-        attachments: previews.get(m.sentId ?? "") ?? restoredFiles(m.attachments),
-        status: sending ? "sending" : uncertain ? "uncertain" : "failed",
-        statusLabel:
-          m.status === "accepted"
-            ? "Accepted by Node; waiting for its recorded outcome."
-            : m.status === "pending"
-              ? sharedText("unsent.sending")
-              : sharedText("unsent.title"),
-        detail: sending ? undefined : m.error || "This saved message needs your review.",
-        note: sending
-          ? undefined
-          : "Dismissing does not cancel a message the Node may have received.",
-        onCheck: uncertain
-          ? () => {
-              void props.client
-                .checkMessage(m.id)
-                ?.catch((cause) => ops.setErrorFor(originScope, String(cause)));
-            }
-          : undefined,
-        onPutBack:
-          !sending && (!!original || !m.attachments?.length)
-            ? () => {
-                dismiss();
-                if (original) putBackIntoDraft(original.parts, original.attachments);
-                else putBackIntoDraft([{ text: m.text }], new Map());
-              }
-            : undefined,
-        onDismiss: dismiss,
-      };
+      return outboxRow(
+        m,
+        {
+          check: () => {
+            void props.client
+              .checkMessage(m.id, originNode)
+              ?.catch((cause) => ops.setErrorFor(originScope, String(cause)));
+          },
+          dismiss,
+          putBack:
+            original || !m.attachments?.length
+              ? () => {
+                  dismiss();
+                  if (original) putBackIntoDraft(original.parts, original.attachments);
+                  else putBackIntoDraft([{ text: m.text }], new Map());
+                }
+              : undefined,
+        },
+        previews.get(m.sentId ?? "") ?? restoredFiles(m.attachments),
+      );
     });
 
-    const localRows: PendingMessageRow[] = pending.map((entry) => {
+    // The queue shelf shows a waiting message whole, its words and its pictures.
+    const unqueued = pending.filter((entry) => !queued.has(entry.id));
+    const localRows: PendingMessageRow[] = unqueued.map((entry) => {
       const attachments = previews.get(entry.id) ?? [];
-      // Keep full-size pictures here. The queue shelf owns the editable text and controls.
-      if (queued.has(entry.id))
-        return {
-          key: entry.id,
-          text: "",
-          attachments,
-          status: "sending",
-          statusLabel: sharedText("queue.justQueued"),
-        };
       if (mine.get(entry.id) === SentMessage_State.UNCONFIRMED)
         return {
           key: entry.id,
@@ -722,8 +832,19 @@ export function Conversation(props: {
           status: "uncertain",
           statusLabel: "Delivery unconfirmed. Check the conversation before sending again.",
         };
+      const card = entry.cardReply;
+      const waiting = card && entry.status === "sending" && entry.startedAtMs === undefined;
+      const answered =
+        entry.superseded ||
+        (card &&
+          (waiting || entry.status === "failed") &&
+          props.snapshot.replyHistoryReady &&
+          hasCardReceipt(props.snapshot, entry.id));
       return {
         key: entry.id,
+        sentId: entry.id,
+        cardReply: card,
+        localCard: card ? (answered ? "answered" : "pending") : undefined,
         text: entry.text,
         attachments,
         status: entry.status,
@@ -731,18 +852,22 @@ export function Conversation(props: {
           entry.status === "sending" ? sharedText("unsent.sending") : sharedText("unsent.title"),
         detail: entry.status === "sending" ? undefined : entry.error,
         note:
-          entry.status === "uncertain"
+          entry.status === "uncertain" && !entry.unverified
             ? "Dismissing does not cancel a message the Node may have received."
             : undefined,
-        onRetry: entry.status === "failed" ? () => localSends.retry(entry.id) : undefined,
+        onRetry: !card && entry.status === "failed" ? () => localSends.retry(entry.id) : undefined,
         onPutBack:
-          entry.status !== "sending"
+          !card && entry.status !== "sending"
             ? () => {
                 const taken = localSends.takeBack(entry.id);
                 if (taken) putBackIntoDraft(taken.parts, taken.attachments);
               }
             : undefined,
-        onDismiss: entry.status !== "sending" ? () => localSends.dismiss(entry.id) : undefined,
+        onDismiss: waiting
+          ? () => localSends.withdrawWaiting(entry.id)
+          : entry.status !== "sending"
+            ? () => localSends.dismiss(entry.id)
+            : undefined,
       };
     });
 
@@ -758,6 +883,7 @@ export function Conversation(props: {
       />
       <SessionView
         session={session()}
+        sessionId={props.snapshot.selected}
         sessionKey={currentScope()}
         savedScrollPosition={props.snapshot.scrollPosition}
         onScrollPositionChange={(pos) =>
@@ -771,6 +897,7 @@ export function Conversation(props: {
         catchingUp={props.snapshot.catchingUp}
         attachments={{ ...sends().extra, ...props.snapshot.attachments }}
         media={media}
+        mediaRevision={() => props.snapshot.mediaGeneration}
         onNearMedia={(blobs, watcher, visible, recover) =>
           props.client.nearImages(blobs, watcher, visible, props.snapshot.media, recover)
         }
@@ -789,7 +916,8 @@ export function Conversation(props: {
         turnsReady={props.snapshot.turnsReady}
         itemOffsets={props.snapshot.itemOffsets}
         transcriptEpoch={props.snapshot.transcriptEpoch}
-        modelName={(id) => catalogModelName(agent(), id)}
+        transcriptRevision={props.snapshot.transcriptRevision}
+        modelName={(id) => catalogModelName(agent(), id, currentProvider(), session()?.provider)}
         nameVia={(via) => nameTurnVia(via, session()?.agent ?? "", props.snapshot)}
         forkableIds={forkableIds()}
         forkBusy={(id) => opBusy(`fork:${id}`)}
@@ -808,10 +936,38 @@ export function Conversation(props: {
           );
         }}
         onEdit={beginEdit}
+        replyHistoryReady={props.snapshot.replyHistoryReady}
+        a2uiQueue={cardQueue(props.snapshot)}
+        a2uiReceipts={props.snapshot.sent}
+        a2uiOutbox={cardWrites(props.snapshot.unsent, sends().pending)}
+        a2uiSendDisabled={sendDisabled()}
+        onDismissA2ui={async (id) => {
+          if (localSends.dismiss(id)) return;
+          const work = props.client.dismissMessage(id, props.snapshot.nodeId);
+          if (!work) throw new Error("The outbox is unavailable.");
+          await work;
+        }}
+        onA2uiReply={
+          props.snapshot.sessionInvalidated || session()?.elsewhere
+            ? undefined
+            : (text, sentId, replace, waiting) => {
+                if (switchingAccount()) return Promise.reject<never>(new Error(switchingText()));
+                if (sendDisabled())
+                  return Promise.reject<never>(
+                    new Error(
+                      ownBlocked()
+                        ? sharedText("session.ownModelOff")
+                        : t("account.sessionSignedOut"),
+                    ),
+                  );
+                switches.dismiss(currentScope());
+                return sendCardReply(props.client, props.snapshot, text, sentId, replace, waiting);
+              }
+        }
       />
       <AgentAppDock>
-        <View class="min-w-0">
-          <AsideKeyboard>
+        <View class="min-w-0 shrink min-h-0">
+          <AsideKeyboard class="shrink-0">
             <SessionRecovery client={props.client} snapshot={props.snapshot} />
 
             <If when={editing()}>
@@ -910,7 +1066,7 @@ export function Conversation(props: {
                     }}
                   </Each>
                   <If when={requests().length > 1}>
-                    <Text size="xs" tone="muted">
+                    <Text size="xs" tone="muted" class="shrink-0">
                       {requests().length - 1} more requests remain.
                     </Text>
                   </If>
@@ -932,6 +1088,7 @@ export function Conversation(props: {
               props.snapshot.connected && running()
                 ? () => {
                     const originScope = currentScope();
+                    switches.dismiss(originScope);
                     void props.client
                       .stop()
                       .catch((cause) => ops.setErrorFor(originScope, String(cause)));
@@ -940,17 +1097,51 @@ export function Conversation(props: {
             }
           >
             <AsideKeyboard>
+              <If when={switchingAccount()}>
+                <Alert>
+                  <AlertDescription>{switchingText()}</AlertDescription>
+                </Alert>
+              </If>
+              <If when={waitingToSwitch() && !switchingAccount()}>
+                <Alert>
+                  <AlertDescription>{t("account.waitForSend")}</AlertDescription>
+                </Alert>
+              </If>
               <If when={ownBlocked()}>
                 <Alert variant="warning">
                   <AlertDescription>{sharedText("session.ownModelOff")}</AlertDescription>
                   <AlertAction>
-                    <Button size="sm" variant="outline" onPress={() => modelOpen.set(true)}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={pickerDisabled()}
+                      onPress={() => modelOpen.set(true)}
+                    >
                       {sharedText("model.chooseAnother")}
                     </Button>
                   </AlertAction>
                 </Alert>
               </If>
-              <If when={platform.idiom === "phone"}>
+              <If when={!modelOpen() && (accountIssue() === "signedOut" || modelNotice())}>
+                <Alert variant="warning">
+                  <AlertDescription>
+                    {modelNotice()?.message || t("account.sessionSignedOut")}
+                  </AlertDescription>
+                  <If when={!(accountLocked() && accountIssue() === "signedOut")}>
+                    <AlertAction>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={pickerDisabled()}
+                        onPress={() => modelOpen.set(true)}
+                      >
+                        {sharedText("model.chooseAnother")}
+                      </Button>
+                    </AlertAction>
+                  </If>
+                </Alert>
+              </If>
+              <If when={compactControls()}>
                 <Options />
               </If>
             </AsideKeyboard>
@@ -969,33 +1160,50 @@ export function Conversation(props: {
                   const originScope = `${props.snapshot.networkId}/${originNode}/${originSession}`;
                   return (
                     <ComposerQueue
+                      renderFrom={renderSender}
                       items={sends().entries.map((entry) => ({
                         id: String(entry.id),
-                        text: entry.command ? "Compact conversation" : entry.text,
-                        editable: !entry.command,
-                        attachments:
-                          entry.sender === props.snapshot.ownKey &&
-                          sends().previews.has(entry.sentId)
-                            ? []
-                            : entry.attachments.map((file, index) => ({
-                                id: String(index),
-                                name: file.name,
-                                kind: file.mediaType.startsWith("image/")
-                                  ? ("image" as const)
-                                  : ("file" as const),
-                              })),
+                        ...queueMessage(entry),
+                        attachments: entry.attachments.map((file, index) => {
+                          const { previews, sources } = sends();
+                          const preview =
+                            entry.sender === props.snapshot.ownKey
+                              ? previews.get(entry.sentId)?.[index]?.image?.blob
+                              : undefined;
+                          const previewSrc = preview ? sources[preview]?.src : undefined;
+                          const thumbSrc =
+                            entry.sender === props.snapshot.ownKey && entry.sentId
+                              ? queueThumbs.get(originScope, entry.sentId, index)
+                              : undefined;
+                          return {
+                            id: String(index),
+                            name: file.name,
+                            kind:
+                              preview || isQueuedImageAttachment(file.name, file.mediaType)
+                                ? ("image" as const)
+                                : ("file" as const),
+                            src:
+                              thumbSrc ??
+                              (previewSrc && !previewSrc.startsWith("blob:")
+                                ? previewSrc
+                                : undefined),
+                          };
+                        }),
                       }))}
                       paused={!running()}
                       pausedReason="Waiting for you"
                       sending={!props.snapshot.connected || queueBusy()}
                       removable
                       onRemove={({ ids }) => {
+                        switches.dismiss(originScope);
                         void removeQueued(ids, originNode, originSession).catch((cause) => {
                           ops.setErrorFor(originScope, String(cause));
                         });
                       }}
-                      sendsNow
+                      sendsNow={!sendDisabled()}
                       onSendNow={({ id }) => {
+                        if (currentScope() !== originScope || sendDisabled()) return;
+                        switches.dismiss(originScope);
                         void props.client
                           .unqueue(BigInt(id), true, originNode, originSession)
                           .catch((cause) => {
@@ -1004,14 +1212,24 @@ export function Conversation(props: {
                       }}
                       savesEdits
                       onSaveEdit={({ id, text }) => {
+                        if (currentScope() !== originScope) return;
+                        const entry = sends().entries.find((item) => String(item.id) === id);
+                        if (!entry) return;
+                        switches.dismiss(originScope);
                         void props.client
-                          .editQueued(BigInt(id), text, originNode, originSession)
+                          .editQueued(
+                            entry.id,
+                            editableRefs(entry.text).restore(text),
+                            originNode,
+                            originSession,
+                          )
                           .catch((cause) => {
                             ops.setErrorFor(originScope, String(cause));
                           });
                       }}
                       reorderable
                       onReorder={({ ids }) => {
+                        switches.dismiss(originScope);
                         void props.client
                           .reorderQueue(ids.map(BigInt), originNode, originSession)
                           .catch((cause) => {
@@ -1058,13 +1276,19 @@ export function Conversation(props: {
                     id: "model",
                     label: "Model",
                     icon: "AiBrain01",
-                    value: session()?.model || "Default",
+                    value: choiceDisplayLabel(
+                      agent(),
+                      props.snapshot.providers,
+                      chosen(),
+                      t("model.default"),
+                      t("account.defaultShort"),
+                    ),
                     content: (
                       <BaseButton
                         testID="session-option-model"
                         accessibilityLabel="Model"
-                        class="h-13 w-full flex-row items-center gap-3 px-4 border-t border-border hover:bg-muted"
-                        disabled={opBusy("model") || !props.snapshot.connected}
+                        class="h-13 w-full flex-row items-center gap-3 px-4 border-t border-border hover:bg-muted cursor-pointer disabled:cursor-default"
+                        disabled={pickerDisabled()}
                         onPress={() => modelOpen.set(true)}
                       >
                         <Icon name="AiChip" size="lg" tone="muted" />
@@ -1072,9 +1296,15 @@ export function Conversation(props: {
                           Model
                         </Text>
                         <Text size="sm" tone="muted" class="min-w-0 shrink line-clamp-1">
-                          {catalogModelName(agent(), session()?.model ?? "")}
+                          {choiceDisplayLabel(
+                            agent(),
+                            props.snapshot.providers,
+                            chosen(),
+                            t("model.default"),
+                            t("account.defaultShort"),
+                          )}
                         </Text>
-                        <If when={planWindow()?.usedFraction !== undefined}>
+                        <If when={!switchingAccount() && planWindow()?.usedFraction !== undefined}>
                           <UsageMeterGraphic
                             variant="bar"
                             tone="quiet"
@@ -1084,7 +1314,7 @@ export function Conversation(props: {
                         <Icon name="ArrowRight01" size="sm" tone="muted" />
                       </BaseButton>
                     ),
-                    disabled: opBusy("model") || !props.snapshot.connected,
+                    disabled: pickerDisabled(),
                     onPress: () => modelOpen.set(true),
                   },
                   ...(usage()?.models.length
@@ -1124,13 +1354,13 @@ export function Conversation(props: {
                             effortItems().find((item) => item.value === session()?.effort)?.label ||
                             session()?.effort,
                           onPress: () => effortOpen.set(true),
-                          disabled: opBusy("effort"),
+                          disabled: modelDisabled(),
                         },
                       ]
                     : []),
                 ]}
-                tools={platform.idiom === "phone" ? undefined : <Options />}
-                trailing={platform.idiom === "phone" ? undefined : <Context />}
+                tools={compactControls() ? undefined : <Options />}
+                trailing={compactControls() ? undefined : <Context />}
                 followUps={!editing()}
                 onSubmit={(next, options) =>
                   void send(next, options.followUp === "steer", options.talk)
@@ -1138,7 +1368,7 @@ export function Conversation(props: {
                 disabled={false}
                 attachDisabled={attaching()}
                 submitDisabled={
-                  attaching() || ownBlocked() || editingBusy() || editing()?.phase === "uncertain"
+                  attaching() || sendDisabled() || editingBusy() || editing()?.phase === "uncertain"
                 }
                 status={
                   session()?.state === SessionState.CANCELLING
@@ -1149,6 +1379,7 @@ export function Conversation(props: {
                 }
                 onStop={() => {
                   const originScope = currentScope();
+                  switches.dismiss(originScope);
                   void props.client
                     .stop()
                     .catch((cause) => ops.setErrorFor(originScope, String(cause)));

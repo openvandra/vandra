@@ -58,12 +58,16 @@ test("a queued message leaves the outbox and remains visible while starting", as
   const app = await start();
   await app.press("Queued");
   await app.wait(100);
+  // Its words and its picture wait together in the queue, not as two messages.
   expect(app.count(caption)).toBe(1);
-  expect(app.count(photo)).toBe(1);
+  expect(app.count("id:queue:thumb:0")).toBe(1);
+  expect(app.count(photo)).toBe(0);
+  expect(app.count("id:pending-message:sending")).toBe(0);
   await app.press("Started");
   await app.wait(100);
   expect(app.count(caption)).toBe(1);
   expect(app.count(photo)).toBe(1);
+  expect(app.count("id:queue:thumb:0")).toBe(0);
 });
 
 test("a rejected outbox message restores the file and the new draft together", async () => {

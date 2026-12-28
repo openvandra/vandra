@@ -80,6 +80,8 @@ export class CollectionStore<T> implements DecodingParticipant {
   // Rows held from an earlier connection the Node has not sent again yet.
   #unconfirmed: Set<string> | undefined;
   #list: T[] | undefined;
+  #complete?: T[];
+  #published = false;
   #previous?: T[];
   #changes: { before: T; after: T }[] = [];
 
@@ -120,6 +122,8 @@ export class CollectionStore<T> implements DecodingParticipant {
     this.#decode = decode;
     this.#isBackground = isBackground;
     if (held) {
+      this.#complete = held.#complete;
+      this.#published = held.#published;
       this.#unconfirmed = new Set();
       for (const [id, row] of held.#rows) {
         if (row.value === undefined || row.error) continue;
@@ -176,6 +180,27 @@ export class CollectionStore<T> implements DecodingParticipant {
       this.#previous = undefined;
     }
     return this.#list;
+  }
+
+  // A sidebar read can land between decoding turns, even when the wire is
+  // synced. Keep the last complete projection through resets and reconnects.
+  get completeList(): T[] {
+    if (this.#isSettled()) {
+      this.#complete = this.list;
+      this.#published = true;
+    }
+    this.#complete ??= [];
+    return this.#complete;
+  }
+
+  // Whether `completeList` is a real projection. It stays true while a later
+  // batch decodes, so readers never skip the list that was already published.
+  get completeReady(): boolean {
+    return !this.#closed && (this.#published || this.#isSettled());
+  }
+
+  get allDecoded(): boolean {
+    return this.#isSettled();
   }
 
   get(id: string): T | undefined {
@@ -377,6 +402,9 @@ export class CollectionStore<T> implements DecodingParticipant {
     this.#waiting.clear();
     this.#unconfirmed = undefined;
     this.#listDirty = true;
+    this.#complete = [];
+    this.#published = false;
+    this.#metaDirty = true;
     this.#take({ upserted: [], removed: [...this.#rows.keys()] } as RowChanges);
     this.tell();
     this.close();
@@ -513,6 +541,12 @@ export class CollectionStore<T> implements DecodingParticipant {
       prevError !== this.#error;
     this.#metaDirty = false;
     this.#dirty = this.#waiting.size > 0;
+    // Another decode can begin before the sidebar frame runs. Preserve
+    // this boundary for readers that requested a complete projection.
+    if (this.#complete && this.#synced && !this.#dirty && (this.#listDirty || !prevSynced)) {
+      this.#complete = this.list;
+      this.#published = true;
+    }
 
     // 1. Notify single-row subscribers and O(delta) changed-id listeners only for changed rows.
     if (this.#pendingRowIds.size > 0) {
@@ -677,6 +711,8 @@ export class CollectionStore<T> implements DecodingParticipant {
     this.#previous = undefined;
     this.#changes = [];
     if (!keepRows) {
+      this.#complete = [];
+      this.#published = false;
       this.#rows.clear();
       this.#values.clear();
       this.#list = undefined;

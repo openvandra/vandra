@@ -231,3 +231,59 @@ test("Fork from latest reply on A cannot block B or report A's error there", asy
   expect(app.enabled(fork)).toBe(false);
   expect(app.texts().join(" ").includes("Synthetic fork failure on A")).toBe(false);
 });
+
+async function reconnectPastTail(delay: number) {
+  const app = await openProbe();
+  await app.press("id:sidebar-row:sess-a >> role:button >> nth=0");
+  await app.waitUntil(() => stats(app).itemCount === 100);
+  await app.wait(200);
+  await app.scroll("id:transcript", -2100);
+  await app.waitFor("role:button[Scroll to end]");
+  await app.press("id:probe-disconnect");
+  await app.waitUntil(() => !stats(app).connected);
+  if (delay) await app.wait(delay);
+  await app.press("id:probe-reconnect");
+  await app.waitUntil(() => stats(app).connected && stats(app).firstId === "Later-u-30");
+  await app.waitUntil(() => app.count("role:button[Scroll to end]") === 0);
+  await app.waitFor(
+    "text:Later answer 80: verified workspace details and rendered output cleanly across all panes.",
+  );
+}
+
+test("reconnecting past the visible history window follows the replacement tail", () =>
+  reconnectPastTail(0));
+
+for (const delay of [150, 500]) {
+  test(`the replacement tail stays pinned after a ${delay}ms interruption`, () =>
+    reconnectPastTail(delay));
+}
+
+test("Home at the start preserves the first sentence across a session round trip", async () => {
+  const app = await openProbe();
+  const openSession = async (id: string) => {
+    await app.press(`id:sidebar-row:${id} >> role:button >> nth=0`);
+    await app.waitUntil(
+      () => stats(app).selected === id && !stats(app).catchingUp && stats(app).itemCount > 0,
+    );
+  };
+  const first = "text:Beta question 1";
+  const y = () => app.layout(first)?.y ?? Number.NaN;
+  const button = "role:button[Scroll to end]";
+  await openSession("sess-b");
+  await app.wait(250);
+  await app.scroll("id:transcript", -450);
+  await app.waitFor(button);
+  await app.press(button);
+  await app.wait(300);
+  await app.scroll("id:transcript", -2100);
+  await app.waitFor(first);
+  await app.wait(300);
+  const before = y();
+  await app.keyboard.press("Home");
+  await app.wait(300);
+  await openSession("sess-a");
+  await openSession("sess-b");
+  await app.wait(500);
+  expect(Math.abs(y() - before)).toBeLessThanOrEqual(4);
+  expect(app.count(button)).toBe(1);
+}, 60000);

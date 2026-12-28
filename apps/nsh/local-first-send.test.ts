@@ -134,4 +134,5 @@ test("Uncertain send outcome does not auto-retry and offers no Retry button", as
   expect(sendLog(app)).toHaveLength(1);
   expect(app.count("role:button[Retry]")).toBe(0);
   expect(app.count("role:button[Dismiss notice]")).toBe(1);
+  expect(app.texts().join(" ")).toContain("Dismissing does not cancel");
 });

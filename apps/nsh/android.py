@@ -54,9 +54,12 @@ for directory, folders, files in os.walk(root):
         destination = stage / source.relative_to(root)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
-for destination, source in [(stage / "node_modules", root / "node_modules"), (stage.parent / "web", root.parent / "web")]:
-    if not destination.exists():
-        destination.symlink_to(source, target_is_directory=True)
+modules = stage / "node_modules"
+if not modules.exists():
+    modules.symlink_to(root / "node_modules", target_is_directory=True)
+vectors = Path("testdata/vectors/messages/envelopes.json")
+(stage.parents[1] / vectors).parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(root.parents[1] / vectors, stage.parents[1] / vectors)
 manifest = json.loads((root / "nsh.json").read_text())
 manifest["dependencies"]["vandra-keychain"]["path"] = str(root / "ext/vandra-keychain")
 manifest["dependencies"]["vandra-mobile"]["path"] = str(root / "ext/vandra-mobile")

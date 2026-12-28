@@ -66,7 +66,6 @@ mount(() => {
         : keychainDeviceStore(fixture.account)
       : undefined,
   );
-  resumeOnForeground(client);
   cleanup(answerKeys(client));
   const joining: NativeClient[] = [];
   cleanup(() => {
@@ -376,6 +375,17 @@ mount(() => {
   cleanup(() => {
     void client.close();
   });
+  const Content = () => {
+    resumeOnForeground(client);
+    return (
+      <NativeApp
+        capture={capture}
+        client={client}
+        initialInvite={fixture.invite}
+        persistent={!!fixture.account}
+      />
+    );
+  };
   return (
     <Window
       titleBar={{ style: "hidden" }}
@@ -383,12 +393,7 @@ mount(() => {
       title="Vandra NSH"
       defaultSize={{ width: 1100, height: 760 }}
     >
-      <NativeApp
-        capture={capture}
-        client={client}
-        initialInvite={fixture.invite}
-        persistent={!!fixture.account}
-      />
+      <Content />
     </Window>
   );
 });

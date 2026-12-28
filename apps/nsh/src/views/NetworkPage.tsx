@@ -12,12 +12,7 @@ import {
   Text,
 } from "agentui/native";
 import { computed } from "nsh";
-import {
-  machineRoute,
-  networkGraph,
-  type Route,
-  type RouteLabel,
-} from "../../../web/src/sessions/network.ts";
+import { machineRoute, networkGraph, type Route, type RouteLabel } from "../shared/network.ts";
 import { ConnectionMark, type ConnectionState } from "./ConnectionMark.tsx";
 import { DeviceRows } from "./DeviceRows.tsx";
 import { sharedText, t } from "./messages.ts";

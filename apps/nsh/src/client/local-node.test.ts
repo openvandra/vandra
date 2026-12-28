@@ -180,6 +180,31 @@ test("local discovery never skips pairing or grants trust on spoofed /vandra pay
   });
 });
 
+test("manual refresh detects a late local Node and shares an unfinished probe", async () => {
+  let probes = 0;
+  const changes: Array<string | undefined> = [];
+  const monitor = new LocalNodeMonitor({
+    probe: (signal) =>
+      probeLocalNode({
+        signal,
+        fetch: async () => {
+          if (++probes === 1) throw new TypeError("connection refused");
+          return new Response(VALID_BODY, { status: 200 });
+        },
+      }),
+    onChange: (node) => changes.push(node?.name),
+  });
+  expect(await monitor.refresh()).toBeUndefined();
+  const delayed = monitor.refresh();
+  expect(monitor.refresh()).toBe(delayed);
+  const found = await delayed;
+  if (typeof found === "string") throw new Error("Unexpected inconclusive result");
+  expect(found?.name).toBe("Studio Mac");
+  expect(probes).toBe(2);
+  expect(changes).toEqual(["Studio Mac"]);
+  monitor.stop();
+});
+
 test("detects a local Node that starts later and awaits delayed initial probes", async () => {
   let running = false;
   const changes: Array<string | undefined> = [];

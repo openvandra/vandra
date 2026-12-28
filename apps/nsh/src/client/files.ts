@@ -1,6 +1,6 @@
 import type { Remote } from "@openvandra/keywire/state";
 import type { Attachment, Item } from "@vandra/app";
-import { shownFiles } from "../views/shownFiles.ts";
+import { shownFilesForCall } from "../views/shownFiles.ts";
 import { readWithin } from "./timeout.ts";
 import { indexTranscript } from "./turns.ts";
 
@@ -228,7 +228,7 @@ export function downloadName(
     for (const item of items) {
       if (item.kind.case !== "toolCall") continue;
       const result = index.results.get(item.kind.value.callId);
-      const shown = shownFiles(item.kind.value.tool, result?.output ?? "");
+      const shown = shownFilesForCall(item.kind.value, result?.output ?? "");
       name = [...shown.files, ...shown.media].find((file) => file.blob === blob)?.name;
       if (name) break;
     }

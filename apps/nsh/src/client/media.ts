@@ -4,17 +4,103 @@ import { signal } from "nsh";
 import { encodeFile } from "./base64.ts";
 import { readWithin } from "./timeout.ts";
 
+export type ImageErrorCode = "timeout" | "too-large" | "unsupported" | "incomplete" | "failed";
+
 export type ImageState = {
   status: "unavailable" | "deferred" | "queued" | "loading" | "loaded";
   src?: string;
-  error?: string;
+  error?: ImageErrorCode;
 };
 // Keep missing entries and automatic opens short. A deliberate press can
 // wait longer for the server to start sending an unscaled GIF or WebP.
 const OPEN_MS = 8_000;
 const RETRY_OPEN_MS = 30_000;
 const IDLE_MS = 30_000;
-const MAX_IMAGE = 4 * 1024 * 1024;
+export const MAX_IMAGE = 4 * 1024 * 1024;
+const SUPPORTED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+class ImageReadError extends Error {
+  constructor(readonly code: ImageErrorCode) {
+    super(code);
+  }
+}
+
+export function sniffImageType(data: Uint8Array, declared = ""): string {
+  if (data.length >= 2 && data[0] === 0xff && data[1] === 0xd8) return "image/jpeg";
+  if (data.length >= 2 && data[0] === 0x89 && data[1] === 0x50) return "image/png";
+  if (
+    data.length >= 6 &&
+    data[0] === 0x47 &&
+    data[1] === 0x49 &&
+    data[2] === 0x46 &&
+    data[3] === 0x38 &&
+    (data[4] === 0x37 || data[4] === 0x39) &&
+    data[5] === 0x61
+  )
+    return "image/gif";
+  if (
+    data.length >= 12 &&
+    data[0] === 0x52 &&
+    data[1] === 0x49 &&
+    data[2] === 0x46 &&
+    data[3] === 0x46 &&
+    data[8] === 0x57 &&
+    data[9] === 0x45 &&
+    data[10] === 0x42 &&
+    data[11] === 0x50
+  )
+    return "image/webp";
+  return declared.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+export async function readImageDataUri(
+  remote: Pick<Remote, "readBlob">,
+  blob: string,
+  options: {
+    declaredType?: string;
+    variant?: Uint8Array;
+    maxSize?: number;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+  } = {},
+): Promise<{ src: string; mediaType: string; size: number }> {
+  const maxSize = options.maxSize ?? MAX_IMAGE;
+  const timeoutMs = options.timeoutMs ?? RETRY_OPEN_MS;
+  const read = await readWithin(
+    () =>
+      remote.readBlob(blob, {
+        maxSize,
+        ...(options.variant ? { variant: options.variant } : {}),
+      }),
+    { signal: options.signal, ms: timeoutMs, release: (late) => late.stream.cancel() },
+  );
+  const reader = read.stream.getReader();
+  try {
+    if (!Number.isSafeInteger(read.size) || read.size < 0 || read.size > maxSize)
+      throw new ImageReadError("too-large");
+    const data = new Uint8Array(read.size);
+    let length = 0;
+    for (;;) {
+      const { done, value } = await readWithin(() => reader.read(), {
+        signal: options.signal,
+        ms: IDLE_MS,
+      });
+      if (done) break;
+      if (!value.byteLength) continue;
+      if (length + value.byteLength > data.length) throw new ImageReadError("incomplete");
+      data.set(value, length);
+      length += value.byteLength;
+    }
+    if (length !== read.size) throw new ImageReadError("incomplete");
+    const type = sniffImageType(data, options.declaredType);
+    if (!SUPPORTED_IMAGE_TYPES.has(type)) throw new ImageReadError("unsupported");
+    const encoded = await encodeFile(data, () => !options.signal?.aborted);
+    if (encoded === undefined) throw new ImageReadError("failed");
+    return { src: `data:${type};base64,${encoded}`, mediaType: type, size: read.size };
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
 
 // Budget from the start of the read, including open and encoding. Allow
 // 64 KiB/s automatically or 26 KiB/s on retry (72 s or about 188 s at
@@ -59,6 +145,9 @@ type WindowEntry = { blobs: readonly string[]; visible: boolean };
 export class TranscriptMedia {
   #images = new Map<string, Preview>();
   #states: Record<string, ImageState> = Object.create(null);
+  // Every states object produced by this instance stays recognized across
+  // frame-coalesced UI updates, while another session's instance never matches.
+  #ownedStates = new WeakSet<object>();
   #loaded = new Set<Preview>();
   #views = new Map<object, WindowEntry>();
   #manual = new Map<string, ManualRead>();
@@ -93,6 +182,7 @@ export class TranscriptMedia {
     held?: TranscriptMedia,
   ) {
     this.#online = remote !== offlineMediaRemote;
+    this.#ownedStates.add(this.#states);
     if (!held) return;
     // A parked conversation owns no viewport or connection. Its decoded
     // previews are immediately available, even before history catches up.
@@ -110,6 +200,9 @@ export class TranscriptMedia {
 
   get states(): Readonly<Record<string, ImageState>> {
     return this.#states;
+  }
+  owns(states: object): boolean {
+    return !this.#closed && this.#ownedStates.has(states);
   }
   get bytes(): number {
     let total = 0;
@@ -151,6 +244,7 @@ export class TranscriptMedia {
         this.#loaded.delete(preview);
       }
       this.#states = Object.create(null);
+      this.#ownedStates.add(this.#states);
       this.#images.clear();
       for (const preview of next.values()) this.#register(preview);
     }
@@ -246,7 +340,9 @@ export class TranscriptMedia {
       this.#manual.delete(blob);
       if (!preview || preview.request || preview.state.src) entry.resolve();
       else if (!this.#online || this.#full()) {
-        preview.set({ status: this.#online ? "unavailable" : "deferred" });
+        preview.set(
+          this.#online ? { status: "unavailable", error: "failed" } : { status: "deferred" },
+        );
         entry.resolve();
       } else void this.#read(preview, true).then(entry.resolve);
     }
@@ -280,10 +376,10 @@ export class TranscriptMedia {
     return false;
   }
 
-  unavailable(blob: string) {
+  unavailable(blob: string, error: ImageErrorCode = "failed") {
     const preview = this.#images.get(blob);
     if (!this.#closed && preview && !preview.request && !preview.state.src)
-      preview.set({ status: "unavailable" });
+      preview.set({ status: "unavailable", error });
   }
 
   async load(blob: string) {
@@ -342,7 +438,7 @@ export class TranscriptMedia {
         return;
       }
       reader = read.stream.getReader();
-      if (read.size > MAX_IMAGE) throw new Error("Image preview exceeds 4 MiB.");
+      if (read.size > MAX_IMAGE) throw new ImageReadError("too-large");
       clearTimeout(deadline);
       const remaining = readBudget(read.size, manual) - (Date.now() - started);
       deadline = setTimeout(expire, Math.max(0, remaining));
@@ -355,28 +451,24 @@ export class TranscriptMedia {
         if (!value.byteLength) continue;
         clearTimeout(idle);
         idle = setTimeout(expire, IDLE_MS);
-        if (length + value.byteLength > data.length)
-          throw new Error("Image preview exceeds its declared size.");
+        if (length + value.byteLength > data.length) throw new ImageReadError("incomplete");
         data.set(value, length);
         length += value.byteLength;
       }
       clearTimeout(idle);
       if (!current()) return;
-      if (length !== read.size) throw new Error("Image preview was incomplete.");
-      const type =
-        data[0] === 0xff && data[1] === 0xd8
-          ? "image/jpeg"
-          : data[0] === 0x89 && data[1] === 0x50
-            ? "image/png"
-            : image.mediaType;
-      if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(type))
-        throw new Error("Unsupported image type.");
+      if (length !== read.size) throw new ImageReadError("incomplete");
+      const type = sniffImageType(data, image.mediaType);
+      if (!SUPPORTED_IMAGE_TYPES.has(type)) throw new ImageReadError("unsupported");
       const encoded = await encodeFile(data, current);
       if (encoded === undefined || !current()) return;
       this.#loaded.add(preview);
       preview.set({ status: "loaded", src: `data:${type};base64,${encoded}` });
-    } catch {
-      if (current()) preview.set({ status: "unavailable" });
+    } catch (cause) {
+      if (current()) {
+        const code: ImageErrorCode = cause instanceof ImageReadError ? cause.code : "failed";
+        preview.set({ status: "unavailable", error: code });
+      }
     } finally {
       clearTimeout(deadline);
       if (idle !== undefined) clearTimeout(idle);
@@ -385,7 +477,9 @@ export class TranscriptMedia {
       this.#pending--;
       if (!this.#closed) {
         if (signal.aborted && this.#images.get(blob) === preview)
-          preview.set({ status: expired ? "unavailable" : "deferred" });
+          preview.set(
+            expired ? { status: "unavailable", error: "timeout" } : { status: "deferred" },
+          );
         this.#drain();
         this.changed();
       }

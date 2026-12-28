@@ -6,7 +6,7 @@ export {
   roundedRect,
   umbrella,
   wobble,
-} from "../../../web/src/shared/doodle.ts";
+} from "../shared/doodle.ts";
 
 // SVG pathLength=1, expressed in Canvas units. Doodle paths contain M/C/Z only.
 export function pathLength(path: string): number {

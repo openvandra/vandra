@@ -2,14 +2,25 @@ import { Uncertain } from "@openvandra/keywire/state";
 import { newId } from "@vandra/app";
 import type { ComposerPart } from "agentui/native";
 import { signal } from "nsh";
-import type { NativeClient } from "./client/client.ts";
+import type { NativeClient, Snapshot } from "./client/client.ts";
 import type { Attached } from "./client/files.ts";
 import { appendDraftParts } from "./draft-parts.ts";
+
+// No write was attempted. The user must review the original conversation
+// before deciding whether to dismiss the notice and reply manually.
+export class UnverifiedReply extends Error {
+  constructor() {
+    super(
+      "Could not verify the latest replies. Check the original conversation before dismissing.",
+    );
+  }
+}
 
 export type LocalSendStatus = "sending" | "failed" | "uncertain";
 
 export type LocalSend = {
   readonly id: string;
+  readonly cardReply?: boolean;
   readonly network: string;
   readonly node: string;
   readonly session: string;
@@ -19,11 +30,21 @@ export type LocalSend = {
   readonly attachments: ReadonlyMap<string, Attached>;
   readonly steer: boolean;
   readonly talk: boolean;
+  // Absent while another message owns this session's FIFO.
+  startedAtMs?: number;
+  // Kept as a notice only, never offered for another attempt.
+  superseded?: boolean;
+  unverified?: boolean;
   status: LocalSendStatus;
   error: string;
 };
 
 export type EnqueueSendOptions = {
+  sentId?: string;
+  cardReply?: boolean;
+  retainOnFailure?: boolean;
+  onDropped?: () => void;
+  onLeave?: (snapshot: Snapshot) => void;
   network: string;
   node: string;
   session: string;
@@ -40,6 +61,10 @@ export type EnqueueSendOptions = {
 };
 
 type QueueRecord = {
+  removing?: boolean;
+  retainOnFailure?: boolean;
+  onDropped?: () => void;
+  onLeave?: (snapshot: Snapshot) => void;
   entry: LocalSend;
   send: EnqueueSendOptions["send"];
   onSent?: (entry: LocalSend) => void;
@@ -141,17 +166,32 @@ export class LocalSendQueue {
   }
 
   // Keep FIFO chains across a reconnect, but never across loss of access.
-  prune(allowed: (network: string, node: string) => boolean) {
-    const removed: Pick<LocalSend, "id" | "text" | "network" | "node">[] = [];
+  prune(
+    allowed: (network: string, node: string) => boolean,
+    hold?: (network: string, node: string) => boolean,
+  ) {
+    const removed: Array<
+      Pick<LocalSend, "id" | "text" | "network" | "node"> & {
+        drop: () => void;
+      }
+    > = [];
     for (const [key, owner] of this.#owners) {
       if (!allowed(owner.network, owner.node)) this.#owners.delete(key);
     }
-    for (const { entry } of this.#records.values()) {
-      if (allowed(entry.network, entry.node)) continue;
+    for (const record of this.#records.values()) {
+      const { entry, onDropped } = record;
+      if (allowed(entry.network, entry.node) || (hold && record.removing)) continue;
       const { id, text, network, node } = entry;
-      removed.push({ id, text, network, node });
+
       this.#tails.delete(scopeKey(entry.network, entry.node, entry.session));
-      this.#remove(entry.id);
+      const drop = () => {
+        if (this.#records.get(id) !== record) return;
+        this.#remove(id);
+        onDropped?.();
+      };
+      if (hold?.(network, node)) record.removing = true;
+      else drop();
+      removed.push({ id, text, network, node, drop });
     }
     for (const entry of this.#recent.values()) {
       if (!allowed(entry.network, entry.node)) this.forget(entry.id);
@@ -169,6 +209,7 @@ export class LocalSendQueue {
     for (const id of this.#order) {
       const rec = this.#records.get(id);
       if (
+        !rec?.removing &&
         rec?.entry.network === network &&
         rec.entry.node === node &&
         rec.entry.session === session
@@ -181,7 +222,8 @@ export class LocalSendQueue {
 
   enqueue(options: EnqueueSendOptions): LocalSend {
     const entry: LocalSend = {
-      id: newId(),
+      id: options.sentId ?? newId(),
+      cardReply: options.cardReply,
       network: options.network,
       node: options.node,
       session: options.session,
@@ -197,6 +239,9 @@ export class LocalSendQueue {
     const record: QueueRecord = {
       entry,
       send: options.send,
+      retainOnFailure: options.retainOnFailure,
+      onDropped: options.onDropped,
+      onLeave: options.onLeave,
       onSent: options.onSent,
       onFailed: options.onFailed,
       onUncertain: options.onUncertain,
@@ -210,7 +255,9 @@ export class LocalSendQueue {
 
   retry(id: string): boolean {
     const record = this.#records.get(id);
-    if (record?.entry.status !== "failed") return false;
+    if (record?.removing || record?.entry.status !== "failed" || record.entry.superseded)
+      return false;
+    record.entry.startedAtMs = undefined;
     record.entry.status = "sending";
     record.entry.error = "";
     this.#notify();
@@ -222,7 +269,7 @@ export class LocalSendQueue {
     id: string,
   ): { parts: ComposerPart[]; attachments: ReadonlyMap<string, Attached> } | undefined {
     const record = this.#records.get(id);
-    if (!record || record.entry.status === "sending") return undefined;
+    if (!record || record.removing || record.entry.status === "sending") return undefined;
     this.#remove(id);
     return {
       parts: record.entry.parts,
@@ -230,9 +277,39 @@ export class LocalSendQueue {
     };
   }
 
+  // A background send must not consult a different session's mirrors.
+  leaving(snapshot: Snapshot) {
+    for (const { entry, onLeave } of this.#records.values()) {
+      if (
+        onLeave &&
+        entry.status === "sending" &&
+        entry.startedAtMs === undefined &&
+        entry.network === snapshot.networkId &&
+        entry.node === snapshot.nodeId &&
+        entry.session === snapshot.selected
+      )
+        onLeave(snapshot);
+    }
+  }
+
+  // Only retained entries still behind another upload may be withdrawn.
+  // The scheduled task checks membership before starting its write.
+  withdrawWaiting(id: string) {
+    const record = this.#records.get(id);
+    if (
+      record?.removing ||
+      !record?.retainOnFailure ||
+      record.entry.status !== "sending" ||
+      record.entry.startedAtMs !== undefined
+    )
+      return;
+    this.#remove(id);
+    record.onDropped?.();
+  }
+
   dismiss(id: string): boolean {
     const record = this.#records.get(id);
-    if (!record || record.entry.status === "sending") return false;
+    if (!record || record.removing || record.entry.status === "sending") return false;
     this.#remove(id);
     return true;
   }
@@ -251,10 +328,15 @@ export class LocalSendQueue {
     const key = scopeKey(entry.network, entry.node, entry.session);
     const prev = this.#tails.get(key);
     const execute = async () => {
-      if (!this.#records.has(entry.id) || entry.status !== "sending") return;
+      if (record.removing || this.#records.get(entry.id) !== record || entry.status !== "sending")
+        return;
       try {
+        if (record.retainOnFailure) {
+          entry.startedAtMs = Date.now();
+          if (prev) this.#notify();
+        }
         await record.send(entry, owns);
-        if (!this.#records.has(entry.id)) return;
+        if (record.removing || this.#records.get(entry.id) !== record) return;
         if (entry.files.length) {
           this.#recent.set(entry.id, entry);
           if (this.#recent.size > 8) this.#recent.delete(this.#recent.keys().next().value!);
@@ -262,19 +344,23 @@ export class LocalSendQueue {
         this.#remove(entry.id);
         record.onSent?.(entry);
       } catch (cause) {
-        if (!this.#records.has(entry.id)) return;
-        if (cause instanceof Uncertain) {
+        if (record.removing || this.#records.get(entry.id) !== record) return;
+        if (cause instanceof Uncertain || cause instanceof UnverifiedReply) {
+          entry.unverified = cause instanceof UnverifiedReply;
           entry.status = "uncertain";
           entry.error =
-            "The Node cannot confirm this command's outcome. Inspect the conversation before dismissing it.";
+            cause instanceof UnverifiedReply
+              ? cause.message
+              : "The Node cannot confirm this command's outcome. Inspect the conversation before dismissing it.";
           record.onUncertain?.(entry);
-        } else if (record.onFailed) {
+        } else if (record.onFailed && !record.retainOnFailure) {
           this.#remove(entry.id);
           record.onFailed(entry, cause);
           return;
         } else {
           entry.status = "failed";
           entry.error = String(cause);
+          record.onFailed?.(entry, cause);
         }
         this.#notify();
       }

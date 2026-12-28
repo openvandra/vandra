@@ -10,9 +10,9 @@ import {
   View,
 } from "nsh";
 import { Button } from "nsh/base";
-import type { NetworkGraph } from "../../../web/src/sessions/network.ts";
-import type { EdgeStyle } from "../../../web/src/sessions/networkLayout.ts";
 import { ink } from "../brand/palette.ts";
+import type { NetworkGraph } from "../shared/network.ts";
+import type { EdgeStyle } from "../shared/networkLayout.ts";
 import { Mark } from "./AgentMark.tsx";
 import { sharedText, t } from "./messages.ts";
 import { NodeIcon } from "./NodeIcon.tsx";
@@ -109,6 +109,7 @@ export function NetworkMap(props: { graph: NetworkGraph }) {
                 }}
               >
                 <Button
+                  style={{ cursor: "pointer" }}
                   class={
                     selected() === n().id
                       ? "flex-1 flex-col justify-center rounded-lg border border-foreground bg-muted px-1"

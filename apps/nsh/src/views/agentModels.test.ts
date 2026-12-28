@@ -127,10 +127,10 @@ test("an Exit's models are under its machine, shown first when chosen", () => {
     nodeName: "Here",
     value: { provider: "bridge", model: "one", effort: "" },
   });
-  expect(picker.places.map((place) => place.id)).toEqual(["here", "exit:far-exit"]);
-  expect(picker.activePlace).toBe("exit:far-exit");
+  expect(picker.places.map((place) => place.id)).toEqual(["here", "far"]);
+  expect(picker.activePlace).toBe("far");
   // A typed model is never sent through another machine.
-  expect(picker.resolveCustom("typed", { place: "exit:far-exit" })).toBe(undefined);
+  expect(picker.resolveCustom("typed", { place: "far" })).toBe(undefined);
 });
 
 test("a borrowed plan never uses the runner's local sign-in or its previous account", () => {

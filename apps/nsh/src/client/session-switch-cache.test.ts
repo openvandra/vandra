@@ -31,8 +31,11 @@ import {
   USAGE_HOURS,
 } from "@vandra/app";
 import { expect, test } from "nsh/test";
+import { needsEarlierCardHistory } from "../a2ui/transcript.ts";
+import { turnRecordsForItems } from "../views/turnTiming.ts";
 import { NativeClient } from "./client.ts";
 import { hex } from "./outbox.ts";
+import { LiveHandoff } from "./transcript.ts";
 
 const flush = (ms = 20) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -363,7 +366,14 @@ function installNodes(nodes: SwitchTestNode[], networkSeed = 70) {
   const networkId = makeKey(networkSeed);
   const keypair = { publicKey: makeKey(networkSeed + 10) };
 
+  let standingChanged: ((state: { standing: string }) => void) | undefined;
   const device = {
+    watch(fn: (state: { standing: string }) => void) {
+      standingChanged = fn;
+      return () => {
+        standingChanged = undefined;
+      };
+    },
     get node() {
       return activeNodes[0]!.noiseKey;
     },
@@ -415,6 +425,9 @@ function installNodes(nodes: SwitchTestNode[], networkSeed = 70) {
   });
 
   return {
+    revoke() {
+      standingChanged?.({ standing: "expired" });
+    },
     setRoster(next: SwitchTestNode[]) {
       activeNodes = [...next];
       for (const fn of [...rosterWatchers]) fn();
@@ -428,6 +441,47 @@ function installNodes(nodes: SwitchTestNode[], networkSeed = 70) {
     },
   };
 }
+
+test("losing network access releases the live handoff even without another open", async () => {
+  const node = new SwitchTestNode(1, "studio");
+  node.addSession("open", "Open", [userItem("prompt")]);
+  const whole = create(LiveEntrySchema, {
+    change: { case: "whole", value: agentItem("stream", "A live reply") },
+  });
+  node.logs.set(liveLog("open"), {
+    epoch: new Uint8Array([1]),
+    entries: [toBinary(LiveEntrySchema, whole)],
+  });
+  const harness = installNodes([node]);
+  const client = new NativeClient(memoryDeviceStore());
+  const visible = LiveHandoff.prototype.visible;
+  const seen = new Set<LiveHandoff>();
+  LiveHandoff.prototype.visible = function (previous) {
+    seen.add(this);
+    return visible.call(this, previous);
+  };
+  try {
+    await client.restore();
+    await flush();
+    client.open("open");
+    await flush();
+    const live = seen.values().next().value;
+    if (!live) throw new Error("No live subscription");
+    const reply = live.incoming.find((item) => item.id === "stream");
+    expect(reply?.id).toBe("stream");
+    expect(client.snapshot.items.some((item) => item.id === "stream")).toBe(true);
+    harness.revoke();
+    await flush();
+    expect(client.snapshot.items).toHaveLength(0);
+    expect(client.snapshot.networkId).toBe("");
+    expect(live.incoming).toHaveLength(0);
+    expect(live.syncing).toBe(false);
+  } finally {
+    LiveHandoff.prototype.visible = visible;
+    await client.close();
+    harness.restore();
+  }
+});
 
 test("switching A -> B -> A while Node never replies keeps A content and loaded images immediately", async () => {
   const node = new SwitchTestNode(1, "studio");
@@ -460,7 +514,10 @@ test("switching A -> B -> A while Node never replies keeps A content and loaded 
 
     // Queue receipts and transcript images must have the same cache scope.
     const receipt = create(SentMessageSchema, { sentId: "photo-a", sender: "mine", turn: "01" });
-    Object.assign(client.snapshot, { sent: [receipt] });
+    const queueStarting = create(QueueIndexSchema, {
+      starting: { text: "Selected: Deploy", sentId: "ui-starting" },
+    }).starting;
+    Object.assign(client.snapshot, { sent: [receipt], queueStarting });
     // Node now stops answering forever while remaining connected.
     node.silent = true;
 
@@ -476,6 +533,7 @@ test("switching A -> B -> A while Node never replies keeps A content and loaded 
     client.open("sess-b");
     expect(client.snapshot.selected).toBe("sess-b");
     expect(client.snapshot.sent).toBe(undefined);
+    expect(client.snapshot.queueStarting).toBeUndefined();
     expect(client.snapshot.items).toEqual([]);
     expect(client.snapshot.catchingUp).toBe(true);
 
@@ -483,6 +541,7 @@ test("switching A -> B -> A while Node never replies keeps A content and loaded 
     client.open("sess-a");
     expect(client.snapshot.selected).toBe("sess-a");
     expect(client.snapshot.sent?.[0]?.sentId).toBe("photo-a");
+    expect(client.snapshot.queueStarting?.text).toBe("Selected: Deploy");
     expect(client.snapshot.items.map((i) => i.id)).toEqual(["a-u1", "a-a1"]);
     expect(client.snapshot.media["img-a"]?.status).toBe("loaded");
     expect(client.snapshot.media["img-a"]?.src).toBe(cachedSrc);
@@ -899,6 +958,51 @@ test("machine switch A -> B -> A preserves shown content and atomic cross-machin
     expect(client.snapshot.items.map((i) => i.id)).toEqual(["au1", "aa1"]);
     // Atomic cross-machine session switch never flashes selected === "".
     expect(seenSelected.includes("")).toBe(false);
+  } finally {
+    await client.close();
+    harness.restore();
+  }
+});
+
+test("Live items clipping the start of a full page limit history without moving turn offsets", async () => {
+  const node = new SwitchTestNode(18, "studio");
+  node.addSession(
+    "a",
+    "Example",
+    Array.from({ length: 1000 }, (_, i) => userItem(String(i))),
+  );
+  const harness = installNodes([node]);
+  const client = new NativeClient(memoryDeviceStore());
+  try {
+    await client.restore();
+    await flush();
+    client.open("a");
+    await flush();
+    for (let page = 0; page < 9; page++) expect(await client.loadEarlier()).toBe(true);
+    const live = node.logSubs.findLast((s) => !s.closed && s.name === liveLog("a"))!.handler;
+    const whole = (id: string) =>
+      toBinary(
+        LiveEntrySchema,
+        create(LiveEntrySchema, { change: { case: "whole", value: agentItem(id) } }),
+      );
+    live.entries(0n, [whole("999")], true);
+    expect(client.snapshot.historyLimited).toBe(false);
+    live.entries(1n, [whole("next"), whole("latest")], true);
+    const s = client.snapshot;
+    expect(s.items[0]?.id).toBe("2");
+    const turn = create(TurnSchema, { id: "01", start: 999n, epoch: s.transcriptEpoch });
+    expect(turnRecordsForItems([turn], s.itemOffsets, s.transcriptEpoch).get("999")?.id).toBe(
+      turn.id,
+    );
+    expect(s.transcriptBase).toBe(0n);
+    const update = { anchorItemId: "update", cardKey: "update:form", index: 1, created: false };
+    expect(needsEarlierCardHistory(update, s)).toBe(true);
+    expect(s.historyLimited).toBe(true);
+    live.reset?.(0n, new Uint8Array([2]));
+    live.entries(0n, [], true);
+    expect(client.snapshot.historyLimited).toBe(false);
+    expect(client.snapshot.items[0]?.id).toBe("0");
+    expect(needsEarlierCardHistory(update, client.snapshot)).toBe(false);
   } finally {
     await client.close();
     harness.restore();
@@ -1372,6 +1476,190 @@ test("an offline press stays with its card, and an old view cannot read the next
     expect(client.snapshot.media["shared-id"].status).toBe("deferred");
     await client.loadImage("shared-id");
     expect(client.snapshot.media["shared-id"].status).toBe("loaded");
+  } finally {
+    await client.close();
+    harness.restore();
+  }
+});
+
+test("a failed attachment checks its last silent refusal before releasing handles", async () => {
+  await withSilentConversation(async (client, node) => {
+    const first = client.network;
+    let denied = false;
+    const stop = client.watchNetwork((network) => {
+      if (!network || network === first) return;
+      client.open("a");
+      const log = node.logSubs.findLast((s) => !s.closed && s.name === transcriptLog("a"))!;
+      // The initial subscription check runs in a microtask. The refusal
+      // arrives after that check but before the failed attach unwinds.
+      queueMicrotask(() => {
+        log.error = new Failure("forbidden", "Access denied");
+        denied = true;
+      });
+      throw new Error("Attachment failed before the next poll");
+    });
+    await client.resume();
+    stop();
+    expect(denied).toBe(true);
+    expect(client.network).toBeUndefined();
+    expect(client.snapshot.items).toEqual([]);
+    expect(client.snapshot.media).toEqual({});
+    expect(client.snapshot.sessionInvalidated).toBe(true);
+    client.open("b");
+    client.open("a");
+    expect(client.snapshot.items).toEqual([]);
+    expect(client.snapshot.media).toEqual({});
+  });
+});
+
+test("waking after a denial at suspension does not resubscribe", async () => {
+  await withSilentConversation(async (client, node) => {
+    const log = node.logSubs.findLast((s) => !s.closed && s.name === transcriptLog("a"))!;
+    log.error = new Failure("forbidden", "Access denied");
+    client.suspend();
+    expect(client.snapshot.sessionInvalidated).toBe(true);
+    const subscriptions = node.logSubs.length;
+    await client.resume();
+    node.setState("waiting");
+    node.setState("connected");
+    await flush();
+    expect(node.logSubs.length).toBe(subscriptions);
+    expect(client.snapshot.sessionInvalidated).toBe(true);
+    expect(client.snapshot.items).toEqual([]);
+    expect(client.snapshot.media).toEqual({});
+  });
+});
+
+test("replacement history finds an edit by its original item even after regrouping", async () => {
+  const node = new SwitchTestNode(17, "studio");
+  const edit = create(ItemSchema, {
+    id: "edit",
+    kind: { case: "toolCall", value: { callId: "call", tool: "edit" } },
+  });
+  node.addSession("first", "First", [agentItem("previous"), edit]);
+  const harness = installNodes([node]);
+  const client = new NativeClient(memoryDeviceStore());
+  try {
+    await client.restore();
+    await flush();
+    client.open("first");
+    await flush();
+    const anchor = {
+      atEnd: false as const,
+      id: "previous",
+      offset: 98,
+      itemId: "edit",
+      item: { id: "edit:1", offset: 12 },
+    };
+    client.setScrollPosition(node.keyHex, "first", anchor);
+    const sub = node.logSubs.findLast((s) => !s.closed && s.name === transcriptLog("first"))!;
+    const replace = (entry: Item) => {
+      sub.handler.reset?.(0n, new Uint8Array([1]));
+      sub.handler.entries(0n, [encodeItem(entry)], true);
+    };
+    replace(edit);
+    expect(client.snapshot.scrollPosition).toEqual(anchor);
+    replace(agentItem("previous"));
+    expect(client.snapshot.scrollPosition).toEqual(anchor);
+    replace(agentItem("unrelated"));
+    expect(client.snapshot.scrollPosition).toBe(undefined);
+  } finally {
+    await client.close();
+    harness.restore();
+  }
+});
+
+test("a reset drops a cached reading position outside the new tail", async () => {
+  const node = new SwitchTestNode(17, "studio");
+  node.addSession("first", "First", [userItem("question"), agentItem("reply")]);
+  node.addSession("second", "Second", []);
+  const harness = installNodes([node]);
+  const client = new NativeClient(memoryDeviceStore());
+  try {
+    await client.restore();
+    await flush();
+    client.open("first");
+    await flush();
+    const anchor = { atEnd: false as const, id: "question", offset: 30 };
+    client.setScrollPosition(node.keyHex, "first", anchor);
+    client.open("second");
+    client.open("first");
+    await flush();
+    expect(client.snapshot.scrollPosition).toEqual(anchor);
+    const sub = node.logSubs.findLast((s) => !s.closed && s.name === transcriptLog("first"))!;
+    const revision = client.snapshot.transcriptRevision;
+    sub.handler.entries(2n, [encodeItem(agentItem("delta"))], true);
+    expect(client.snapshot.scrollPosition).toEqual(anchor);
+    expect(client.snapshot.transcriptRevision).toBe(revision);
+    sub.handler.reset?.(300n, new Uint8Array([1]));
+    sub.handler.entries(300n, [encodeItem(agentItem("replacement"))], true);
+    expect(client.snapshot.items.map((item) => item.id)).toEqual(["replacement"]);
+    expect(client.snapshot.scrollPosition).toBe(undefined);
+    expect(client.snapshot.transcriptRevision).not.toBe(revision);
+
+    // A rewrite may start with an empty batch and deliver new rows later.
+    client.setScrollPosition(node.keyHex, "first", { ...anchor, id: "replacement" });
+    client.open("first");
+    expect(client.snapshot.scrollPosition?.atEnd).toBe(false);
+    sub.handler.reset?.(0n, new Uint8Array([2]));
+    sub.handler.entries(0n, [], true);
+    expect(client.snapshot.scrollPosition).toBe(undefined);
+    sub.handler.entries(0n, [encodeItem(agentItem("after-rewrite"))], true);
+    expect(client.snapshot.items.map((item) => item.id)).toEqual(["after-rewrite"]);
+    expect(client.snapshot.scrollPosition).toBe(undefined);
+  } finally {
+    await client.close();
+    harness.restore();
+  }
+});
+
+test("a reader in a later reset batch keeps the offset across a cache round trip", async () => {
+  const node = new SwitchTestNode(19, "studio");
+  node.addSession("first", "First", [userItem("reading"), agentItem("answer")]);
+  node.addSession("other", "Other", []);
+  const harness = installNodes([node]);
+  const client = new NativeClient(memoryDeviceStore());
+  try {
+    await client.restore();
+    await flush();
+    client.open("first");
+    await flush();
+    const anchor = { atEnd: false as const, id: "reading", offset: 31 };
+    client.setScrollPosition(node.keyHex, "first", anchor);
+    client.open("first");
+    const sub = node.logSubs.findLast((s) => !s.closed && s.name === transcriptLog("first"))!;
+    const live = node.logSubs.findLast((s) => !s.closed && s.name === liveLog("first"))!;
+    const revision = client.snapshot.transcriptRevision;
+    expect(client.replyHistoryReady).toBe(true);
+    sub.handler.reset?.(20n, new Uint8Array([1]));
+    expect(client.snapshot.replyHistoryReady).toBe(false);
+    live.handler.entries(0n, [], true);
+    expect(client.snapshot.transcriptRevision).toBe(revision);
+    expect(client.snapshot.items.map((i) => i.id)).toEqual(["reading", "answer"]);
+    sub.handler.entries(20n, [encodeItem(userItem("early"))], false);
+    await flush();
+    expect(client.snapshot.transcriptRevision).toBe(revision);
+    expect(client.snapshot.items.map((i) => i.id)).toEqual(["reading", "answer"]);
+    expect(client.snapshot.scrollPosition).toEqual(anchor);
+    expect(client.replyHistoryReady).toBe(false);
+    sub.handler.entries(21n, [encodeItem(userItem("reading")), encodeItem(agentItem("end"))], true);
+    expect(client.snapshot.replyHistoryReady).toBe(true);
+
+    // A reused connection can deliver history first, without resetting either log.
+    node.setState("waiting");
+    await flush();
+    node.setState("connected");
+    await flush();
+    sub.handler.entries(23n, [], true);
+    expect(client.snapshot.replyHistoryReady).toBe(false);
+    live.handler.entries(0n, [], true);
+    expect(client.replyHistoryReady).toBe(true);
+    expect(client.snapshot.transcriptRevision).not.toBe(revision);
+    expect(client.snapshot.items.map((i) => i.id)).toEqual(["early", "reading", "end"]);
+    expect(client.snapshot.scrollPosition).toEqual(anchor);
+    client.open("other");
+    client.open("first");
+    expect(client.snapshot.scrollPosition).toEqual(anchor);
   } finally {
     await client.close();
     harness.restore();

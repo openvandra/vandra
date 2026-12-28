@@ -66,6 +66,7 @@ class ProbeNode {
   readonly logs = new Map<string, { epoch: Uint8Array; entries: Uint8Array[] }>();
   readonly remote: Remote;
 
+  replaceTail?: () => void;
   silent = false;
   hangEarlier = false;
   #seq = 1n;
@@ -151,6 +152,17 @@ class ProbeNode {
         opts?: { tail?: number; from?: { epoch: Uint8Array; offset: bigint } },
       ) {
         let closed = false;
+        if (name === transcriptLog("sess-a")) {
+          self.replaceTail = () => {
+            if (closed) return;
+            const stored = self.logs.get(name)!;
+            stored.entries.push(...makeTurns("Later", 80));
+            const tail = stored.entries.slice(-100);
+            const offset = BigInt(stored.entries.length - tail.length);
+            handler.reset?.(offset, stored.epoch);
+            handler.entries(offset, tail, true);
+          };
+        }
         queueMicrotask(() => {
           if (closed || self.silent || self.#state !== "connected") return;
           const stored = self.logs.get(name);
@@ -442,6 +454,17 @@ mount(() => {
             }}
           >
             <Text>Disconnect</Text>
+          </Button>
+          <Button
+            testID="probe-reconnect"
+            size="sm"
+            variant="outline"
+            onPress={() => {
+              node0.setState("connected");
+              node0.replaceTail?.();
+            }}
+          >
+            <Text>Reconnect</Text>
           </Button>
           <Button
             testID="probe-hang-earlier"

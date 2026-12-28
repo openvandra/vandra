@@ -7,7 +7,7 @@ import {
   CardTitle,
   Clamp,
 } from "agentui/native";
-import type { MessageEnvelope } from "../../../web/src/sessions/messageEnvelope.ts";
+import type { MessageEnvelope } from "../shared/messageEnvelope.ts";
 import { AnswerMarkdown } from "./AnswerMarkdown.tsx";
 import { sharedText } from "./messages.ts";
 

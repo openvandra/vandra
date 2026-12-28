@@ -1,10 +1,6 @@
 import type { CatalogProvider, ProviderResolution } from "@vandra/app";
 import { Field, FieldLabel, Input } from "agentui/native";
-import {
-  type Choice,
-  choicesOf,
-  type TargetDraft,
-} from "../../../web/src/sessions/providerTarget.ts";
+import { type Choice, choicesOf, type TargetDraft } from "../shared/providerTarget.ts";
 import { FieldFill } from "./FieldRow.tsx";
 import { sharedText } from "./messages.ts";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";

@@ -17,7 +17,7 @@ import {
   QuestionnaireTitle,
   Text,
 } from "agentui/native";
-import { signal } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "./messages.ts";
 import { type QuestionResponse, questionAnswers } from "./questionAnswers.ts";
 
@@ -51,15 +51,17 @@ function QuestionsCard(props: QuestionsViewProps) {
     !props.accepted &&
     !props.uncertain &&
     !props.request.answer;
+  const title = () => (questions().length === 1 ? t("request.question") : t("request.questions"));
   return (
-    <AgentRequest
-      title={questions().length === 1 ? t("request.question") : t("request.questions")}
-      decision={props.request.answer ? { summary: t("request.recorded") } : undefined}
-      waiting={props.accepted ? { summary: t("request.waiting") } : undefined}
-    >
-      <If
-        when={available() && questions().length > 0}
-        else={
+    <If
+      when={available() && questions().length > 0}
+      else={
+        <AgentRequest
+          testID="questions-request"
+          title={title()}
+          decision={props.request.answer ? { summary: t("request.recorded") } : undefined}
+          waiting={props.accepted ? { summary: t("request.waiting") } : undefined}
+        >
           <If when={!props.request.answer && !props.accepted}>
             <Text tone="muted">
               {props.unavailable
@@ -73,25 +75,59 @@ function QuestionsCard(props: QuestionsViewProps) {
                       : t("request.offline")}
             </Text>
           </If>
+          <If when={props.error}>
+            <AgentRequestError>{props.error}</AgentRequestError>
+          </If>
+        </AgentRequest>
+      }
+    >
+      {/* Questionnaire wraps AgentRequest so choices scroll inside the card body
+          while progress and navigation stay pinned in the card footer. */}
+      <Questionnaire
+        items={questions().map((question) => ({
+          name: question.id,
+          required: true,
+          multiple: question.multiple,
+        }))}
+        defaultAnswers={draft()}
+        onValueChange={({ answers }) => draft.set(answers)}
+        onSubmit={({ answers }) =>
+          props.onAnswer(
+            questionAnswers(
+              questions(),
+              Object.fromEntries(answers.map(({ name, values }) => [name, values])),
+            ),
+          )
         }
+        shortcuts="numbers"
       >
-        <Questionnaire
-          items={questions().map((question) => ({
-            name: question.id,
-            required: true,
-            multiple: question.multiple,
-          }))}
-          defaultAnswers={draft()}
-          onValueChange={({ answers }) => draft.set(answers)}
-          onSubmit={({ answers }) =>
-            props.onAnswer(
-              questionAnswers(
-                questions(),
-                Object.fromEntries(answers.map(({ name, values }) => [name, values])),
-              ),
-            )
+        <AgentRequest
+          testID="questions-request"
+          title={title()}
+          footer={
+            <View>
+              <View class="gap-4">
+                <QuestionnaireError />
+                <QuestionnaireProgress />
+                <QuestionnaireActions>
+                  <QuestionnaireNavigation
+                    declinable
+                    onDecline={() => props.onAnswer([])}
+                    labels={{
+                      decline: t("request.decline"),
+                      previous: t("request.previous"),
+                      next: t("request.next"),
+                      submit: t("request.submit"),
+                      skip: t("request.skip"),
+                    }}
+                  />
+                </QuestionnaireActions>
+              </View>
+              <If when={props.error}>
+                <AgentRequestError>{props.error}</AgentRequestError>
+              </If>
+            </View>
           }
-          shortcuts="numbers"
         >
           <Each of={questions()} key={(question) => question.id}>
             {(question) => (
@@ -118,6 +154,7 @@ function QuestionsCard(props: QuestionsViewProps) {
                   </Each>
                   <If when={question().other || question().choices.length === 0}>
                     <QuestionnaireInput
+                      testID={`question-${question().id}-other`}
                       label={t("request.other")}
                       placeholder={t(
                         question().choices.length
@@ -127,29 +164,11 @@ function QuestionsCard(props: QuestionsViewProps) {
                     />
                   </If>
                 </QuestionnaireChoices>
-                <QuestionnaireError />
               </QuestionnaireItem>
             )}
           </Each>
-          <QuestionnaireProgress />
-          <QuestionnaireActions>
-            <QuestionnaireNavigation
-              declinable
-              onDecline={() => props.onAnswer([])}
-              labels={{
-                decline: t("request.decline"),
-                previous: t("request.previous"),
-                next: t("request.next"),
-                submit: t("request.submit"),
-                skip: t("request.skip"),
-              }}
-            />
-          </QuestionnaireActions>
-        </Questionnaire>
-      </If>
-      <If when={props.error}>
-        <AgentRequestError>{props.error}</AgentRequestError>
-      </If>
-    </AgentRequest>
+        </AgentRequest>
+      </Questionnaire>
+    </If>
   );
 }

@@ -165,6 +165,14 @@ test("security actions lock only the triggering button and AlertDialogs stay clo
   await app.press("role:switch");
   await app.waitUntil(() => app.storage()["lending-participation"] === "true");
 
+  // UpdatesPage: installing update only locks Update to 1.1.0, not Check for updates.
+  await app.press("id:tab-updates");
+  await app.waitFor("role:button[Update to 1.1.0]");
+  await app.press("role:button[Update to 1.1.0]");
+  await app.waitUntil(() => app.storage()["update-install-called"] === "true");
+  await app.press("role:button[Check for updates]");
+  await app.waitUntil(() => app.storage()["update-check-called"] === "true");
+
   // AnonymousWorkspace: Forget AlertDialog stays closable while forget hangs and Back stays enabled.
   await app.press("id:tab-anonymous");
   await app.waitFor("Saved share");

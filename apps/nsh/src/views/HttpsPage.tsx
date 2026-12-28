@@ -11,12 +11,7 @@ import {
   Text,
 } from "agentui/native";
 import { signal, View } from "nsh";
-import {
-  type HttpsForm,
-  listenOf,
-  portOf,
-  validateHttps,
-} from "../../../web/src/sessions/https.ts";
+import { type HttpsForm, listenOf, portOf, validateHttps } from "../shared/https.ts";
 import { sharedText, t } from "./messages.ts";
 
 export function httpsInputsValid(form: HttpsForm) {

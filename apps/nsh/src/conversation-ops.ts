@@ -1,4 +1,5 @@
 import { signal } from "nsh";
+import type { AccountSwitches } from "./client/account-switches.ts";
 import { type Attached, HELD_FILE_BYTES, Upload } from "./client/files.ts";
 
 export interface OpToken {
@@ -18,7 +19,11 @@ type UploadShown = { name: string; percent: number; upload: Upload };
  * upload progress, compaction, and transient errors) while Conversation stays mounted
  * across session switches.
  */
-export function conversationOps(currentScope: () => string, isDisposed: () => boolean) {
+export function conversationOps(
+  currentScope: () => string,
+  isDisposed: () => boolean,
+  switches?: AccountSwitches,
+) {
   const version = signal(0);
   const bump = () => version.set(version() + 1);
 
@@ -52,6 +57,7 @@ export function conversationOps(currentScope: () => string, isDisposed: () => bo
       set(busy: boolean) {
         if (busy) {
           const scope = currentScope();
+          switches?.dismiss(scope);
           activeSendQueue.push(scope);
           sendsByScope.set(scope, (sendsByScope.get(scope) ?? 0) + 1);
           bump();
@@ -72,12 +78,14 @@ export function conversationOps(currentScope: () => string, isDisposed: () => bo
   const error: ScopedSignal<string> = Object.assign(
     () => {
       version();
-      return errorsByScope.get(currentScope()) ?? "";
+      const scope = currentScope();
+      return switches?.error(scope) ?? errorsByScope.get(scope) ?? "";
     },
     {
       set(message: string) {
         const current = currentScope();
         if (!message) {
+          switches?.dismiss(current);
           if (errorsByScope.delete(current)) bump();
           return;
         }
@@ -118,6 +126,7 @@ export function conversationOps(currentScope: () => string, isDisposed: () => bo
       tokensByScope.set(scope, set);
     }
     set.add(id);
+    switches?.dismiss(scope);
     errorsByScope.delete(scope);
     bump();
     return { id, scope };
@@ -139,6 +148,7 @@ export function conversationOps(currentScope: () => string, isDisposed: () => bo
       compactByScope.set(scope, set);
     }
     set.add(id);
+    switches?.dismiss(scope);
     errorsByScope.delete(scope);
     bump();
     return { id, scope };

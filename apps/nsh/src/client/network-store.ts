@@ -1,6 +1,6 @@
 import type { Client } from "@openvandra/keywire";
 import type { Remote, State } from "@openvandra/keywire/state";
-import type { Route } from "../../../web/src/sessions/network.ts";
+import type { Route } from "../shared/network.ts";
 import type { Decoding } from "./decoding.ts";
 import { NodeStore, type NodeStoreOptions } from "./node-store.ts";
 import { STORING, within } from "./outbox-storing.ts";

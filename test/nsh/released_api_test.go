@@ -60,12 +60,14 @@ var passed = map[string]bool{
 	"apps/nsh/src/client/guest.ts log `${namespace}/transcript`":                                   true,
 	"apps/nsh/src/client/guest.ts mirror `${namespace}/${name}`":                                   true,
 	"apps/nsh/src/client/network-settings.ts mirror collections[page as keyof typeof collections]": true,
-	"apps/web/src/sessions/guestModel.ts command name":                                             true,
-	"apps/web/src/sessions/guestModel.ts query name":                                               true,
+	"apps/nsh/src/shared/guestModel.ts command name":                                               true,
+	"apps/nsh/src/shared/guestModel.ts query name":                                                 true,
 	// These ask no Node by name: a list's own search, and a machine's key.
 	`apps/nsh/src/composer-suggestions.ts query text !== null && (list === mentionFileList || (!list && text !== "")) ? text : null`: true,
 	"apps/nsh/src/client/machine-search.ts mirror key": true,
 	// Local submissions and callbacks, each identified by its argument.
+	"apps/nsh/src/a2ui/reply.ts send key":                                                     true,
+	"apps/nsh/src/a2ui/reply.ts send state.sentId":                                            true,
 	`apps/nsh/src/Conversation.tsx send options.followUp === "steer"`:                         true,
 	"apps/nsh/src/ProjectComposer.tsx send options.talk":                                      true,
 	"apps/nsh/src/Guest.tsx send composerMessage(message.filter((part) => !part.attachment))": true,
@@ -101,7 +103,18 @@ func TestNshSendsOnlyWhatReleasedNodesServe(t *testing.T) {
 		}
 		sources[filepath.ToSlash(rel)] = string(data)
 	}
-	all, unread := names(sources, declaredMethods())
+	guard, err := os.ReadFile(filepath.Join(root, "apps/nsh/src/client/write-guard.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := declaredMethods()
+	if methods["pluginConfigure"] == (sent{kind: "command", name: "plugin.configure"}) &&
+		guardedPluginConfigure(sources, string(guard)) {
+		// Exclude only this call before names deduplicates sends in the same file.
+		const file = "packages/app/src/plugins.ts"
+		sources[file] = strings.Replace(sources[file], "return command(client, API.pluginConfigure, req);", "", 1)
+	}
+	all, unread := names(sources, methods)
 	for _, u := range unread {
 		t.Errorf("%s: cannot tell which name this sends", u)
 	}
@@ -135,6 +148,32 @@ func TestNshSendsOnlyWhatReleasedNodesServe(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Older Nodes lack plugin.configure. Only the guarded settings form may use it.
+func guardedPluginConfigure(sources map[string]string, guard string) bool {
+	const wrapper = "packages/app/src/plugins.ts"
+	const client = "apps/nsh/src/client/plugins.ts"
+	const page = "apps/nsh/src/Plugins.tsx"
+	for file, src := range sources {
+		if file != client && file != wrapper && strings.Contains(src, "configurePlugin") {
+			return false
+		}
+		if file != page && strings.Contains(src, ".plugins.configure(") {
+			return false
+		}
+	}
+	guard = withoutComments(guard)
+	settings := withoutComments(sources[page])
+	return strings.Count(guard, "API.pluginConfigure") == 1 && strings.Contains(guard, "op(API.pluginConfigure, {") &&
+		strings.Contains(withoutComments(sources["apps/nsh/src/client/client.ts"]), "guardWrites(remote);") &&
+		strings.Count(sources[wrapper], "configurePlugin") == 1 &&
+		strings.Contains(sources[wrapper], "export function configurePlugin(") &&
+		strings.Count(sources[client], "configurePlugin") == 2 && // import and call
+		strings.Contains(withoutComments(sources[client]), "configurePlugin(withSignal(remote, sig), {") &&
+		strings.Count(settings, ".plugins.configure(") == 1 &&
+		strings.Contains(settings, `pluginConfigureWritesStatus(writes("configure")) === "needs-update"`) &&
+		strings.Contains(settings, "configureNeedsUpdate={configureNeedsUpdate()}")
 }
 
 // A scan that misses a sender would pass whatever it sends.
@@ -219,17 +258,21 @@ func declaredMethods() map[string]sent {
 	return methods
 }
 
+func withoutComments(src string) string {
+	return commentRe.ReplaceAllStringFunc(src, func(s string) string {
+		if s[0] == '/' {
+			return " "
+		}
+		return s
+	})
+}
+
 // names are what sources send or read, and the senders whose name could
 // not be told.
 func names(sources map[string]string, methods map[string]sent) (all []sent, unread []string) {
 	consts := map[string]string{}
 	for file, src := range sources {
-		src = commentRe.ReplaceAllStringFunc(src, func(s string) string {
-			if s[0] == '/' {
-				return " "
-			}
-			return s
-		})
+		src = withoutComments(src)
 		sources[file] = src
 		if !strings.HasPrefix(file, "packages/app/") {
 			continue

@@ -10,6 +10,13 @@ export const STORING =
 // connection: whoever reads the key next must see the last write.
 const storing = new Map<string, Promise<Unsent[] | undefined>>();
 
+// Forgetting may race the first checkpoint of a Node no longer in the roster.
+export function storingNodes(prefix: string) {
+  return [...storing.keys()]
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => key.slice(prefix.length));
+}
+
 /** Settles once nothing closed writes key any more, with what is left unsent. */
 export const beingStored = (key: string): Promise<Unsent[] | undefined> | undefined =>
   storing.get(key);

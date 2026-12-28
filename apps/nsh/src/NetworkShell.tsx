@@ -4,6 +4,8 @@ import { AnonymousWorkspace } from "./AnonymousWorkspace.tsx";
 import { NativeClient } from "./client/client.ts";
 import { resumeOnForeground, storeOnLeave } from "./client/lifecycle.ts";
 import { SavedNetworks } from "./client/networks.ts";
+import { PluginMemory } from "./client/plugins.ts";
+import { storedSidebarSeen } from "./client/sidebar-seen.ts";
 import { storedDrafts } from "./draft-box.ts";
 import { ForgetPairing } from "./ForgetPairing.tsx";
 import { shellIdentityStore } from "./identity.ts";
@@ -13,12 +15,24 @@ import { clearNotices } from "./notifications.ts";
 import { WorkspaceChoice } from "./views/WorkspaceChoice.tsx";
 
 export function NetworkShell(
-  props: { createClient?: (account: string) => NativeClient; network?: ManagedNetwork } = {},
+  props: {
+    createClient?: (account: string, plugins: PluginMemory) => NativeClient;
+    network?: ManagedNetwork;
+  } = {},
 ) {
   const catalog = new SavedNetworks({
     read: () => Storage.getItem("native-networks"),
     write: (value) => Storage.setItem("native-networks", value),
   });
+  const plugins = new Map<string, PluginMemory>();
+  const pluginMemory = (account: string) => {
+    let memory = plugins.get(account);
+    if (!memory) {
+      memory = new PluginMemory();
+      plugins.set(account, memory);
+    }
+    return memory;
+  };
   const entries = signal(catalog.value.networks);
   const selected = signal<string | undefined>(undefined);
   const busy = signal(false);
@@ -130,6 +144,7 @@ export function NetworkShell(
                   onAnonymous={() => anonymous.set(true)}
                   createClient={props.createClient}
                   account={account()}
+                  plugins={pluginMemory(account())}
                   network={account() === "primary" ? props.network : undefined}
                   picker={picker}
                   onClient={(next) => {
@@ -159,8 +174,9 @@ export function NetworkShell(
 function NetworkSlot(props: {
   onAnonymous: () => void;
   account: string;
+  plugins: PluginMemory;
   network?: ManagedNetwork;
-  createClient?: (account: string) => NativeClient;
+  createClient?: (account: string, plugins: PluginMemory) => NativeClient;
   picker: (
     client: NativeClient,
     version: () => number | undefined,
@@ -171,8 +187,11 @@ function NetworkSlot(props: {
   onName: (name: string) => Promise<void>;
 }) {
   const client =
-    props.createClient?.(props.account) ??
-    new NativeClient(shellIdentityStore(props.account), storedDrafts(props.account));
+    props.createClient?.(props.account, props.plugins) ??
+    new NativeClient(shellIdentityStore(props.account), storedDrafts(props.account), {
+      pluginMemory: props.plugins,
+      sidebarSeen: storedSidebarSeen(props.account),
+    });
   props.onClient(client);
   resumeOnForeground(client);
   storeOnLeave(client);

@@ -57,7 +57,6 @@ mount(() => {
       status: async () => "running",
     },
     {
-      pollMs: 60_000,
       probe: async () => nextProbe,
     },
   );
@@ -142,7 +141,6 @@ mount(() => {
             class="h-6 w-6"
             onPress={() => {
               nextProbe = { ...SYNTHETIC_LOCAL, password: true };
-              void network.refreshLocal();
             }}
           >
             set-pw

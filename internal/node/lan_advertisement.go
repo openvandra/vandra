@@ -14,6 +14,8 @@ import (
 
 const lanService = "_vandra._tcp"
 
+var lanGroup = netip.MustParseAddr("239.255.78.78")
+
 // advertiser maps the web listeners onto the Node's discovery advertisement.
 type advertiser struct {
 	name        func() string
@@ -38,6 +40,7 @@ func (a *advertiser) update(info app.LANInfo) {
 		Service: lanService, Network: a.network, Key: a.key,
 		Name: a.name(), NetworkName: a.networkName(),
 		Port: served[0].Port(), Path: "/ws", Addrs: addrs,
+		Datagrams: &lan.Datagrams{Group: lanGroup, Port: served[0].Port()},
 	})
 	if err != nil {
 		a.log.Warn("advertising on the local network failed", "err", err)

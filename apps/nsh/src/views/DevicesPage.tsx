@@ -15,7 +15,7 @@ import {
   Text,
 } from "agentui/native";
 import { cleanup, signal, View } from "nsh";
-import { deviceName } from "../../../web/src/sessions/devices.ts";
+import { deviceName } from "../shared/devices.ts";
 import {
   type DeviceCommand,
   type DeviceOperation,

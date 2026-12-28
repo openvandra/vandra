@@ -21,7 +21,7 @@ import {
   matching,
   maxChosen,
   toggled,
-} from "../../../web/src/sessions/providerModels.ts";
+} from "../shared/providerModels.ts";
 import { agentNames, agentsOf } from "../shared/providers.ts";
 import { sharedText } from "./messages.ts";
 

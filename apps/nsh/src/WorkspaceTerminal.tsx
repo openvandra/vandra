@@ -13,6 +13,7 @@ import { sharedText } from "./views/messages.ts";
 
 export function WorkspaceTerminal(props: {
   client: NativeClient;
+  inputEnabled?: () => boolean;
   session: string;
   connected: boolean;
 }) {
@@ -118,9 +119,12 @@ export function WorkspaceTerminal(props: {
         testID="workspace-terminal"
         ref={ref.set}
         class="flex-1 min-h-0 bg-background text-foreground font-mono"
+        style={{ cursor: state().phase === "running" ? "text" : "auto" }}
         cursorClass="bg-foreground w-0.5"
         scrollback={1500}
-        onData={({ data }) => stream?.input(data)}
+        onData={({ data }) => {
+          if (props.inputEnabled?.() !== false) stream?.input(data);
+        }}
         onResize={(next) => {
           size = next;
           stream?.resize(next.cols, next.rows);

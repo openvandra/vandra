@@ -45,7 +45,7 @@ mount(() => {
   let creations = 0;
   const made = new Map<string, Session>();
   let release: (() => void) | undefined;
-  client.creation.create = async (project, _agent, settings) => {
+  client.creation.create = async (project, agent, settings) => {
     if ((await Storage.getItem("reject-once")) === "yes") {
       await Storage.setItem("reject-once", "done");
       throw new Error("Synthetic creation failure");
@@ -60,10 +60,25 @@ mount(() => {
     await Storage.setItem("created-provider", settings?.provider ?? "");
     await Storage.setItem("created-project", JSON.stringify(project));
     const id = project ? `session-${project.split("/").at(-1)}` : "synthetic-session";
-    made.set(id, create(SessionSchema, { id, title: "New conversation", cwd: project }));
+    made.set(
+      id,
+      create(SessionSchema, {
+        id,
+        title: "New conversation",
+        cwd: project,
+        agent,
+        provider: settings?.provider,
+        model: settings?.model,
+      }),
+    );
     return id;
   };
-  client.latestSession = async (id) => made.get(id);
+  client.latestSession = async (id) => {
+    const session = made.get(id);
+    if (session && (await Storage.getItem("changed-provider")) === "yes")
+      return { ...session, provider: "another-provider" };
+    return session;
+  };
   client.sendTo = async (id, text, files = [], _steer = false, originNode?: string) => {
     if (originNode !== client.snapshot.nodeId)
       throw new Error(`Unexpected originNode: ${originNode} !== ${client.snapshot.nodeId}`);

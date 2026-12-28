@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { create, toBinary } from "@bufbuild/protobuf";
 import { Uncertain } from "@openvandra/keywire/state";
 import {
   AgentSchema,
@@ -14,6 +14,9 @@ import {
   SessionSchema,
   SessionState,
   TurnSchema,
+  UPDATE,
+  UpdateSchema,
+  UpdateState,
 } from "@vandra/app";
 import { Button, Field, FieldDialog, FieldLabel, Input, Text } from "agentui/native";
 import { mount, Storage, signal, View } from "nsh";
@@ -22,10 +25,14 @@ import { AddProject } from "./src/AddProject.tsx";
 import { AnonymousWorkspace } from "./src/AnonymousWorkspace.tsx";
 import { BrowserPage } from "./src/BrowserPage.tsx";
 import { Conversation } from "./src/Conversation.tsx";
+import { AccountSwitches } from "./src/client/account-switches.ts";
 import type { AnonymousShares } from "./src/client/anonymous.ts";
+import { createBlackholeRemote } from "./src/client/blackhole-remote.ts";
 import type { NativeBrowser } from "./src/client/browser.ts";
 import type { NativeClient, Snapshot } from "./src/client/client.ts";
 import { Drafts } from "./src/client/drafts.ts";
+import { NetworkSettingsClient } from "./src/client/network-settings.ts";
+import { NetworkSettings } from "./src/NetworkSettings.tsx";
 import { NetworkTitle } from "./src/NetworkTitle.tsx";
 import { DevicesPage } from "./src/views/DevicesPage.tsx";
 import { ExitSettings } from "./src/views/ExitSettings.tsx";
@@ -41,6 +48,7 @@ type Scene =
   | "password"
   | "lending"
   | "exits"
+  | "updates"
   | "anonymous"
   | "rename-session";
 
@@ -175,6 +183,7 @@ function makeConversationFixture() {
     phase: "paired",
     code: "",
     connected: true,
+    mediaGeneration: 0,
     sidebarNodes: [],
     sessions: [session],
     agents: [agent],
@@ -188,6 +197,7 @@ function makeConversationFixture() {
     projectDefaults: new Map(),
     turnRecords: [turn],
     turnsReady: true,
+    replyHistoryReady: true,
     itemOffsets: new Map([["item-1", 0n]]),
     transcriptEpoch: new Uint8Array([1]),
     transcriptBase: 0n,
@@ -225,6 +235,7 @@ function makeConversationFixture() {
   };
   const client = {
     snapshot,
+    accountSwitches: new AccountSwitches(),
     drafts: new Drafts(),
     mentions: {
       nodes: [],
@@ -265,6 +276,41 @@ function makeConversationFixture() {
   return { client, snapshot };
 }
 
+function makeUpdatesFixture() {
+  const bh = createBlackholeRemote({
+    mode: "blackhole",
+    collections: {
+      [UPDATE]: [
+        {
+          id: "update",
+          data: toBinary(
+            UpdateSchema,
+            create(UpdateSchema, {
+              version: "1.0.0",
+              available: "1.1.0",
+              state: UpdateState.IDLE,
+              autoCheck: true,
+            }),
+          ),
+        },
+      ],
+    },
+  });
+  const origCmd = bh.remote.command.bind(bh.remote);
+  bh.remote.command = ((name: string, payload?: Uint8Array, opts?: { signal?: AbortSignal }) => {
+    if (name.includes("installUpdate") || name.includes("install_update"))
+      record("update-install-called", "true");
+    if (name.includes("checkUpdate") || name.includes("check_update"))
+      record("update-check-called", "true");
+    return origCmd(name, payload, opts);
+  }) as typeof bh.remote.command;
+  const networkSettings = new NetworkSettingsClient();
+  networkSettings.attach(bh.remote, "node-1");
+  const { snapshot } = makeConversationFixture();
+  const client = { networkSettings } as unknown as NativeClient;
+  return { client, snapshot, bh };
+}
+
 const fakeAnonymousStore = Promise.resolve({
   load: async () => {},
   list: () => [{ id: "anon-1", name: "Sam", title: "Saved share" }],
@@ -284,6 +330,7 @@ mount(() => {
   const renamePending = signal(false);
   const browser = makeFakeBrowser();
   const conv = makeConversationFixture();
+  const updates = makeUpdatesFixture();
   const exitResolvers: (() => void)[] = [];
   const passwordResolvers: (() => void)[] = [];
 
@@ -314,6 +361,9 @@ mount(() => {
           </Button>
           <Button testID="tab-exits" size="sm" onPress={() => scene.set("exits")}>
             Exits
+          </Button>
+          <Button testID="tab-updates" size="sm" onPress={() => scene.set("updates")}>
+            Updates
           </Button>
           <Button testID="tab-anonymous" size="sm" onPress={() => scene.set("anonymous")}>
             Anonymous
@@ -476,6 +526,10 @@ mount(() => {
               return never();
             }}
           />
+        </If>
+
+        <If when={scene() === "updates"}>
+          <NetworkSettings client={updates.client} state={updates.snapshot} page="updates" />
         </If>
 
         <If when={scene() === "anonymous"}>

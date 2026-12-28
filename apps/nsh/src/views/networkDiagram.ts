@@ -1,10 +1,10 @@
-import { isPhone, type NetworkGraph } from "../../../web/src/sessions/network.ts";
+import { isPhone, type NetworkGraph } from "../shared/network.ts";
 import {
   type EdgeStyle,
   networkLayout,
   type PlacedNode,
   relayId,
-} from "../../../web/src/sessions/networkLayout.ts";
+} from "../shared/networkLayout.ts";
 
 type Label = {
   name: string;

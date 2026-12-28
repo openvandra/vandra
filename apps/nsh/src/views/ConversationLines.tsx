@@ -9,7 +9,8 @@ import {
   statusLabels,
   Text,
 } from "agentui/native";
-import { effect, platform, signal, View } from "nsh";
+import { effect, signal, View } from "nsh";
+import { compactControls } from "../client/device-os.ts";
 import type { NodeHomeIndex } from "../client/node-home.ts";
 import { relative } from "../shared/relativeTime.ts";
 import { AgentMark } from "./AgentMark.tsx";
@@ -26,7 +27,7 @@ export function ConversationLines(props: {
   place?: (row: ConversationRow) => string;
   onSelect: (session: string) => void;
 }) {
-  const phone = platform.idiom === "phone";
+  const phone = compactControls();
   const hasStatus = () => props.rows.some((row) => row.status);
   const facts = (row: ConversationRow) => [
     ...(props.place ? [props.place(row)] : []),
@@ -87,7 +88,7 @@ function IndexedConversationLine(props: {
 }) {
   const initial = props.index.row(props.id);
   if (!initial) return null;
-  const phone = platform.idiom === "phone";
+  const phone = compactControls();
   const row = signal<ConversationRow>(initial);
   effect(() =>
     props.index.watchRow(
@@ -156,7 +157,7 @@ export function IndexedConversationLines(props: {
   place?: (row: ConversationRow) => string;
   onSelect: (session: string) => void;
 }) {
-  const phone = platform.idiom === "phone";
+  const phone = compactControls();
   return (
     <ItemGroup size="compact" columns={phone ? undefined : props.place ? 4 : 3}>
       <Each of={props.ids} key={(id) => `${props.nodeKey}:${id}`}>

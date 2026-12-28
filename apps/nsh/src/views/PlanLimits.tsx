@@ -9,7 +9,7 @@ import {
   staleAfterMs,
   windowPassed,
   windowReached,
-} from "../../../web/src/sessions/planLimits.ts";
+} from "../shared/planLimits.ts";
 import { sharedText } from "./messages.ts";
 
 function statusText(window: LimitWindow): string {
@@ -33,11 +33,16 @@ function textTone(window: LimitWindow): "muted" | "warning" | "destructive" | un
   return tone === "default" ? "muted" : tone;
 }
 
-export function LimitPercentage(props: { window: LimitWindow; now?: number }) {
+export function compactLimitText(window: LimitWindow): string {
+  if (window.usedFraction !== undefined) return limitPercent(window.usedFraction);
+  return windowReached(window) ? limitPercent(1) : sharedText("limits.unknown");
+}
+
+export function LimitPercentage(props: { window: LimitWindow; now?: number; compact?: boolean }) {
   const now = () => props.now ?? Date.now();
   return (
     <Text size="xs" tone={textTone(props.window)} class="tabular-nums shrink-0">
-      {limitSummary(props.window, now())}
+      {props.compact ? compactLimitText(props.window) : limitSummary(props.window, now())}
     </Text>
   );
 }

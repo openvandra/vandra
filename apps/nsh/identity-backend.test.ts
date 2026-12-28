@@ -45,3 +45,19 @@ test("the keychain is used only when asked for", async () => {
   expect(app.storage().identity).toBe("keychain record");
   expect(asked.file).toBe(0);
 });
+
+test("a failed backend selection can be retried on the same store", async () => {
+  let choices = 0;
+  const app = await open("./ResumeIdentityProbe.tsx", {
+    platform: "macos",
+    modules: {
+      "vandra-keychain": {
+        "IdentityFile.backend": () => (++choices === 1 ? "unavailable" : "file"),
+        "IdentityFile.read": () => null,
+      },
+    },
+  });
+  await app.waitUntil(() => !!app.storage().retry);
+  expect(app.storage().retry).toBe("absent");
+  expect(choices).toBe(2);
+});

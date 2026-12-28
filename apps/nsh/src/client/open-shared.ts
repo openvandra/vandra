@@ -3,7 +3,7 @@ import { KeywireError, MAX_NAME_RECORDS } from "@openvandra/keywire";
 import type { KeptDevice } from "@openvandra/keywire/nodekit";
 import type { Remote } from "@openvandra/keywire/state";
 import { AddSharedSchema, API, addShared, type Shared, SharedSchema } from "@vandra/app";
-import { verifiedInvite } from "../../../web/src/sessions/guestModel.ts";
+import { verifiedInvite } from "../shared/guestModel.ts";
 import { dialShare } from "./guest-connection.ts";
 import { nameOf } from "./interface.ts";
 import { commandWithin, withSignal } from "./timeout.ts";

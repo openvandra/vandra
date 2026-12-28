@@ -23,7 +23,7 @@ import {
   configFieldLabel,
   configProblem,
   configurationChanged,
-} from "../../../web/src/sessions/admissionForm.ts";
+} from "../shared/admissionForm.ts";
 import { AdmissionFields } from "./AdmissionFields.tsx";
 import { sharedText } from "./messages.ts";
 import { PasswordForm } from "./PasswordPage.tsx";
