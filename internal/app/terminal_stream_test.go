@@ -569,3 +569,214 @@ func TestWorkspaceShellForwardsAutomaticInput(t *testing.T) {
 		t.Fatalf("posix quoted path = %q", got)
 	}
 }
+
+func TestPluginTerminalAuthorizesAutomaticAndStop(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	var authErr atomic.Pointer[error]
+	authorize := func(context.Context) error {
+		if p := authErr.Load(); p != nil {
+			return *p
+		}
+		return nil
+	}
+
+	for _, tc := range []struct {
+		name   string
+		action *apppb.TerminalInput
+	}{
+		{"automatic", &apppb.TerminalInput{Action: &apppb.TerminalInput_Automatic{Automatic: []byte("\x1b[?1;2c")}}},
+		{"stop", &apppb.TerminalInput{Action: &apppb.TerminalInput_Stop{Stop: true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := &liveTestStream{
+				wrote:    make(chan liveWrite, 4),
+				resized:  make(chan liveResize, 4),
+				released: make(chan struct{}, 4),
+				focused:  make(chan bool, 4),
+				facts:    make(chan TerminalFacts, 4),
+				puts:     make(chan File, 4),
+				stopped:  make(chan struct{}),
+				closed:   make(chan struct{}),
+			}
+			ch := newPipeChannel()
+			done := make(chan error, 1)
+			go func() { done <- followPluginTerminal(ctx, stream, false, ch, nil, authorize) }()
+
+			// Wait for initial screen so input loop passes ready gate.
+			select {
+			case <-ch.toClient:
+			case <-ctx.Done():
+				t.Fatal("timed out waiting for initial screen")
+			}
+
+			// Revoke policy before sending the action.
+			revoked := error(&state.Rejection{Code: "forbidden", Message: "account revoked"})
+			authErr.Store(&revoked)
+
+			frame, err := proto.Marshal(tc.action)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ch.toServer <- frame
+
+			select {
+			case err := <-done:
+				var r *state.Rejection
+				if !errors.As(err, &r) || r.Code != "forbidden" {
+					t.Fatalf("%s err = %v, want forbidden", tc.name, err)
+				}
+			case <-ctx.Done():
+				t.Fatalf("timed out waiting for %s rejection", tc.name)
+			}
+			if stream.stopCount.Load() != 0 {
+				t.Fatalf("Stop forwarded despite revoked policy: %d", stream.stopCount.Load())
+			}
+			select {
+			case w := <-stream.wrote:
+				t.Fatalf("Write forwarded despite revoked policy: %+v", w)
+			default:
+			}
+			authErr.Store(nil)
+		})
+	}
+}
+
+type liveAccountTerminalAgent struct {
+	*localAccountGate
+	live *liveTerminalTestAgent
+}
+
+func (a *liveAccountTerminalAgent) OpenTerminal(ctx context.Context, s SessionRef, opts TerminalOpenOptions) (TerminalStream, error) {
+	return a.live.OpenTerminal(ctx, s, opts)
+}
+
+func TestPluginTerminalLocalAccountReservation(t *testing.T) {
+	devices := newFakeDevices()
+	member := peerOf(1, keywire.RoleMember)
+	devices.stand(member.Key.String(), "member")
+
+	var liveAgent *liveTerminalTestAgent
+	f := newFixtureWith(t, func(g *gate) Agent {
+		liveAgent = &liveTerminalTestAgent{gate: g}
+		return &liveAccountTerminalAgent{localAccountGate: newLocalAccountGate(g), live: liveAgent}
+	}, func(a *App) {
+		a.Devices = devices
+	})
+
+	const acctID = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if err := f.app.srv.Update(f.ctx, func(tx state.Tx) error {
+		return putProto(tx, providers, acctID, &apppb.Provider{
+			Id:      acctID,
+			Name:    "Local Account",
+			Kind:    apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+			Agent:   "gate",
+			State:   apppb.AgentState_AGENT_STATE_READY,
+			Account: &apppb.AgentAccount{Email: "user@example.com"},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.doAs(member, "session.create", &apppb.CreateSession{
+		Agent:    "gate",
+		Id:       sidA,
+		Cwd:      t.TempDir(),
+		Provider: acctID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	openReq, _ := proto.Marshal(&apppb.TerminalOpen{Session: sidA, Native: true, Cols: 80, Rows: 24})
+
+	// 1. Account maintenance (sign-in or deletion) blocks opening a plugin terminal.
+	if err := f.app.beginAccountSignIn(acctID); err != nil {
+		t.Fatal(err)
+	}
+	err := f.app.viewTerminal(f.ctx, member, openReq, newPipeChannel())
+	var r *state.Rejection
+	if !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("open during sign-in err = %v, want busy", err)
+	}
+	f.app.endAccountSignIn(acctID)
+
+	if err := f.app.beginAccountDelete(acctID); err != nil {
+		t.Fatal(err)
+	}
+	err = f.app.viewTerminal(f.ctx, member, openReq, newPipeChannel())
+	if !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("open during delete err = %v, want busy", err)
+	}
+	f.app.endAccountDelete(acctID)
+
+	// 2. An open plugin terminal blocks sign-in, deletion, and account switching.
+	ctx, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+	defer cancel()
+	ch := newPipeChannel()
+	done := make(chan error, 1)
+	go func() { done <- f.app.viewTerminal(ctx, member, openReq, ch) }()
+	select {
+	case <-ch.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for initial screen")
+	}
+
+	if err := f.app.beginAccountSignIn(acctID); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("sign-in during open terminal err = %v, want busy", err)
+	}
+	if err := f.app.beginAccountDelete(acctID); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("delete during open terminal err = %v, want busy", err)
+	}
+	if err := f.app.beginAccountSwitch(sidA, acctID, ""); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("switch during open terminal err = %v, want busy", err)
+	}
+
+	// 3. Closing the viewer releases the account reservation cleanly.
+	close(ch.toServer)
+	if err := <-done; err != nil {
+		t.Fatalf("close viewer err = %v", err)
+	}
+	if err := f.app.beginAccountDelete(acctID); err != nil {
+		t.Fatalf("delete after terminal close err = %v, want nil", err)
+	}
+	f.app.endAccountDelete(acctID)
+}
+
+func TestPluginTerminalReconcileArchivedViewers(t *testing.T) {
+	devices := newFakeDevices()
+	member := peerOf(1, keywire.RoleMember)
+	devices.stand(member.Key.String(), "member")
+
+	f := newFixtureWith(t, func(g *gate) Agent {
+		return &liveTerminalTestAgent{gate: g}
+	}, func(a *App) {
+		a.Devices = devices
+	})
+	if err := f.doAs(member, "session.create", &apppb.CreateSession{Agent: "gate", Id: sidA, Cwd: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+	defer cancel()
+	openReq, _ := proto.Marshal(&apppb.TerminalOpen{Session: sidA, Native: true, Cols: 80, Rows: 24})
+	ch := newPipeChannel()
+	done := make(chan error, 1)
+	go func() { done <- f.app.viewTerminal(ctx, member, openReq, ch) }()
+	select {
+	case <-ch.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for initial screen")
+	}
+
+	// Archive while no watch loop is running, then reconcile as resubscription does.
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
+	f.app.reconcileArchivedPluginTerminals(ctx)
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("reconcile archived err = %v, want context.Canceled", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("reconcileArchivedPluginTerminals did not disconnect active viewer")
+	}
+}

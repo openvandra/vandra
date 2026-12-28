@@ -252,6 +252,9 @@ func (a *App) beginAccountSwitch(sessionID, fromID, toID string) error {
 	if _, asked := a.stopAsks[sessionID]; asked {
 		return &state.Rejection{Code: "busy", Message: "session process is being stopped or started"}
 	}
+	if a.pluginTerminals.has(sessionID) {
+		return &state.Rejection{Code: "busy", Message: "session has an open live terminal; close it before switching accounts"}
+	}
 	for _, id := range []string{fromID, toID} {
 		if id == "" {
 			continue
@@ -262,6 +265,9 @@ func (a *App) beginAccountSwitch(sessionID, fromID, toID string) error {
 			}
 			if st.deleting {
 				return &state.Rejection{Code: "busy", Message: "account is being removed"}
+			}
+			if st.terminals > 0 {
+				return &state.Rejection{Code: "busy", Message: "account has an open live terminal; close it before switching accounts"}
 			}
 		}
 	}

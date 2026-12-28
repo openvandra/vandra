@@ -210,6 +210,23 @@ func (t *pluginTerminalTrack) retire(sessionID string) {
 	}
 }
 
+func (t *pluginTerminalTrack) has(sessionID string) bool {
+	t.mu.Lock()
+	n := len(t.viewers[sessionID])
+	t.mu.Unlock()
+	return n > 0
+}
+
+func (t *pluginTerminalTrack) sessionIDs() []string {
+	t.mu.Lock()
+	ids := make([]string, 0, len(t.viewers))
+	for id := range t.viewers {
+		ids = append(ids, id)
+	}
+	t.mu.Unlock()
+	return ids
+}
+
 const terminalPrompts = "terminal-prompts"
 
 // Prompts cannot include NUL. Archive can delete this claim while a holder starts.
@@ -326,7 +343,17 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 	var sessionRef SessionRef
 	var l *lease
 	var streamer TerminalStreamer
+	var reservedAccount string
+	defer func() {
+		if reservedAccount != "" {
+			a.endAccountTerminal(reservedAccount)
+		}
+	}()
 	err := a.srv.Update(viewCtx, func(tx state.Tx) error {
+		if reservedAccount != "" {
+			a.endAccountTerminal(reservedAccount)
+			reservedAccount = ""
+		}
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err
@@ -359,6 +386,13 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 		if gone {
 			acquired.release()
 			return invalid("the provider this session uses was removed or no longer serves its agent: choose another")
+		}
+		if p != nil && isLocalAgentAccount(p.Kind) {
+			if err := a.beginAccountTerminal(p.ID); err != nil {
+				acquired.release()
+				return err
+			}
+			reservedAccount = p.ID
 		}
 		r.Provider = p
 		l, streamer, sessionRef = acquired, t, r
@@ -418,6 +452,11 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 				}
 				return stream.Write(ctx, act.Data, false)
 			case *apppb.TerminalInput_Automatic:
+				if authorize != nil {
+					if err := authorize(ctx); err != nil {
+						return err
+					}
+				}
 				return stream.Write(ctx, act.Automatic, true)
 			case *apppb.TerminalInput_Size:
 				return stream.Resize(ctx, int(act.Size.Cols), int(act.Size.Rows), act.Size.Typing)
@@ -439,6 +478,11 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 				}
 				return stream.PutFile(ctx, file)
 			case *apppb.TerminalInput_Stop:
+				if authorize != nil {
+					if err := authorize(ctx); err != nil {
+						return err
+					}
+				}
 				return stream.Stop(ctx)
 			}
 			return nil
@@ -700,27 +744,65 @@ func terminalSocketID(name string) string {
 }
 
 // Follow the committed session rows so a rolled-back archive cannot stop a terminal.
+// Resubscribe and reconcile open plugin viewers if the watch ends before shutdown.
 func (a *App) retireArchivedTerminals(ctx context.Context) {
-	sub, err := a.srv.Watch(ctx, sessions, nil)
-	if err != nil {
-		return
-	}
-	defer func() { _ = sub.Close() }()
 	for {
-		batch, err := sub.Next(ctx)
-		if err != nil {
+		if ctx.Err() != nil {
 			return
 		}
-		for _, row := range batch.Rows {
-			var s apppb.Session
-			if row.Deleted || proto.Unmarshal(row.Data, &s) != nil || !s.Unlisted {
-				continue
+		sub, err := a.srv.Watch(ctx, sessions, nil)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
 			}
-			if s.NativeTerminal {
-				a.retireArchivedTerminal(ctx, s.Id)
-			} else {
-				a.pluginTerminals.retire(s.Id)
+			a.reconcileArchivedPluginTerminals(ctx)
+			select {
+			case <-time.After(time.Second):
+			case <-ctx.Done():
+				return
 			}
+			continue
+		}
+		a.reconcileArchivedPluginTerminals(ctx)
+		for {
+			batch, err := sub.Next(ctx)
+			if err != nil {
+				break
+			}
+			for _, row := range batch.Rows {
+				var s apppb.Session
+				if row.Deleted || proto.Unmarshal(row.Data, &s) != nil || !s.Unlisted {
+					continue
+				}
+				if s.NativeTerminal {
+					a.retireArchivedTerminal(ctx, s.Id)
+				} else {
+					a.pluginTerminals.retire(s.Id)
+				}
+			}
+		}
+		_ = sub.Close()
+		if ctx.Err() != nil {
+			return
+		}
+		a.reconcileArchivedPluginTerminals(ctx)
+		select {
+		case <-time.After(time.Second):
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (a *App) reconcileArchivedPluginTerminals(ctx context.Context) {
+	for _, id := range a.pluginTerminals.sessionIDs() {
+		row, ok, err := a.srv.Get(ctx, sessions, id)
+		if err != nil {
+			continue
+		}
+		var s apppb.Session
+		if !ok || proto.Unmarshal(row.Data, &s) != nil || s.Unlisted {
+			a.pluginTerminals.retire(id)
 		}
 	}
 }

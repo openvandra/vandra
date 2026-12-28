@@ -104,6 +104,7 @@ const maxAccountOpWaiters = 1024
 type accountOpState struct {
 	starting  int
 	switching int
+	terminals int
 	signing   bool
 	deleting  bool
 	waiters   map[string]struct{}
@@ -119,7 +120,7 @@ func (a *App) accountOpLocked(id string) *accountOpState {
 }
 
 func (a *App) pruneAccountOpLocked(id string) {
-	if st := a.accountOps[id]; st != nil && st.starting == 0 && st.switching == 0 && !st.signing && !st.deleting && len(st.waiters) == 0 {
+	if st := a.accountOps[id]; st != nil && st.starting == 0 && st.switching == 0 && st.terminals == 0 && !st.signing && !st.deleting && len(st.waiters) == 0 {
 		delete(a.accountOps, id)
 	}
 }
@@ -220,6 +221,39 @@ func (a *App) endAccountTurnStartLocked(id string) []string {
 	return nil
 }
 
+// beginAccountTerminal reserves a local agent account for the lifetime of an
+// open live plugin terminal so sign-in, account switching, and removal cannot
+// overlap with it.
+func (a *App) beginAccountTerminal(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if st := a.accountOps[id]; st != nil {
+		if st.signing {
+			return &state.Rejection{Code: "busy", Message: "account is signing in; retry after sign-in finishes"}
+		}
+		if st.deleting {
+			return &state.Rejection{Code: "busy", Message: "account is being removed"}
+		}
+		if st.switching > 0 {
+			return &state.Rejection{Code: "busy", Message: "a session is switching accounts; retry after it finishes"}
+		}
+	}
+	a.accountOpLocked(id).terminals++
+	return nil
+}
+
+func (a *App) endAccountTerminal(id string) {
+	a.mu.Lock()
+	var waiters []string
+	if st := a.accountOps[id]; st != nil && st.terminals > 0 {
+		st.terminals--
+		waiters = a.takeAccountOpWaitersLocked(id)
+		a.pruneAccountOpLocked(id)
+	}
+	a.mu.Unlock()
+	a.wakeAccountOpWaiters(waiters)
+}
+
 // beginAccountSignIn atomically checks for conflicting operations or active
 // turns and marks id as signing in. Never waits or cancels turns.
 func (a *App) beginAccountSignIn(id string) error {
@@ -237,6 +271,9 @@ func (a *App) beginAccountSignIn(id string) error {
 		}
 		if st.switching > 0 {
 			return &state.Rejection{Code: "busy", Message: "a session is switching accounts; wait for it to finish before signing in"}
+		}
+		if st.terminals > 0 {
+			return &state.Rejection{Code: "busy", Message: "account has an open live terminal; close it before signing in"}
 		}
 	}
 	if a.providerHasActiveTurnLocked(id) {
@@ -275,6 +312,9 @@ func (a *App) beginAccountDelete(id string) error {
 		}
 		if st.switching > 0 {
 			return &state.Rejection{Code: "busy", Message: "a session is switching accounts; wait for it to finish before removing the account"}
+		}
+		if st.terminals > 0 {
+			return &state.Rejection{Code: "busy", Message: "account has an open live terminal; close it before removing the account"}
 		}
 	}
 	if a.providerHasActiveTurnLocked(id) {
