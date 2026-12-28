@@ -147,6 +147,9 @@ func (a *App) updateCommandUnlocked(ctx context.Context, command state.UnlockedC
 			// A session with turns > 0 but no bound native id has no native files
 			// to transfer; apply the switch directly in this transaction.
 			if s.GetNative() == "" {
+				if err := a.checkTerminalSwitchConflict(s.GetId(), s.GetProvider(), targetID); err != nil {
+					return err
+				}
 				if err := a.applySwitchedSessionUpdate(tx, command.Peer, s, &m, reaches); err != nil {
 					return err
 				}
@@ -234,6 +237,27 @@ func (a *App) updateCommandUnlocked(ctx context.Context, command state.UnlockedC
 	return commitErr
 }
 
+func (a *App) checkTerminalSwitchConflict(sessionID, fromID, toID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.checkTerminalSwitchConflictLocked(sessionID, fromID, toID)
+}
+
+func (a *App) checkTerminalSwitchConflictLocked(sessionID, fromID, toID string) error {
+	if a.pluginTerminals.has(sessionID) {
+		return &state.Rejection{Code: "busy", Message: "session has an open live terminal; close it before switching accounts"}
+	}
+	for _, id := range []string{fromID, toID} {
+		if id == "" {
+			continue
+		}
+		if st := a.accountOps[id]; st != nil && st.terminals > 0 {
+			return &state.Rejection{Code: "busy", Message: "account has an open live terminal; close it before switching accounts"}
+		}
+	}
+	return nil
+}
+
 func (a *App) beginAccountSwitch(sessionID, fromID, toID string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -251,6 +275,9 @@ func (a *App) beginAccountSwitch(sessionID, fromID, toID string) error {
 	}
 	if _, asked := a.stopAsks[sessionID]; asked {
 		return &state.Rejection{Code: "busy", Message: "session process is being stopped or started"}
+	}
+	if err := a.checkTerminalSwitchConflictLocked(sessionID, fromID, toID); err != nil {
+		return err
 	}
 	for _, id := range []string{fromID, toID} {
 		if id == "" {

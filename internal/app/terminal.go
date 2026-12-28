@@ -166,29 +166,39 @@ type TerminalStreamer interface {
 	OpenTerminal(ctx context.Context, s SessionRef, opts TerminalOpenOptions) (TerminalStream, error)
 }
 
+type pluginTerminalViewer struct {
+	cancel                context.CancelFunc
+	openVersion           uint64
+	pendingArchiveVersion uint64
+	bound                 bool
+	openSeq               uint64
+	retired               bool
+}
+
 type pluginTerminalTrack struct {
 	mu      sync.Mutex
 	next    uint64
-	viewers map[string]map[uint64]context.CancelFunc
+	seq     uint64
+	viewers map[string]map[uint64]*pluginTerminalViewer
 }
 
-func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) (func(), bool) {
+func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) (uint64, func(), bool) {
 	t.mu.Lock()
 	if t.viewers == nil {
-		t.viewers = make(map[string]map[uint64]context.CancelFunc)
+		t.viewers = make(map[string]map[uint64]*pluginTerminalViewer)
 	}
 	if len(t.viewers[sessionID]) >= MaxTerminalViewers {
 		t.mu.Unlock()
-		return nil, false
+		return 0, nil, false
 	}
 	t.next++
 	id := t.next
 	if t.viewers[sessionID] == nil {
-		t.viewers[sessionID] = make(map[uint64]context.CancelFunc)
+		t.viewers[sessionID] = make(map[uint64]*pluginTerminalViewer)
 	}
-	t.viewers[sessionID][id] = cancel
+	t.viewers[sessionID][id] = &pluginTerminalViewer{cancel: cancel}
 	t.mu.Unlock()
-	return func() {
+	return id, func() {
 		t.mu.Lock()
 		if m := t.viewers[sessionID]; m != nil {
 			delete(m, id)
@@ -200,12 +210,146 @@ func (t *pluginTerminalTrack) add(sessionID string, cancel context.CancelFunc) (
 	}, true
 }
 
-func (t *pluginTerminalTrack) retire(sessionID string) {
+// setVersion binds a viewer to the session row version it observed on open.
+// Returns false (and cancels the viewer) if an archive at a newer version
+// already arrived while opening or the viewer was already retired.
+func (t *pluginTerminalTrack) setVersion(sessionID string, viewerID, openVersion uint64) bool {
+	var cancel context.CancelFunc
+	bound := false
 	t.mu.Lock()
-	m := t.viewers[sessionID]
-	delete(t.viewers, sessionID)
+	if m := t.viewers[sessionID]; m != nil {
+		if v := m[viewerID]; v != nil && !v.retired {
+			if v.pendingArchiveVersion > openVersion {
+				v.retired = true
+				cancel = v.cancel
+			} else {
+				v.openVersion = openVersion
+				v.bound = true
+				bound = true
+			}
+		}
+	}
 	t.mu.Unlock()
-	for _, cancel := range m {
+	if cancel != nil {
+		cancel()
+		return false
+	}
+	return bound
+}
+
+// nextSeq allocates a monotonic sequence point inside a serialized state tx.
+func (t *pluginTerminalTrack) nextSeq() uint64 {
+	t.mu.Lock()
+	t.seq++
+	s := t.seq
+	t.mu.Unlock()
+	return s
+}
+
+// bindTxSeq records the serialized authorization tx order for an opening viewer.
+func (t *pluginTerminalTrack) bindTxSeq(sessionID string, viewerID uint64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	m := t.viewers[sessionID]
+	if m == nil {
+		return false
+	}
+	v := m[viewerID]
+	if v == nil || v.retired {
+		return false
+	}
+	t.seq++
+	v.openSeq = t.seq
+	return true
+}
+
+// retireBeforeSeq cancels viewers whose authorization tx ran before archiveSeq,
+// preserving viewers that had not yet authorized (and may authorize post-restore)
+// as well as viewers authorized after archiveSeq. Retired viewers stay tracked
+// until their stream exits and untrack runs so provider switches wait for close.
+func (t *pluginTerminalTrack) retireBeforeSeq(sessionID string, archiveSeq uint64) {
+	var cancels []context.CancelFunc
+	t.mu.Lock()
+	if m := t.viewers[sessionID]; m != nil {
+		for _, v := range m {
+			if !v.retired && v.openSeq > 0 && v.openSeq < archiveSeq {
+				v.retired = true
+				cancels = append(cancels, v.cancel)
+			}
+		}
+	}
+	t.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (t *pluginTerminalTrack) has(sessionID string) bool {
+	t.mu.Lock()
+	n := len(t.viewers[sessionID])
+	t.mu.Unlock()
+	return n > 0
+}
+
+func (t *pluginTerminalTrack) snapshot() map[string][]uint64 {
+	t.mu.Lock()
+	snap := make(map[string][]uint64, len(t.viewers))
+	for sessionID, m := range t.viewers {
+		ids := make([]uint64, 0, len(m))
+		for id, v := range m {
+			if !v.retired {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) > 0 {
+			snap[sessionID] = ids
+		}
+	}
+	t.mu.Unlock()
+	return snap
+}
+
+// retireBefore cancels every viewer of sessionID opened before archiveVersion,
+// preserving viewers opened at or after archiveVersion (e.g. after a restore).
+func (t *pluginTerminalTrack) retireBefore(sessionID string, archiveVersion uint64) {
+	var cancels []context.CancelFunc
+	t.mu.Lock()
+	if m := t.viewers[sessionID]; m != nil {
+		for _, v := range m {
+			if v.retired {
+				continue
+			}
+			if !v.bound {
+				if archiveVersion > v.pendingArchiveVersion {
+					v.pendingArchiveVersion = archiveVersion
+				}
+				continue
+			}
+			if v.openVersion < archiveVersion {
+				v.retired = true
+				cancels = append(cancels, v.cancel)
+			}
+		}
+	}
+	t.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (t *pluginTerminalTrack) retireIDs(sessionID string, ids []uint64) {
+	var cancels []context.CancelFunc
+	t.mu.Lock()
+	if m := t.viewers[sessionID]; m != nil {
+		for _, id := range ids {
+			if v, ok := m[id]; ok && !v.retired {
+				v.retired = true
+				cancels = append(cancels, v.cancel)
+			}
+		}
+	}
+	t.mu.Unlock()
+	for _, cancel := range cancels {
 		cancel()
 	}
 }
@@ -318,7 +462,7 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 	viewCtx, viewCancel := context.WithCancel(ctx)
 	defer viewCancel()
 	// Register before reading session state so a concurrent archive cannot miss this viewer.
-	untrack, ok := a.pluginTerminals.add(id, viewCancel)
+	viewerID, untrack, ok := a.pluginTerminals.add(id, viewCancel)
 	if !ok {
 		return &state.Rejection{Code: "busy", Message: "too many terminal viewers"}
 	}
@@ -326,54 +470,113 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 	var sessionRef SessionRef
 	var l *lease
 	var streamer TerminalStreamer
-	err := a.srv.Update(viewCtx, func(tx state.Tx) error {
-		s, err := loadSession(tx, id)
+	var reservedAccount string
+	var openVersion uint64
+	releaseOpen := func() {
+		if l != nil {
+			l.release()
+			l = nil
+		}
+		if reservedAccount != "" {
+			a.endAccountTerminal(reservedAccount)
+			reservedAccount = ""
+		}
+	}
+	defer releaseOpen()
+	const maxOpenAttempts = 4
+	var coherent bool
+	for range maxOpenAttempts {
+		// Read row version before and after the read-only authorization tx so
+		// openVersion is provably bound to the exact snapshot used to build sessionRef.
+		rowBefore, okBefore, err := a.srv.Get(viewCtx, sessions, id)
 		if err != nil {
 			return err
 		}
-		if s.GetUnlisted() {
+		if !okBefore {
+			return &state.Rejection{Code: "not_found", Message: "no session " + id}
+		}
+		err = a.srv.Update(viewCtx, func(tx state.Tx) error {
+			releaseOpen()
+			s, err := loadSession(tx, id)
+			if err != nil {
+				return err
+			}
+			if s.GetUnlisted() {
+				return invalid("session is archived")
+			}
+			if s.GetNativeTerminal() {
+				return invalid("session uses a native terminal")
+			}
+			if a.isSwitching(id) {
+				return &state.Rejection{Code: "busy", Message: "session is switching accounts; retry after it finishes"}
+			}
+			acquired, _ := a.gens.tryAcquire(s.GetAgent())
+			if acquired == nil {
+				return &state.Rejection{Code: "unavailable", Message: "terminal agent unavailable"}
+			}
+			t, ok := as[TerminalStreamer](acquired.Agent)
+			if !ok {
+				acquired.release()
+				return invalid("session has no live terminal")
+			}
+			if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON); err != nil {
+				acquired.release()
+				return err
+			}
+			r := ref(s)
+			p, gone, err := a.provider(tx, s)
+			if err != nil {
+				acquired.release()
+				return err
+			}
+			if gone {
+				acquired.release()
+				return invalid("the provider this session uses was removed or no longer serves its agent: choose another")
+			}
+			if p != nil && isLocalAgentAccount(p.Kind) {
+				if err := a.beginAccountTerminal(p.ID); err != nil {
+					acquired.release()
+					return err
+				}
+				reservedAccount = p.ID
+			}
+			r.Provider = p
+			l, streamer, sessionRef = acquired, t, r
+			if !a.pluginTerminals.bindTxSeq(id, viewerID) {
+				releaseOpen()
+				return invalid("session is archived")
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		rowAfter, okAfter, err := a.srv.Get(viewCtx, sessions, id)
+		if err != nil {
+			return err
+		}
+		if !okAfter {
 			return invalid("session is archived")
 		}
-		if s.GetNativeTerminal() {
-			return invalid("session uses a native terminal")
+		if rowAfter.Version == rowBefore.Version {
+			openVersion = rowBefore.Version
+			coherent = true
+			break
 		}
-		acquired, _ := a.gens.tryAcquire(s.GetAgent())
-		if acquired == nil {
-			return &state.Rejection{Code: "unavailable", Message: "terminal agent unavailable"}
-		}
-		t, ok := as[TerminalStreamer](acquired.Agent)
-		if !ok {
-			acquired.release()
-			return invalid("session has no live terminal")
-		}
-		if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON); err != nil {
-			acquired.release()
-			return err
-		}
-		r := ref(s)
-		p, gone, err := a.provider(tx, s)
-		if err != nil {
-			acquired.release()
-			return err
-		}
-		if gone {
-			acquired.release()
-			return invalid("the provider this session uses was removed or no longer serves its agent: choose another")
-		}
-		r.Provider = p
-		l, streamer, sessionRef = acquired, t, r
-		return nil
-	})
-	if err != nil {
-		return err
+		releaseOpen()
 	}
-	defer l.release()
+	if !coherent {
+		return &state.Rejection{Code: "busy", Message: "session changed while opening terminal; retry"}
+	}
+	if !a.pluginTerminals.setVersion(id, viewerID, openVersion) {
+		return invalid("session is archived")
+	}
 	stream, err := streamer.OpenTerminal(viewCtx, sessionRef, opts)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stream.Close() }()
-	var authorize func(context.Context) error
+	var authorize, authorizeStop func(context.Context) error
 	if !opts.Observe {
 		authorize = func(checkCtx context.Context) error {
 			return a.srv.Update(checkCtx, func(tx state.Tx) error {
@@ -387,11 +590,26 @@ func (a *App) openPluginTerminal(ctx context.Context, id string, opts TerminalOp
 				return a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON)
 			})
 		}
+		// Terminating an already-running process does not require ongoing
+		// account use permission (matching process.stop), so a permanent device
+		// can still stop a live terminal after account access is revoked.
+		authorizeStop = func(checkCtx context.Context) error {
+			return a.srv.Update(checkCtx, func(tx state.Tx) error {
+				s, err := loadSession(tx, id)
+				if err != nil {
+					return err
+				}
+				if s.GetUnlisted() {
+					return invalid("session is archived")
+				}
+				return nil
+			})
+		}
 	}
-	return followPluginTerminal(viewCtx, stream, opts.Observe, ch, a.stageTerminalPut, authorize)
+	return followPluginTerminal(viewCtx, stream, opts.Observe, ch, a.stageTerminalPut, authorize, authorizeStop)
 }
 
-func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel, stage func(blob, name string) (File, error), authorize func(context.Context) error) error {
+func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bool, ch state.Channel, stage func(blob, name string) (File, error), authorize, authorizeStop func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ready := make(chan struct{})
@@ -418,6 +636,11 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 				}
 				return stream.Write(ctx, act.Data, false)
 			case *apppb.TerminalInput_Automatic:
+				if authorize != nil {
+					if err := authorize(ctx); err != nil {
+						return err
+					}
+				}
 				return stream.Write(ctx, act.Automatic, true)
 			case *apppb.TerminalInput_Size:
 				return stream.Resize(ctx, int(act.Size.Cols), int(act.Size.Rows), act.Size.Typing)
@@ -439,6 +662,11 @@ func followPluginTerminal(ctx context.Context, stream TerminalStream, observe bo
 				}
 				return stream.PutFile(ctx, file)
 			case *apppb.TerminalInput_Stop:
+				if authorizeStop != nil {
+					if err := authorizeStop(ctx); err != nil {
+						return err
+					}
+				}
 				return stream.Stop(ctx)
 			}
 			return nil
@@ -700,29 +928,91 @@ func terminalSocketID(name string) string {
 }
 
 // Follow the committed session rows so a rolled-back archive cannot stop a terminal.
+// Resubscribe and reconcile open plugin viewers if the watch ends before shutdown.
 func (a *App) retireArchivedTerminals(ctx context.Context) {
-	sub, err := a.srv.Watch(ctx, sessions, nil)
-	if err != nil {
-		return
-	}
-	defer func() { _ = sub.Close() }()
 	for {
-		batch, err := sub.Next(ctx)
-		if err != nil {
+		if ctx.Err() != nil {
 			return
 		}
-		for _, row := range batch.Rows {
-			var s apppb.Session
-			if row.Deleted || proto.Unmarshal(row.Data, &s) != nil || !s.Unlisted {
-				continue
+		sub, err := a.srv.Watch(ctx, sessions, nil)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
 			}
-			if s.NativeTerminal {
-				a.retireArchivedTerminal(ctx, s.Id)
-			} else {
-				a.pluginTerminals.retire(s.Id)
+			_ = a.reconcileArchivedPluginTerminals(ctx)
+			select {
+			case <-time.After(time.Second):
+			case <-ctx.Done():
+				return
+			}
+			continue
+		}
+		if err := a.reconcileArchivedPluginTerminals(ctx); err != nil {
+			_ = sub.Close()
+			if ctx.Err() != nil {
+				return
+			}
+			select {
+			case <-time.After(time.Second):
+			case <-ctx.Done():
+				return
+			}
+			continue
+		}
+		for {
+			batch, err := sub.Next(ctx)
+			if err != nil {
+				break
+			}
+			for _, row := range batch.Rows {
+				if row.Deleted {
+					a.pluginTerminals.retireBefore(row.ID, row.Version)
+					continue
+				}
+				var s apppb.Session
+				if proto.Unmarshal(row.Data, &s) != nil || !s.Unlisted {
+					continue
+				}
+				if s.NativeTerminal {
+					a.retireArchivedTerminal(ctx, s.Id)
+				} else {
+					a.pluginTerminals.retireBefore(s.Id, row.Version)
+				}
 			}
 		}
+		_ = sub.Close()
+		if ctx.Err() != nil {
+			return
+		}
+		_ = a.reconcileArchivedPluginTerminals(ctx)
+		select {
+		case <-time.After(time.Second):
+		case <-ctx.Done():
+			return
+		}
 	}
+}
+
+func (a *App) reconcileArchivedPluginTerminals(ctx context.Context) error {
+	var firstErr error
+	for id, viewerIDs := range a.pluginTerminals.snapshot() {
+		row, ok, err := a.srv.Get(ctx, sessions, id)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		var s apppb.Session
+		if !ok {
+			a.pluginTerminals.retireIDs(id, viewerIDs)
+			continue
+		}
+		if proto.Unmarshal(row.Data, &s) != nil || s.Unlisted {
+			a.pluginTerminals.retireBefore(id, row.Version)
+		}
+	}
+	return firstErr
 }
 
 func (a *App) retireArchivedTerminal(ctx context.Context, id string) {

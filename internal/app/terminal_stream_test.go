@@ -457,17 +457,17 @@ func TestPluginTerminalBoundsAndFallbackClose(t *testing.T) {
 	var track pluginTerminalTrack
 	cancels := make([]func(), 0, MaxTerminalViewers)
 	for range MaxTerminalViewers {
-		untrack, ok := track.add(sidA, func() {})
+		_, untrack, ok := track.add(sidA, func() {})
 		if !ok {
 			t.Fatal("expected viewer slot within MaxTerminalViewers")
 		}
 		cancels = append(cancels, untrack)
 	}
-	if _, ok := track.add(sidA, func() {}); ok {
+	if _, _, ok := track.add(sidA, func() {}); ok {
 		t.Fatal("expected viewer beyond MaxTerminalViewers to be rejected")
 	}
 	cancels[0]()
-	if untrack, ok := track.add(sidA, func() {}); !ok {
+	if _, untrack, ok := track.add(sidA, func() {}); !ok {
 		t.Fatal("expected viewer slot to be freed after untrack")
 	} else {
 		untrack()
@@ -479,7 +479,7 @@ func TestPluginTerminalBoundsAndFallbackClose(t *testing.T) {
 		Running: true,
 		Shell:   strings.Repeat("x", MaxTerminalShellName+1),
 	}}}
-	if err := followPluginTerminal(t.Context(), badStream, false, chBad, nil, nil); err == nil {
+	if err := followPluginTerminal(t.Context(), badStream, false, chBad, nil, nil, nil); err == nil {
 		t.Fatal("expected oversized shell label to fail")
 	}
 
@@ -491,7 +491,7 @@ func TestPluginTerminalBoundsAndFallbackClose(t *testing.T) {
 	}}}
 	done := make(chan error, 1)
 	go func() {
-		done <- followPluginTerminal(t.Context(), endStream, false, chEnd, nil, nil)
+		done <- followPluginTerminal(t.Context(), endStream, false, chEnd, nil, nil, nil)
 	}()
 	var first, fallback apppb.TerminalScreen
 	select {
@@ -567,5 +567,503 @@ func TestWorkspaceShellForwardsAutomaticInput(t *testing.T) {
 	}
 	if got := shellQuoteTerminalPathFor(`/tmp/my file's.png`, "darwin"); got != `'/tmp/my file'\''s.png' ` {
 		t.Fatalf("posix quoted path = %q", got)
+	}
+}
+
+func TestPluginTerminalAuthorizesAutomaticAndStop(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	var authErr, stopAuthErr atomic.Pointer[error]
+	authorize := func(context.Context) error {
+		if p := authErr.Load(); p != nil {
+			return *p
+		}
+		return nil
+	}
+	authorizeStop := func(context.Context) error {
+		if p := stopAuthErr.Load(); p != nil {
+			return *p
+		}
+		return nil
+	}
+
+	// 1. Revoked account blocks Automatic input without forwarding.
+	t.Run("automatic rejected on revoked account", func(t *testing.T) {
+		stream := &liveTestStream{
+			wrote:    make(chan liveWrite, 4),
+			resized:  make(chan liveResize, 4),
+			released: make(chan struct{}, 4),
+			focused:  make(chan bool, 4),
+			facts:    make(chan TerminalFacts, 4),
+			puts:     make(chan File, 4),
+			stopped:  make(chan struct{}),
+			closed:   make(chan struct{}),
+		}
+		ch := newPipeChannel()
+		done := make(chan error, 1)
+		go func() { done <- followPluginTerminal(ctx, stream, false, ch, nil, authorize, authorizeStop) }()
+
+		select {
+		case <-ch.toClient:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for initial screen")
+		}
+
+		revoked := error(&state.Rejection{Code: "forbidden", Message: "account revoked"})
+		authErr.Store(&revoked)
+		defer authErr.Store(nil)
+
+		frame, err := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Automatic{Automatic: []byte("\x1b[?1;2c")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch.toServer <- frame
+
+		select {
+		case err := <-done:
+			var r *state.Rejection
+			if !errors.As(err, &r) || r.Code != "forbidden" {
+				t.Fatalf("automatic err = %v, want forbidden", err)
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for automatic rejection")
+		}
+		select {
+		case w := <-stream.wrote:
+			t.Fatalf("Write forwarded despite revoked policy: %+v", w)
+		default:
+		}
+	})
+
+	// 2. Stop remains allowed after account revocation so owners can terminate live processes.
+	t.Run("stop allowed after account revocation", func(t *testing.T) {
+		stream := &liveTestStream{
+			wrote:    make(chan liveWrite, 4),
+			resized:  make(chan liveResize, 4),
+			released: make(chan struct{}, 4),
+			focused:  make(chan bool, 4),
+			facts:    make(chan TerminalFacts, 4),
+			puts:     make(chan File, 4),
+			stopped:  make(chan struct{}),
+			closed:   make(chan struct{}),
+		}
+		ch := newPipeChannel()
+		done := make(chan error, 1)
+		go func() { done <- followPluginTerminal(ctx, stream, false, ch, nil, authorize, authorizeStop) }()
+
+		select {
+		case <-ch.toClient:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for initial screen")
+		}
+
+		revoked := error(&state.Rejection{Code: "forbidden", Message: "account revoked"})
+		authErr.Store(&revoked)
+		defer authErr.Store(nil)
+
+		frame, err := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Stop{Stop: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch.toServer <- frame
+
+		select {
+		case <-ch.toClient:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for stopped screen")
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("stop after revocation err = %v, want nil", err)
+		}
+		if stream.stopCount.Load() != 1 {
+			t.Fatalf("stopCount = %d, want 1", stream.stopCount.Load())
+		}
+	})
+
+	// 3. Archived session still rejects Stop.
+	t.Run("stop rejected when session archived", func(t *testing.T) {
+		stream := &liveTestStream{
+			wrote:    make(chan liveWrite, 4),
+			resized:  make(chan liveResize, 4),
+			released: make(chan struct{}, 4),
+			focused:  make(chan bool, 4),
+			facts:    make(chan TerminalFacts, 4),
+			puts:     make(chan File, 4),
+			stopped:  make(chan struct{}),
+			closed:   make(chan struct{}),
+		}
+		ch := newPipeChannel()
+		done := make(chan error, 1)
+		go func() { done <- followPluginTerminal(ctx, stream, false, ch, nil, authorize, authorizeStop) }()
+
+		select {
+		case <-ch.toClient:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for initial screen")
+		}
+
+		archived := invalid("session is archived")
+		stopAuthErr.Store(&archived)
+		defer stopAuthErr.Store(nil)
+
+		frame, err := proto.Marshal(&apppb.TerminalInput{Action: &apppb.TerminalInput_Stop{Stop: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch.toServer <- frame
+
+		select {
+		case err := <-done:
+			var r *state.Rejection
+			if !errors.As(err, &r) || r.Code != "invalid" {
+				t.Fatalf("archived stop err = %v, want invalid", err)
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for archived stop rejection")
+		}
+		if stream.stopCount.Load() != 0 {
+			t.Fatalf("Stop forwarded on archived session: %d", stream.stopCount.Load())
+		}
+	})
+}
+
+type liveAccountTerminalAgent struct {
+	*localAccountGate
+	live *liveTerminalTestAgent
+}
+
+func (a *liveAccountTerminalAgent) AccountSwitchSupported() bool { return true }
+func (a *liveAccountTerminalAgent) AccountTransfer(context.Context, string, string, string) error {
+	return nil
+}
+func (a *liveAccountTerminalAgent) AccountTransferFinish(context.Context, string, string, string, bool) error {
+	return nil
+}
+
+func (a *liveAccountTerminalAgent) OpenTerminal(ctx context.Context, s SessionRef, opts TerminalOpenOptions) (TerminalStream, error) {
+	return a.live.OpenTerminal(ctx, s, opts)
+}
+
+func TestPluginTerminalLocalAccountReservation(t *testing.T) {
+	devices := newFakeDevices()
+	member := peerOf(1, keywire.RoleMember)
+	devices.stand(member.Key.String(), "member")
+
+	var liveAgent *liveTerminalTestAgent
+	f := newFixtureWith(t, func(g *gate) Agent {
+		liveAgent = &liveTerminalTestAgent{gate: g}
+		lg := newLocalAccountGate(g)
+		// Keep background account probes from flipping the seeded account to signed out mid-test.
+		lg.probeFn = func(_ context.Context, _ string, _ bool) (*apppb.PluginAccountProbeResult, error) {
+			return &apppb.PluginAccountProbeResult{
+				Account: &apppb.AgentAccount{Email: "user@example.com"},
+			}, nil
+		}
+		return &liveAccountTerminalAgent{localAccountGate: lg, live: liveAgent}
+	}, func(a *App) {
+		a.Devices = devices
+	})
+
+	const acctID = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if err := f.app.srv.Update(f.ctx, func(tx state.Tx) error {
+		return putProto(tx, providers, acctID, &apppb.Provider{
+			Id:      acctID,
+			Name:    "Local Account",
+			Kind:    apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+			Agent:   "gate",
+			State:   apppb.AgentState_AGENT_STATE_READY,
+			Account: &apppb.AgentAccount{Email: "user@example.com"},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.doAs(member, "session.create", &apppb.CreateSession{
+		Agent:    "gate",
+		Id:       sidA,
+		Cwd:      t.TempDir(),
+		Provider: acctID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	openReq, _ := proto.Marshal(&apppb.TerminalOpen{Session: sidA, Native: true, Cols: 80, Rows: 24})
+
+	// 1. Account maintenance (sign-in or deletion) blocks opening a plugin terminal.
+	if err := f.app.beginAccountSignIn(acctID); err != nil {
+		t.Fatal(err)
+	}
+	err := f.app.viewTerminal(f.ctx, member, openReq, newPipeChannel())
+	var r *state.Rejection
+	if !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("open during sign-in err = %v, want busy", err)
+	}
+	f.app.endAccountSignIn(acctID)
+
+	if err := f.app.beginAccountDelete(acctID); err != nil {
+		t.Fatal(err)
+	}
+	err = f.app.viewTerminal(f.ctx, member, openReq, newPipeChannel())
+	if !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("open during delete err = %v, want busy", err)
+	}
+	f.app.endAccountDelete(acctID)
+
+	// 2. An open plugin terminal blocks sign-in, deletion, and account switching.
+	ctx, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+	defer cancel()
+	ch := newPipeChannel()
+	done := make(chan error, 1)
+	go func() { done <- f.app.viewTerminal(ctx, member, openReq, ch) }()
+	select {
+	case <-ch.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for initial screen")
+	}
+
+	if err := f.app.beginAccountSignIn(acctID); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("sign-in during open terminal err = %v, want busy", err)
+	}
+	if err := f.app.beginAccountDelete(acctID); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("delete during open terminal err = %v, want busy", err)
+	}
+	if err := f.app.beginAccountSwitch(sidA, acctID, ""); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("switch during open terminal err = %v, want busy", err)
+	}
+
+	// 3. Closing the viewer releases the account reservation cleanly.
+	close(ch.toServer)
+	if err := <-done; err != nil {
+		t.Fatalf("close viewer err = %v", err)
+	}
+	if err := f.app.beginAccountDelete(acctID); err != nil {
+		t.Fatalf("delete after terminal close err = %v, want nil", err)
+	}
+	f.app.endAccountDelete(acctID)
+
+	// 4. Default-provider session cannot open a plugin terminal while switching accounts.
+	if err := f.doAs(member, "session.create", &apppb.CreateSession{
+		Agent: "gate",
+		Id:    sidB,
+		Cwd:   t.TempDir(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.beginAccountSwitch(sidB, "", acctID); err != nil {
+		t.Fatal(err)
+	}
+	openB, _ := proto.Marshal(&apppb.TerminalOpen{Session: sidB, Native: true, Cols: 80, Rows: 24})
+	err = f.app.viewTerminal(f.ctx, member, openB, newPipeChannel())
+	if !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("open default-provider terminal during switch err = %v, want busy", err)
+	}
+	f.app.endAccountSwitch(sidB, "", acctID)
+
+	// 5. Zero-turn session (Turns == 0, Native == "") rejects provider change while a plugin terminal is open and succeeds once closed.
+	chZero := newPipeChannel()
+	doneZero := make(chan error, 1)
+	go func() { doneZero <- f.app.viewTerminal(ctx, member, openB, chZero) }()
+	select {
+	case <-chZero.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for zero-turn sidB initial screen")
+	}
+	prov := acctID
+	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &prov}); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("zero-turn switch with open terminal err = %v, want busy", err)
+	}
+	// Tool/agent updateFor path must also reject zero-turn provider changes while a plugin terminal is open.
+	if err := f.app.srv.Update(f.ctx, func(tx state.Tx) error {
+		_, err := f.app.updateFor(tx, starter{uri: f.app.sessionURI(sidB)}, sidB, updateArgs{Provider: &prov})
+		return err
+	}); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("updateFor zero-turn switch with open terminal err = %v, want busy", err)
+	}
+	close(chZero.toServer)
+	if err := <-doneZero; err != nil {
+		t.Fatalf("close zero-turn sidB viewer err = %v", err)
+	}
+	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &prov}); err != nil {
+		t.Fatalf("zero-turn switch after terminal close err = %v, want nil", err)
+	}
+	// Reset sidB provider back to default before testing the Turns > 0, Native == "" direct switch branch.
+	emptyProv := ""
+	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &emptyProv}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 6. Direct switch path (Turns > 0, Native == "") rejects while a plugin terminal is open and succeeds once closed.
+	if err := f.app.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sidB)
+		if err != nil {
+			return err
+		}
+		s.Turns = 1
+		return putProto(tx, sessions, sidB, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	chB := newPipeChannel()
+	doneB := make(chan error, 1)
+	go func() { doneB <- f.app.viewTerminal(ctx, member, openB, chB) }()
+	select {
+	case <-chB.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for sidB initial screen")
+	}
+	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &prov}); !errors.As(err, &r) || r.Code != "busy" {
+		t.Fatalf("no-native direct switch with open terminal err = %v, want busy", err)
+	}
+	close(chB.toServer)
+	if err := <-doneB; err != nil {
+		t.Fatalf("close sidB viewer err = %v", err)
+	}
+	if err := f.doAs(member, "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: &prov}); err != nil {
+		t.Fatalf("no-native direct switch after terminal close err = %v, want nil", err)
+	}
+}
+
+func TestPluginTerminalReconcileArchivedViewers(t *testing.T) {
+	devices := newFakeDevices()
+	member := peerOf(1, keywire.RoleMember)
+	devices.stand(member.Key.String(), "member")
+
+	f := newFixtureWith(t, func(g *gate) Agent {
+		return &liveTerminalTestAgent{gate: g}
+	}, func(a *App) {
+		a.Devices = devices
+	})
+	if err := f.doAs(member, "session.create", &apppb.CreateSession{Agent: "gate", Id: sidA, Cwd: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+	defer cancel()
+	openReq, _ := proto.Marshal(&apppb.TerminalOpen{Session: sidA, Native: true, Cols: 80, Rows: 24})
+	ch := newPipeChannel()
+	done := make(chan error, 1)
+	go func() { done <- f.app.viewTerminal(ctx, member, openReq, ch) }()
+	select {
+	case <-ch.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for initial screen")
+	}
+
+	// Archive directly in state while no watch loop is running, then reconcile as resubscription does.
+	if err := f.app.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sidA)
+		if err != nil {
+			return err
+		}
+		return f.app.unlistOnly(tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.reconcileArchivedPluginTerminals(ctx); err != nil {
+		t.Fatalf("reconcileArchivedPluginTerminals err = %v", err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("reconcile archived err = %v, want context.Canceled", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("reconcileArchivedPluginTerminals did not disconnect active viewer")
+	}
+
+	// Restore and open a viewer, then immediately archive+unarchive without any
+	// watcher running: the pre-archive viewer must still be disconnected while
+	// a viewer opened after restore stays attached.
+	f.must("session.unarchive", &apppb.UnarchiveSession{SessionId: sidA})
+	chPre := newPipeChannel()
+	donePre := make(chan error, 1)
+	go func() { donePre <- f.app.viewTerminal(ctx, member, openReq, chPre) }()
+	select {
+	case <-chPre.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for pre-archive viewer screen")
+	}
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
+	f.must("session.unarchive", &apppb.UnarchiveSession{SessionId: sidA})
+	select {
+	case err := <-donePre:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("coalesced archive+restore err = %v, want context.Canceled", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("pre-archive viewer survived coalesced archive+restore")
+	}
+	chPost := newPipeChannel()
+	donePost := make(chan error, 1)
+	go func() { donePost <- f.app.viewTerminal(ctx, member, openReq, chPost) }()
+	select {
+	case <-chPost.toClient:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for post-restore viewer screen")
+	}
+	close(chPost.toServer)
+	if err := <-donePost; err != nil {
+		t.Fatalf("post-restore viewer err = %v, want nil", err)
+	}
+
+	// Retiring at an archive version disconnects pre-archive viewers (even after
+	// restore) without disconnecting viewers opened at or after restore.
+	var track pluginTerminalTrack
+	var oldCanceled, newCanceled, raceCanceled atomic.Bool
+	oldID, untrackOld, ok := track.add(sidA, func() { oldCanceled.Store(true) })
+	if !ok || !track.setVersion(sidA, oldID, 1) {
+		t.Fatal("add/bind old viewer failed")
+	}
+	defer untrackOld()
+	newID, untrackNew, ok := track.add(sidA, func() { newCanceled.Store(true) })
+	if !ok || !track.setVersion(sidA, newID, 3) {
+		t.Fatal("add/bind new viewer failed")
+	}
+	defer untrackNew()
+	raceID, untrackRace, ok := track.add(sidA, func() { raceCanceled.Store(true) })
+	if !ok {
+		t.Fatal("add unbound viewer failed")
+	}
+	defer untrackRace()
+
+	track.retireBefore(sidA, 2)
+	if !oldCanceled.Load() || newCanceled.Load() || !track.has(sidA) {
+		t.Fatalf("retireBefore(2) old=%v new=%v has=%v, want true/false/true", oldCanceled.Load(), newCanceled.Load(), track.has(sidA))
+	}
+	// An unbound viewer that opened at version 1 while archive v2 arrived is rejected on setVersion.
+	if track.setVersion(sidA, raceID, 1) || !raceCanceled.Load() {
+		t.Fatalf("setVersion(1) after pending archive v2 should cancel viewer")
+	}
+
+	// A viewer registered before archive tx that completes authorization after
+	// restore (openSeq > archiveSeq) must survive retireBeforeSeq.
+	var seqTrack pluginTerminalTrack
+	var preAuthCanceled, postRestoreCanceled atomic.Bool
+	preID, untrackPre, ok := seqTrack.add(sidA, func() { preAuthCanceled.Store(true) })
+	if !ok || !seqTrack.bindTxSeq(sidA, preID) {
+		t.Fatal("add/bind pre-archive viewer failed")
+	}
+	defer untrackPre()
+	lateID, untrackLate, ok := seqTrack.add(sidA, func() { postRestoreCanceled.Store(true) })
+	if !ok {
+		t.Fatal("add late-authorizing viewer failed")
+	}
+	defer untrackLate()
+	archiveSeq := seqTrack.nextSeq()
+	if !seqTrack.bindTxSeq(sidA, lateID) {
+		t.Fatal("bindTxSeq after archive failed")
+	}
+	seqTrack.retireBeforeSeq(sidA, archiveSeq)
+	if !preAuthCanceled.Load() || postRestoreCanceled.Load() || !seqTrack.has(sidA) {
+		t.Fatalf("retireBeforeSeq pre=%v late=%v has=%v, want true/false/true", preAuthCanceled.Load(), postRestoreCanceled.Load(), seqTrack.has(sidA))
+	}
+	// A retired viewer stays tracked until untrack runs after stream close.
+	untrackLate()
+	if !seqTrack.has(sidA) {
+		t.Fatal("retired viewer should stay tracked until untrack runs")
+	}
+	untrackPre()
+	if seqTrack.has(sidA) {
+		t.Fatal("session should be untracked once retired viewer finishes closing")
 	}
 }
