@@ -808,7 +808,7 @@ func (a *App) answer(tx state.Tx, m *apppb.AnswerRequest) error {
 	if err != nil && !isNotFound(err) {
 		return err
 	}
-	return requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED)
+	return requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED, false)
 }
 
 func validDir(dir string) error {

@@ -22,7 +22,7 @@ func (o *output) approveItself(tx state.Tx, r *apppb.Request, open bool) (*apppb
 		if err := tx.Delete(requests, r.GetId()); err != nil {
 			return nil, err
 		}
-	} else if err := requestOpened(tx, s, r); err != nil {
+	} else if err := requestOpened(tx, s, r, true); err != nil {
 		return nil, err
 	}
 	return &apppb.Answer{OptionId: option.GetId()}, o.a.approved(tx, s, o.t, r, option)
@@ -49,7 +49,7 @@ func approvable(tx state.Tx, id string, t *turn, r *apppb.Request) (*apppb.Sessi
 // and records it in the turn and the audit.
 func (a *App) approved(tx state.Tx, s *apppb.Session, t *turn, r *apppb.Request, option *apppb.Option) error {
 	p := r.GetPermission()
-	if err := requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED); err != nil {
+	if err := requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED, true); err != nil {
 		return err
 	}
 	if err := a.auditEvent(tx, &apppb.AuditEvent{Kind: apppb.AuditKind_AUDIT_KIND_AUTO_APPROVED, Session: s.GetId(), Reason: truncate(p.GetTool(), 128)}); err != nil {

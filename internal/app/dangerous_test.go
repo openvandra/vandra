@@ -14,6 +14,7 @@ func TestDangerousApprovesToolsOnlyAndRecordsIt(t *testing.T) {
 	f := newFixture(t)
 	create(f)
 	f.must("session.update", setPermission(dangerous, 1))
+	_, at := f.feed(nil)
 
 	f.must("session.send", send("ask"))
 	f.started("ask")
@@ -23,6 +24,23 @@ func TestDangerousApprovesToolsOnlyAndRecordsIt(t *testing.T) {
 	equal(t, f.agent.levels, "full")
 	if a := f.turn(1).GetApproved(); len(a) != 1 || a[0].GetTitle() != "ls" || a[0].GetOption() != "Allow" {
 		t.Fatalf("turn's approvals %v", a)
+	}
+	events, next := f.feed(&at.Cursor)
+	var opened []*apppb.RequestOpened
+	var closed []*apppb.RequestClosed
+	for _, e := range events {
+		if o := e.GetRequestOpened(); o != nil {
+			opened = append(opened, o)
+		}
+		if c := e.GetRequestClosed(); c != nil {
+			closed = append(closed, c)
+		}
+	}
+	if len(opened) != 1 || !opened[0].GetAutoApproved() || opened[0].GetTitle() != "ls" {
+		t.Fatalf("auto-approved request.opened = %v", opened)
+	}
+	if len(closed) != 1 || !closed[0].GetAutoApproved() || closed[0].GetOutcome() != apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED {
+		t.Fatalf("auto-approved request.closed = %v", closed)
 	}
 	var audited []*apppb.AuditEvent
 	for _, b := range f.rows(audit) {
@@ -47,6 +65,15 @@ func TestDangerousApprovesToolsOnlyAndRecordsIt(t *testing.T) {
 	}
 	f.must("request.answer", answers(r.GetId(), "", reply("db", "SQLite"), reply("extras", "Docs")))
 	f.waitIdle(sid)
+	events, _ = f.feed(&next.Cursor)
+	for _, e := range events {
+		if o := e.GetRequestOpened(); o != nil && o.GetAutoApproved() {
+			t.Fatalf("user-answered question opened with auto_approved: %v", o)
+		}
+		if c := e.GetRequestClosed(); c != nil && c.GetAutoApproved() {
+			t.Fatalf("user-answered question closed with auto_approved: %v", c)
+		}
+	}
 }
 
 // An agent reaches Dangerous neither by changing its own session nor by
@@ -108,6 +135,7 @@ func sessionOf(t *testing.T, got map[string]any) string {
 func TestDangerousApprovesWhatIsAlreadyWaiting(t *testing.T) {
 	f := newFixture(t)
 	create(f)
+	_, at := f.feed(nil)
 	f.must("session.send", send("ask"))
 	f.started("ask")
 	f.pending()
@@ -116,6 +144,23 @@ func TestDangerousApprovesWhatIsAlreadyWaiting(t *testing.T) {
 	equal(t, f.items(sid), "user:ask", "agent:answer:allow:")
 	if a := f.turn(1).GetApproved(); len(a) != 1 || a[0].GetTitle() != "ls" {
 		t.Fatalf("turn's approvals %v", a)
+	}
+	events, _ := f.feed(&at.Cursor)
+	var opened *apppb.RequestOpened
+	var closed *apppb.RequestClosed
+	for _, e := range events {
+		if o := e.GetRequestOpened(); o != nil {
+			opened = o
+		}
+		if c := e.GetRequestClosed(); c != nil {
+			closed = c
+		}
+	}
+	if opened == nil || opened.GetAutoApproved() {
+		t.Fatalf("previously waiting request.opened = %v, want auto_approved=false", opened)
+	}
+	if closed == nil || !closed.GetAutoApproved() {
+		t.Fatalf("previously waiting request.closed = %v, want auto_approved=true", closed)
 	}
 
 	f.must("session.update", setPermission("ask", 2))

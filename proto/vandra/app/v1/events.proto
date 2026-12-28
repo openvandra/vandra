@@ -196,6 +196,9 @@ message RequestOpened {
   RequestKind kind = 2;
   // title is a permission's title or a secret's label, cut to 200 bytes.
   string title = 3;
+  // auto_approved is set when the Node approved the request itself under
+  // Dangerous without waiting for a person.
+  bool auto_approved = 4;
 }
 
 enum RequestOutcome {
@@ -207,6 +210,9 @@ enum RequestOutcome {
 message RequestClosed {
   string request = 1;
   RequestOutcome outcome = 2;
+  // auto_approved is set when the Node approved the request itself under
+  // Dangerous rather than a person answering it.
+  bool auto_approved = 3;
 }
 
 // PromptOpened and PromptClosed name a prompt by its id in the prompts
