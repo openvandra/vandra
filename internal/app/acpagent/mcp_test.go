@@ -816,8 +816,7 @@ func TestBridgeMCPReleasesSlotBeforeReply(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"ok":true}}`, string(req.ID))
 	}))
-	defer srv.Close()
-	defer close(release)
+	t.Cleanup(srv.Close)
 
 	t.Setenv("VANDRA_ACP_MCP_ADDRESS", srv.URL)
 	t.Setenv("VANDRA_ACP_MCP_TOKEN", "tok")
@@ -832,9 +831,11 @@ func TestBridgeMCPReleasesSlotBeforeReply(t *testing.T) {
 	}()
 	t.Cleanup(func() {
 		stopBridge()
+		close(release)
 		_ = inW.Close()
+		err := <-done
 		_ = outR.Close()
-		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		if err != nil && !errors.Is(err, context.Canceled) {
 			t.Errorf("bridge exited with %v", err)
 		}
 	})
