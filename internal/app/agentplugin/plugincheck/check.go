@@ -251,21 +251,25 @@ func (c *check) terminalStream(ctx context.Context, s app.SessionRef) {
 		return
 	}
 	putDir, err := os.MkdirTemp("", "vandra-plugincheck-put-")
-	if err == nil {
-		defer func() { _ = os.RemoveAll(putDir) }()
-		putPath := filepath.Join(putDir, "shot.png")
-		if os.WriteFile(putPath, validPNG1x1, 0o600) == nil {
-			if !callOp("put", func(ctx context.Context) error {
-				return stream.PutFile(ctx, app.File{
-					Path:      putPath,
-					Name:      "shot.png",
-					MediaType: "image/png",
-					Size:      int64(len(validPNG1x1)),
-				})
-			}) {
-				return
-			}
-		}
+	if err != nil {
+		c.r.fail("terminal_stream", "create put temp dir: %v", err)
+		return
+	}
+	defer func() { _ = os.RemoveAll(putDir) }()
+	putPath := filepath.Join(putDir, "shot.png")
+	if err := os.WriteFile(putPath, validPNG1x1, 0o600); err != nil {
+		c.r.fail("terminal_stream", "write put fixture: %v", err)
+		return
+	}
+	if !callOp("put", func(ctx context.Context) error {
+		return stream.PutFile(ctx, app.File{
+			Path:      putPath,
+			Name:      "shot.png",
+			MediaType: "image/png",
+			Size:      int64(len(validPNG1x1)),
+		})
+	}) {
+		return
 	}
 	if !callOp("release", func(ctx context.Context) error { return stream.ReleaseSize(ctx) }) {
 		return

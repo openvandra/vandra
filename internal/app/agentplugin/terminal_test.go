@@ -321,17 +321,28 @@ func TestTerminalStreamRoundTripChunkingDetachAndBounds(t *testing.T) {
 	if err := stream.PutFile(attachCtx, wantPut); err != nil {
 		t.Fatalf("PutFile: %v", err)
 	}
+	nextScreen := func(what string) app.TerminalScreen {
+		t.Helper()
+		select {
+		case sc := <-screens:
+			return sc
+		case err := <-done:
+			t.Fatalf("stream ended before %s: %v", what, err)
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s: %v", what, ctx.Err())
+		}
+		return app.TerminalScreen{}
+	}
 	if err := stream.Write(attachCtx, []byte("\x1b[?1;2c"), true); err != nil {
 		t.Fatalf("automatic Write: %v", err)
 	}
-	if autoEcho := <-screens; string(autoEcho.Data) != "auto:\x1b[?1;2c" {
+	if autoEcho := nextScreen("automatic echo"); string(autoEcho.Data) != "auto:\x1b[?1;2c" {
 		t.Fatalf("automatic echo = %q, want auto:\\x1b[?1;2c", autoEcho.Data)
 	}
 	if err := stream.Write(attachCtx, []byte("hello"), false); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	echo := <-screens
-	if string(echo.Data) != "echo:hello" {
+	if echo := nextScreen("echo"); string(echo.Data) != "echo:hello" {
 		t.Fatalf("echo = %q, want echo:hello", echo.Data)
 	}
 

@@ -67,6 +67,7 @@ export default function SessionTerminal({
   const activeConn = useRef<Connection | null>(null);
   const activeSend = useRef<((action: Parameters<Connection["send"]>[0]) => void) | null>(null);
   const activeEnqueue = useRef<((task: () => Promise<void>) => void) | null>(null);
+  const activeClearQueue = useRef<(() => void) | null>(null);
   const activeTerminal = useRef<Terminal | null>(null);
   const attach = useCallback(
     (terminal: Terminal, onInput: TerminalInputHandler, getDisplay: () => TerminalDisplayFacts) => {
@@ -125,6 +126,9 @@ export default function SessionTerminal({
       };
       activeSend.current = send;
       activeEnqueue.current = enqueue;
+      activeClearQueue.current = () => {
+        inputQueue.length = 0;
+      };
       const input = onInput((data, automatic) => {
         if (observe) return;
         if (canObserve && automatic && isFocusReport(data)) return;
@@ -248,6 +252,7 @@ export default function SessionTerminal({
         activeConn.current = null;
         activeSend.current = null;
         activeEnqueue.current = null;
+        activeClearQueue.current = null;
         activeTerminal.current = null;
         textarea?.removeEventListener("focus", onFocus);
         textarea?.removeEventListener("blur", onBlur);
@@ -310,6 +315,7 @@ export default function SessionTerminal({
             if (activeConn.current !== conn) return;
             activeSend.current?.({ case: "put", value: { blob, name } });
           } catch (e) {
+            activeClearQueue.current?.();
             toast.add({
               title: privateText(e instanceof Error ? e.message : String(e), hidden),
             });
