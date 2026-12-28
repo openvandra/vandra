@@ -1,4 +1,3 @@
-import { HugeiconsIcon } from "@hugeicons/react";
 import { type Agent, type Provider, ProviderKind } from "@vandra/app";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import {
@@ -28,6 +27,7 @@ import {
 } from "./providerPlaces.ts";
 import { agentNames, providerAddress, providerLabel, providerReach, usersOf } from "./providers.ts";
 import { type Route, routeHref } from "./route.ts";
+import { ProviderIcon } from "./VendorIcon.tsx";
 
 type Props = {
   agents: Agent[];
@@ -91,11 +91,7 @@ function ProviderLink({
       className={strong ? undefined : "text-muted-foreground"}
     >
       <ItemMedia variant="icon">
-        {place.node ? (
-          <NodeIcon os={place.node.os} />
-        ) : (
-          <HugeiconsIcon icon={place.icon} strokeWidth={2} />
-        )}
+        {place.node ? <NodeIcon os={place.node.os} /> : <ProviderIcon id={place.preset?.id} />}
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className={strong ? undefined : "font-normal"}>

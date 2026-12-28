@@ -1,6 +1,8 @@
 import { BotIcon, ChatGptIcon, ClaudeIcon, Rocket01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { Agent } from "@vandra/app";
+import { VendorIcon } from "./VendorIcon.tsx";
+import { vendorForAgent } from "./vendor.ts";
 
 // pi's mark is a four by four grid of square pixels, drawn here in one
 // colour as the others are:
@@ -44,8 +46,13 @@ const marks: Record<string, typeof BotIcon> = {
 // agentMark is the icon of an agent's mark, by its id.
 export const agentMark = (id: string) => marks[id] ?? BotIcon;
 
-// agentIcon is an agent's mark, by its id.
-export const agentIcon = (id: string) => <HugeiconsIcon icon={agentMark(id)} strokeWidth={2} />;
+// agentIcon is an agent's mark, by its id: coloured brand SVGs for known
+// vendors, monochrome glyphs otherwise.
+export const agentIcon = (id: string) => {
+  const vendor = vendorForAgent(id);
+  if (vendor) return <VendorIcon vendor={vendor} />;
+  return <HugeiconsIcon icon={agentMark(id)} strokeWidth={2} />;
+};
 
 export const agentName = (agents: Agent[], id: string) =>
   agents.find((a) => a.id === id)?.name || id;

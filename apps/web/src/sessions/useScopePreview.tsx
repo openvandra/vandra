@@ -1,17 +1,20 @@
-import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTouchFirst } from "@/hooks/use-touch-first";
-import { agentIcon, agentMark } from "./agentIcon.tsx";
+import { agentIcon } from "./agentIcon.tsx";
 
 // Touch keeps the draft agent private until Done. Only the icon in the
 // current scope row represents that draft. Rendering the list of agents
 // must not start model probes for every installed agent.
 function TouchScopeIcon({ id, onShown }: { id: string; onShown: (id: string) => void }) {
-  const icon = useRef<SVGSVGElement>(null);
+  const icon = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (icon.current?.closest("[data-slot=model-picker-scope]")) onShown(id);
   }, [id, onShown]);
-  return <HugeiconsIcon ref={icon} icon={agentMark(id)} strokeWidth={2} />;
+  return (
+    <span className="contents" ref={icon}>
+      {agentIcon(id)}
+    </span>
+  );
 }
 
 // The place tabs also keep touch choices private until Done. Watch only

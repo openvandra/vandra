@@ -1,13 +1,4 @@
 import {
-  ApiIcon,
-  ChatGptIcon,
-  ClaudeIcon,
-  DeepseekIcon,
-  KimiAiIcon,
-  RouteIcon,
-} from "@hugeicons/core-free-icons";
-import type { IconSvgElement } from "@hugeicons/react";
-import {
   type Agent,
   type CatalogProvider,
   type Provider,
@@ -15,7 +6,6 @@ import {
   ProviderKind,
 } from "@vandra/app";
 import { t } from "../shared/messages.ts";
-import { agentMark } from "./agentIcon.tsx";
 
 // ProviderPreset is a kind of provider to set up: a Claude account, a local
 // agent account, or a provider the Node's model catalog describes.
@@ -25,7 +15,6 @@ export type ProviderPreset = {
   id: string;
   name: string;
   kind: ProviderKind;
-  icon: IconSvgElement;
   catalog?: CatalogProvider;
   agent?: string;
 };
@@ -34,16 +23,6 @@ const accountPreset: ProviderPreset = {
   id: "claude",
   name: "Claude account",
   kind: ProviderKind.ACCOUNT,
-  icon: ClaudeIcon,
-};
-
-// icons are the marks of the catalogued providers that have one.
-const icons: Record<string, IconSvgElement> = {
-  anthropic: ClaudeIcon,
-  openai: ChatGptIcon,
-  openrouter: RouteIcon,
-  deepseek: DeepseekIcon,
-  moonshot: KimiAiIcon,
 };
 
 // catalogPresets are what can be set up: a Claude account where an agent
@@ -71,7 +50,6 @@ export function catalogPresets(
       id: `agent-account:${agentId}`,
       name: t("providers.agentAccountName", { agent: agentName }),
       kind: ProviderKind.AGENT_ACCOUNT,
-      icon: agentMark(agentId),
       agent: agentId,
     }),
   );
@@ -80,7 +58,6 @@ export function catalogPresets(
       id: p.id,
       name: p.name || p.id,
       kind: ProviderKind.ENDPOINT,
-      icon: icons[p.id] ?? ApiIcon,
       catalog: p,
     })),
     ...(account ? [accountPreset] : []),

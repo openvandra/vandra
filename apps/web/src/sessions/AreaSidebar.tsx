@@ -43,6 +43,7 @@ import { type Route, routeHref, sharingViews } from "./route.ts";
 import { sharingLabels } from "./SharingPage.tsx";
 import { type SettingsPageId, settingsLabels } from "./settingsPages.ts";
 import { useProviderCatalog } from "./useProviderCatalog.ts";
+import { ProviderIcon } from "./VendorIcon.tsx";
 
 const settingsIcons = {
   general: SlidersHorizontalIcon,
@@ -273,11 +274,7 @@ export function AreaSidebar({
       return {
         id: placeKey(p),
         label: providerLabel(p.name, !!p.node, masked),
-        icon: p.node ? (
-          <NodeIcon os={p.node.os} />
-        ) : (
-          <HugeiconsIcon icon={p.icon} strokeWidth={2} />
-        ),
+        icon: p.node ? <NodeIcon os={p.node.os} /> : <ProviderIcon id={p.preset?.id} />,
         ...(p.node && off
           ? { count: ownOffLabel(p.node) }
           : p.provider && tightestWindow(accountLimits(limits, p.provider))
