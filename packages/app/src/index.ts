@@ -123,6 +123,7 @@ export * from "./links.ts";
 export * from "./live.ts";
 export * from "./refs.ts";
 export * from "./shown.ts";
+export * from "./skills.ts";
 export * from "./update.ts";
 export * from "./uri.ts";
 

@@ -51,6 +51,7 @@ const settingsIcons = {
   "speech-recognition": Mic01Icon,
   "agent-sessions": Robot01Icon,
   routing: Route01Icon,
+  skills: Layers01Icon,
   "access-tokens": Key01Icon,
   updates: RefreshIcon,
 };
@@ -142,6 +143,7 @@ export function AreaSidebar({
               to("speech-recognition"),
               to("agent-sessions"),
               to("routing"),
+              to("skills"),
               to("access-tokens"),
             ],
           },

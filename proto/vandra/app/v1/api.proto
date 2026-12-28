@@ -20,6 +20,7 @@ import "vandra/app/v1/provider_sync.proto";
 import "vandra/app/v1/relay_sync.proto";
 import "vandra/app/v1/router.proto";
 import "vandra/app/v1/shown.proto";
+import "vandra/app/v1/skills.proto";
 import "vandra/app/v1/terminal.proto";
 import "vandra/app/v1/tokens.proto";
 import "vandra/app/v1/ui.proto";
@@ -197,6 +198,33 @@ service Vandra {
     callers: CALLER_KIND_DEVICE
     description:
       "The model providers the Node knows."
+  };
+
+  option (surface) = {
+    name: "skills"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Skill"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Reusable agent skills managed by Vandra for the Network or this Node."
+  };
+
+  option (surface) = {
+    name: "skill-settings"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.SkillSettings"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Network-wide Skill Hub settings, including syncing managed skills into local agent directories."
+  };
+
+  option (surface) = {
+    name: "project-skill-overrides"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ProjectSkillOverrides"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Per-project skill enable/disable overrides on this Node, by directory."
   };
 
   option (surface) = {
@@ -3063,6 +3091,208 @@ service Vandra {
       callers: CALLER_KIND_NODE
       description:
         "Has this Node delete a provider that moved to the asking Node."
+    };
+  }
+
+  rpc SkillList(.vandra.app.v1.ListSkills) returns (.vandra.app.v1.ListedSkills) {
+    option (method) = {
+      name: "skill.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists the Network's and Node's Vandra-managed skills."
+    };
+  }
+
+  rpc SkillSave(.vandra.app.v1.SaveSkill) returns (.vandra.app.v1.SavedSkill) {
+    option (method) = {
+      name: "skill.save"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Creates or updates a Vandra-managed skill across the Network (or locally on this Node)."
+    };
+  }
+
+  rpc SkillDelete(.vandra.app.v1.DeleteSkill) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "skill.delete"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Deletes a Vandra-managed skill across the Network and cleans up managed symlinks."
+    };
+  }
+
+  rpc SkillDiscover(.vandra.app.v1.DiscoverSkills) returns (.vandra.app.v1.DiscoveredSkills) {
+    option (method) = {
+      name: "skill.discover"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Scans local agent skill directories on this Node and reports discovered skills."
+    };
+  }
+
+  rpc SkillAdopt(.vandra.app.v1.AdoptSkill) returns (.vandra.app.v1.SavedSkill) {
+    option (method) = {
+      name: "skill.adopt"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Imports an existing local host skill into Vandra's managed Skill Hub."
+    };
+  }
+
+  rpc SkillImportGit(.vandra.app.v1.ImportGitSkills) returns (.vandra.app.v1.ImportedGitSkills) {
+    option (method) = {
+      name: "skill.importGit"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Clones a remote Git repository (or GitHub owner/repo shorthand) and imports its skills into Vandra."
+    };
+  }
+
+  rpc SkillSyncGit(.vandra.app.v1.SyncGitSkill) returns (.vandra.app.v1.SyncedGitSkill) {
+    option (method) = {
+      name: "skill.syncGit"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Fetches the latest upstream version of a Git-imported skill."
+    };
+  }
+
+  rpc SkillSearchRegistry(.vandra.app.v1.SearchSkillRegistry) returns (.vandra.app.v1.SearchedSkillRegistry) {
+    option (method) = {
+      name: "skill.searchRegistry"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Searches or browses popular skills from the public skills.sh directory."
+    };
+  }
+
+  rpc SkillStamps(.vandra.app.v1.ListSkillStamps) returns (.vandra.app.v1.SkillStamps) {
+    option (method) = {
+      name: "skill.stamps"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Says which version of each shared skill this Node holds."
+    };
+  }
+
+  rpc SkillPull(.vandra.app.v1.PullSkills) returns (.vandra.app.v1.SharedSkills) {
+    option (method) = {
+      name: "skill.pull"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the shared skills it lacks."
+    };
+  }
+
+  rpc SkillChanged(.vandra.app.v1.SkillsChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "skill.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the asking Node's shared skills changed."
+    };
+  }
+
+  rpc SkillSettingsGet(.vandra.app.v1.GetSkillSettings) returns (.vandra.app.v1.SkillSettings) {
+    option (method) = {
+      name: "skillSettings.get"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Reads the Network's Skill Hub settings."
+    };
+  }
+
+  rpc SkillSettingsSave(.vandra.app.v1.SaveSkillSettings) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "skillSettings.save"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Saves the Network's Skill Hub settings."
+    };
+  }
+
+  rpc SkillSettingsShared(.vandra.app.v1.GetSharedSkillSettings) returns (.vandra.app.v1.SkillSettings) {
+    option (method) = {
+      name: "skillSettings.shared"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the Network's Skill Hub settings as this Node holds them."
+    };
+  }
+
+  rpc SkillSettingsChanged(.vandra.app.v1.SkillSettingsChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "skillSettings.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the Network's Skill Hub settings changed."
+    };
+  }
+
+  rpc ProjectSetSkillOverrides(.vandra.app.v1.SetProjectSkillOverrides) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "project.setSkillOverrides"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      description:
+        "Sets per-project skill enable/disable overrides on this Node."
+    };
+  }
+
+  rpc ProjectListSkillOverrides(.vandra.app.v1.ListProjectSkillOverrides) returns (.vandra.app.v1.ListedProjectSkillOverrides) {
+    option (method) = {
+      name: "project.listSkillOverrides"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists per-project skill enable/disable overrides on this Node."
     };
   }
 

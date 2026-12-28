@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -46,7 +47,8 @@ func (a *Agent) carryOf(cur *session, s app.SessionRef, launch launchEnvironment
 	p := cur.proc
 	p.mu.Lock()
 	sameNative := p.native == "" || p.native == s.Native
-	switchable := p.memory == s.ClaudeAutoMemory && sameNative
+	sameSkills := slices.Equal(p.skillDirs, s.SkillDirs)
+	switchable := p.memory == s.ClaudeAutoMemory && sameSkills && sameNative
 	sameRun := switchable && p.model == s.Model && p.effort == s.Effort
 	active, grace := p.tasks || p.awake, cur.retire || p.taskGrace
 	p.mu.Unlock()

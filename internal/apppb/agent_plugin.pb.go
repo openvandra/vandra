@@ -362,7 +362,10 @@ type PluginSessionRef struct {
 	// The user entered this model outside the catalog.
 	CustomModel bool `protobuf:"varint,18,opt,name=custom_model,json=customModel,proto3" json:"custom_model,omitempty"`
 	// The user cleared an explicit effort on the same model.
-	ResetEffort   bool `protobuf:"varint,19,opt,name=reset_effort,json=resetEffort,proto3" json:"reset_effort,omitempty"`
+	ResetEffort bool `protobuf:"varint,19,opt,name=reset_effort,json=resetEffort,proto3" json:"reset_effort,omitempty"`
+	// skill_dirs are optional Node-managed directories containing .claude/skills
+	// (or agent skill bundles) to attach to this session via --add-dir or native flags.
+	SkillDirs     []string `protobuf:"bytes,20,rep,name=skill_dirs,json=skillDirs,proto3" json:"skill_dirs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -528,6 +531,13 @@ func (x *PluginSessionRef) GetResetEffort() bool {
 		return x.ResetEffort
 	}
 	return false
+}
+
+func (x *PluginSessionRef) GetSkillDirs() []string {
+	if x != nil {
+		return x.SkillDirs
+	}
+	return nil
 }
 
 // PluginProvider is where a turn's model runs, other than where the
@@ -5802,7 +5812,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"engineRoot\x12%\n" +
 	"\x0eagent_accounts\x18\x0f \x01(\bR\ragentAccounts\x120\n" +
 	"\x14agent_account_switch\x18\x10 \x01(\bR\x12agentAccountSwitchJ\x04\b\x05\x10\x06\"\r\n" +
-	"\vPluginEmpty\"\xf2\x04\n" +
+	"\vPluginEmpty\"\x91\x05\n" +
 	"\x10PluginSessionRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03cwd\x18\x02 \x01(\tR\x03cwd\x12\x16\n" +
@@ -5826,7 +5836,9 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\fidle_compact\x18\x10 \x01(\bR\vidleCompact\x124\n" +
 	"\x16idle_compact_threshold\x18\x11 \x01(\x03R\x14idleCompactThreshold\x12!\n" +
 	"\fcustom_model\x18\x12 \x01(\bR\vcustomModel\x12!\n" +
-	"\freset_effort\x18\x13 \x01(\bR\vresetEffort\"\x9a\x02\n" +
+	"\freset_effort\x18\x13 \x01(\bR\vresetEffort\x12\x1d\n" +
+	"\n" +
+	"skill_dirs\x18\x14 \x03(\tR\tskillDirs\"\x9a\x02\n" +
 	"\x0ePluginProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +

@@ -1,0 +1,229 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/openvandra/vandra/internal/apppb";
+
+// SkillFile is an auxiliary text file bundled inside a skill directory
+// alongside SKILL.md (for example scripts/check.sh or references/guide.md).
+message SkillFile {
+  string path = 1;
+  string content = 2;
+}
+
+// SkillSource records where a skill came from so Git-imported skills can be
+// refreshed from upstream across the Network.
+message SkillSource {
+  // kind is "manual", "git", or "discovered".
+  string kind = 1;
+  // repo is the remote repository identifier (e.g. "owner/repo" or HTTPS URL).
+  string repo = 2;
+  // ref is the optional Git branch or tag.
+  string ref = 3;
+  // subpath is the directory inside repo containing SKILL.md.
+  string subpath = 4;
+  // commit is the Git commit hash last synced.
+  string commit = 5;
+  int64 synced_ms = 6;
+}
+
+// Skill is a reusable agent skill managed by Vandra and optionally synced
+// across every Node in the Network.
+message Skill {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string content = 4;
+  repeated SkillFile files = 5;
+  bool enabled = 6;
+  // agents limits this skill to the listed agent ids; empty means all agents.
+  repeated string agents = 7;
+  // local keeps the skill on this Node only without syncing to peers.
+  bool local = 8;
+  SkillSource source = 9;
+  string note = 10;
+  string content_hash = 11;
+  int64 updated_ms = 12;
+}
+
+message SaveSkill {
+  // id is optional; when empty, the Node assigns a new 26-char base32 id.
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string content = 4;
+  repeated SkillFile files = 5;
+  bool enabled = 6;
+  repeated string agents = 7;
+  bool local = 8;
+  SkillSource source = 9;
+  string note = 10;
+}
+
+message SavedSkill {
+  Skill skill = 1;
+}
+
+message DeleteSkill {
+  string id = 1;
+}
+
+message ListSkills {
+  string cursor = 1;
+}
+
+message ListedSkills {
+  repeated Skill skills = 1;
+  string next_cursor = 2;
+}
+
+// --- Network sync ---
+
+message SkillStamp {
+  string id = 1;
+  int64 updated_ms = 2;
+  bool deleted = 3;
+  string content_hash = 4;
+}
+
+message ListSkillStamps {}
+
+message SkillStamps {
+  repeated SkillStamp stamps = 1;
+}
+
+message PullSkills {
+  repeated string ids = 1;
+}
+
+message SharedSkills {
+  repeated Skill skills = 1;
+  repeated SkillStamp deleted = 2;
+}
+
+message SkillsChanged {}
+
+// --- Host discovery & adoption ---
+
+message DiscoverSkills {
+  // project_path optionally includes skills under that project's .claude,
+  // .codex, and .agents directories on this Node.
+  string project_path = 1;
+}
+
+message DiscoveredSkill {
+  string name = 1;
+  string description = 2;
+  string path = 3;
+  // scope is "user" or "project".
+  string scope = 4;
+  // agent is "claude", "codex", "agents", "pi", or "agy".
+  string agent = 5;
+  // managed is true when this entry is a symlink managed by Vandra.
+  bool managed = 6;
+  string managed_skill_id = 7;
+  int32 file_count = 8;
+}
+
+message DiscoveredSkills {
+  repeated DiscoveredSkill skills = 1;
+}
+
+message AdoptSkill {
+  string path = 1;
+  bool local = 2;
+  repeated string agents = 3;
+}
+
+// --- Remote Git / skills.sh import & sync ---
+
+message ImportGitSkills {
+  // repo accepts "owner/repo", "owner/repo/path", or an HTTPS GitHub/Git URL.
+  string repo = 1;
+  string ref = 2;
+  string subpath = 3;
+  // skill_names optionally limits import to matching skill names.
+  repeated string skill_names = 4;
+  bool local = 5;
+  repeated string agents = 6;
+  bool enabled = 7;
+  // replace_existing explicitly confirms replacing an unrelated skill with the same name.
+  bool replace_existing = 8;
+}
+
+message ImportedGitSkills {
+  repeated Skill skills = 1;
+  string commit = 2;
+}
+
+message SyncGitSkill {
+  string id = 1;
+}
+
+message SyncedGitSkill {
+  Skill skill = 1;
+  bool updated = 2;
+}
+
+// --- Public skills.sh registry search & browse ---
+
+message SearchSkillRegistry {
+  // query searches skills.sh when at least 2 characters; empty browses popular skills.
+  string query = 1;
+  uint32 limit = 2;
+}
+
+message RegistrySkill {
+  string id = 1;
+  string name = 2;
+  string skill_id = 3;
+  string source = 4;
+  int64 installs = 5;
+  bool official = 6;
+  // installable is true when source is a GitHub owner/repo supported by skill.importGit.
+  bool installable = 7;
+  string url = 8;
+}
+
+message SearchedSkillRegistry {
+  repeated RegistrySkill skills = 1;
+}
+
+// --- Network-wide Skill Hub settings ---
+
+message SkillSettings {
+  // sync_to_agents controls whether each Node symlinks enabled Vandra skills
+  // into local agent skills directories using a manifest-tracked mirror.
+  // Defaults to true when unset.
+  optional bool sync_to_agents = 1;
+  int64 changed_ms = 2;
+}
+
+message GetSkillSettings {}
+
+message SaveSkillSettings {
+  SkillSettings settings = 1;
+}
+
+message GetSharedSkillSettings {}
+
+message SkillSettingsChanged {}
+
+// --- Per-project skill overrides ---
+
+message ProjectSkillOverrides {
+  repeated string enable_skills = 1;
+  repeated string disable_skills = 2;
+  int64 changed_ms = 3;
+}
+
+message SetProjectSkillOverrides {
+  string path = 1;
+  ProjectSkillOverrides overrides = 2;
+}
+
+message ListProjectSkillOverrides {}
+
+message ListedProjectSkillOverrides {
+  map<string, ProjectSkillOverrides> overrides = 1;
+}

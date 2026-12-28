@@ -43,6 +43,7 @@ import { ExitSettings } from "./ExitSettings.tsx";
 import { Manuals } from "./Manuals.tsx";
 import { type NodeModel, networkAntigravity } from "./nodeModels.ts";
 import { RouterSettings } from "./RouterSettings.tsx";
+import { SkillsSettings } from "./SkillsSettings.tsx";
 import { type SettingsSubpage, settingsLabels } from "./settingsPages.ts";
 import { TerminalFontFields } from "./TerminalFontFields.tsx";
 import { UpdatesSettings } from "./UpdatesSettings.tsx";
@@ -136,6 +137,7 @@ export function SettingsPage({
             />
           </div>
         )}
+        {current === "skills" && <SkillsSettings nodes={nodes} models={models} />}
         {current === "access-tokens" && <AccessTokens nodes={nodes} />}
         {current === "updates" && <UpdatesSettings nodes={nodes} entryKey={entryKey} />}
       </AgentAppPage>
