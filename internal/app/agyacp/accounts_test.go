@@ -218,7 +218,7 @@ func TestPrepareAccountHomeRejectsSymlinks(t *testing.T) {
 	})
 }
 
-func TestToolLinksRepairAndSafeDelete(t *testing.T) {
+func TestSymlinkAllowlistReadlinkAndSafeDelete(t *testing.T) {
 	realHome := t.TempDir()
 	pluginDir := t.TempDir()
 	id := uri.NewID().String()
@@ -249,6 +249,7 @@ func TestToolLinksRepairAndSafeDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Allowlisted entries are symlinked to realHome.
 	for _, rel := range []string{".gitconfig", ".ssh", filepath.Join(".config", "gh")} {
 		got, err := os.Readlink(filepath.Join(acctHome, rel))
 		want := filepath.Join(realHome, rel)
@@ -460,6 +461,7 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 		t.Fatalf("planEnv PATH leaked wrapperBin: %q", envValue(planEnv, "PATH"))
 	}
 
+	customHome := t.TempDir()
 	// Wrapped git and gh restore realHome, restore set XDG vars, unset unset XDG
 	// vars (even if set inside the session), and preserve args with spaces/quotes.
 	for _, tool := range []string{"git", "gh"} {
@@ -479,6 +481,16 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 			!strings.Contains(got, "ARG=<arg with spaces>\n") ||
 			!strings.Contains(got, "ARG=<it's quoted>\n") {
 			t.Fatalf("%s unexpected output:\n%s", tool, got)
+		}
+
+		cmd = exec.Command(filepath.Join(wrapperBin, tool))
+		cmd.Env = append(slices.Clone(acpEnv), "HOME="+customHome, "XDG_CONFIG_HOME="+customHome, "XDG_CACHE_HOME="+customHome)
+		out, err = cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "\nHOME="+customHome+"\n") ||
+			!strings.Contains(string(out), "XDG_CONFIG_HOME="+customHome+"\n") ||
+			!strings.Contains(string(out), "XDG_CACHE_HOME="+customHome+"\n") ||
+			!strings.Contains(string(out), "XDG_DATA_HOME=UNSET\n") {
+			t.Fatalf("%s changed caller environment: %v\n%s", tool, err, out)
 		}
 	}
 
