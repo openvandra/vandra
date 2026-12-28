@@ -1,8 +1,15 @@
+import { create } from "@bufbuild/protobuf";
 import type { CommandOutcome } from "@openvandra/keywire/state";
+import { QueuedMessageSchema } from "@vandra/app";
 import { describe, expect, it, vi } from "vitest";
 import { chips, queueable, ready, type Upload } from "./attachments.ts";
 import { draftGeneration, keepDraft, takeDraft } from "./drafts.ts";
-import { createQueuedEditGuard, saveQueuedEdit } from "./QueuedMessages.tsx";
+import {
+  createQueuedEditGuard,
+  saveQueuedEdit,
+  shouldUnqueueForEdit,
+  unqueueForEdit,
+} from "./QueuedMessages.tsx";
 import {
   appendDraft,
   draftValueToPersist,
@@ -89,10 +96,58 @@ describe("editing queued messages in the composer", () => {
     expect(queueable(afterSave, uploads)).toBe(true);
   });
 
-  it("restores the pre-edit draft after saving unless newer text was typed", () => {
+  it("preserves both the pre-edit draft and newly typed text after saving", () => {
+    const chip = { type: "attachment" as const, id: "u1", name: "report.pdf" };
     expect(restoreDraftAfterEdit([], ["Draft"])).toEqual(["Draft"]);
-    expect(restoreDraftAfterEdit(["New"], ["Draft"])).toEqual(["New"]);
+    expect(restoreDraftAfterEdit(["New"], ["Draft", chip])).toEqual(["Draft", chip, "\n\n", "New"]);
+    expect(restoreDraftAfterEdit(["New"], [])).toEqual(["New"]);
     expect(restoreDraftAfterEdit([], [])).toEqual([]);
+  });
+
+  it("retains a submitted queued edit when the message leaves the queue while saving", () => {
+    const chip = { type: "attachment" as const, id: "u1", name: "report.pdf" };
+    const savedDraft = ["Original draft ", chip];
+    const submittedEdit = ["Submitted edit"];
+    const released = releaseEditTransition({
+      editing: true,
+      token: 2,
+      current: ["Typed while saving"],
+      savedDraft,
+      pendingEdit: submittedEdit,
+    });
+    expect(released).toEqual({
+      editing: false,
+      token: 3,
+      current: ["Original draft ", chip, "\n\n", "Submitted edit", "\n\n", "Typed while saving"],
+      savedDraft: [],
+      pendingEdit: [],
+    });
+    // When the composer was cleared on submit and nothing else was typed,
+    // releasing still preserves both the pre-edit draft and the submitted edit.
+    const releasedEmpty = releaseEditTransition({
+      editing: true,
+      token: 2,
+      current: [],
+      savedDraft,
+      pendingEdit: submittedEdit,
+    });
+    expect(releasedEmpty?.current).toEqual(["Original draft ", chip, "\n\n", "Submitted edit"]);
+  });
+
+  it("unqueues queued compactions back to /compact instead of opening an empty edit", async () => {
+    const compact = create(QueuedMessageSchema, {
+      id: 7n,
+      command: { kind: { case: "compact", value: {} } },
+    });
+    const plain = create(QueuedMessageSchema, { id: 8n, text: "Follow up" });
+    expect(shouldUnqueueForEdit(compact)).toBe(true);
+    expect(shouldUnqueueForEdit(plain)).toBe(false);
+
+    const commands = { unqueue: vi.fn(async (): Promise<CommandOutcome> => ({ accepted: true })) };
+    const load = vi.fn();
+    expect(await unqueueForEdit(commands, session.id, compact, load)).toEqual({ accepted: true });
+    expect(commands.unqueue).toHaveBeenCalledWith("session", 7n, false);
+    expect(load).toHaveBeenCalledWith("/compact", []);
   });
 
   it("preserves a current draft when loading or restoring a rejected send", () => {

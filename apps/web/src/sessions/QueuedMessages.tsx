@@ -40,6 +40,7 @@ export function QueuedMessages({
   editing = null,
   onEdit,
   onCancelEdit,
+  onLoad,
   canReorder = true,
   canSteer = true,
   waitingFor,
@@ -57,6 +58,7 @@ export function QueuedMessages({
   editing?: string | null;
   onEdit: (message: QueuedMessage) => void;
   onCancelEdit?: () => void;
+  onLoad: (text: string, attachments: SentFile[]) => void;
 }) {
   const [error, setError] = useState("");
   const srcs = useImageSources(queuedImages(queue.flatMap((q) => q.attachments)));
@@ -97,9 +99,14 @@ export function QueuedMessages({
     const out = await commands.editQueued(session.id, BigInt(id), queuedRefs(was).restore(text));
     setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
   };
-  const edit = (id: string) => {
+  const edit = async (id: string) => {
     const message = queue.find((q) => String(q.id) === id);
     if (!message) return;
+    if (shouldUnqueueForEdit(message)) {
+      const out = await unqueueForEdit(commands, session.id, message, onLoad);
+      setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+      return;
+    }
     onEdit(message);
   };
   const reorder = async (ids: string[]) => {
@@ -175,7 +182,7 @@ export function QueuedMessages({
         onRemove={(ids) => {
           for (const id of ids) void act(id, false);
         }}
-        onEdit={edit}
+        onEdit={(id) => void edit(id)}
         {...(onCancelEdit ? { onCancelEdit } : {})}
         onSaveEdit={(id, text) => void save(id, text)}
         {...(canReorder ? { onReorder: (ids: string[]) => void reorder(ids) } : {})}
@@ -198,6 +205,14 @@ function queuedText(text: string) {
     from: <MessagePartyTitle party={envelope.from} />,
     editable: false,
   };
+}
+
+// shouldUnqueueForEdit reports whether editing a queued entry must remove it
+// from the queue back into the composer: queued compactions have empty text
+// and reload as /compact, and translations move back to the composer rather
+// than being edited in place.
+export function shouldUnqueueForEdit(message: QueuedMessage): boolean {
+  return message.command?.kind.case === "compact" || Boolean(message.translation);
 }
 
 // unqueueForEdit puts a queued message back in the composer, only once the

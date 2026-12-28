@@ -139,7 +139,7 @@ import type { PlanLimits } from "./planLimits.ts";
 import { useOpenPages, usePanelPlaces, useShow, useUpdatePage } from "./preview.tsx";
 import { sessionTitle } from "./projects.ts";
 import { QuestionsRequest } from "./QuestionsRequest.tsx";
-import { createQueuedEditGuard, QueuedMessages } from "./QueuedMessages.tsx";
+import { createQueuedEditGuard, QueuedMessages, unqueueForEdit } from "./QueuedMessages.tsx";
 import { RequestWaiting, requestsStatus, shownFirst, UnknownRequest } from "./Requests.tsx";
 import { ReviewRequest, ReviewWaiting } from "./ReviewRequest.tsx";
 import { useSessionRouter } from "./RouterSettings.tsx";
@@ -1505,8 +1505,15 @@ export function SessionView({
                           : t("queue.waitingEarlier"),
                       }
                     : {})}
+                  onLoad={(text, attachments) => composer.current?.load(text, attachments)}
                   onEdit={(message) => {
                     if (!queuedEdit.canStart()) return;
+                    if (message.command?.kind.case === "compact") {
+                      void unqueueForEdit(commands, session.id, message, (text, attachments) =>
+                        composer.current?.load(text, attachments),
+                      );
+                      return;
+                    }
                     setEditing({ kind: "queued", id: message.id });
                     composer.current?.edit(message.text, []);
                   }}

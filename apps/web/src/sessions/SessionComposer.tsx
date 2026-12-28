@@ -102,6 +102,7 @@ export function useComposerState(
   // Shared across every composer box viewing this session (main + image overlay)
   // so editing a message never loses the pre-edit draft or its uploads.
   const beforeEdit = useRef<ComposerValue>([]);
+  const pendingEdit = useRef<ComposerValue>([]);
   const editToken = useRef(0);
   const editingActive = useRef(false);
   const persistNow = useCallback(
@@ -125,10 +126,12 @@ export function useComposerState(
       token: editToken.current,
       current: draft.get(),
       savedDraft: beforeEdit.current,
+      pendingEdit: pendingEdit.current,
     });
     if (!next) return;
     editToken.current = next.token;
     beforeEdit.current = next.savedDraft;
+    pendingEdit.current = next.pendingEdit ?? [];
     editingActive.current = next.editing;
     draft.set(next.current);
     files.keep(next.current);
@@ -167,6 +170,7 @@ export function useComposerState(
     sending,
     machine,
     beforeEdit,
+    pendingEdit,
     editToken,
     editingActive,
     releaseEdit,
@@ -309,6 +313,7 @@ function SessionComposerBox({
     sending,
     machine,
     beforeEdit,
+    pendingEdit,
     editToken,
     editingActive,
   } = state;
@@ -334,6 +339,7 @@ function SessionComposerBox({
   useImperativeHandle(ref, () => ({
     edit(text, attachments) {
       editToken.current++;
+      pendingEdit.current = [];
       const wasEditing = editingActive.current;
       editingActive.current = true;
       setDraft((current) => {
@@ -346,6 +352,7 @@ function SessionComposerBox({
       editToken.current++;
       const restored = beforeEdit.current;
       beforeEdit.current = [];
+      pendingEdit.current = [];
       editingActive.current = false;
       setDraft(restored);
       files.keep(restored);
@@ -384,14 +391,18 @@ function SessionComposerBox({
       const previous = beforeEdit.current;
       const onSave = editing.onSave;
       const token = editToken.current;
+      pendingEdit.current = options.talk ? [] : message;
       if (!options.talk) setDraft([]);
       const answer = onSave(sent);
       sending.current = sending.current.then(async () => {
         const out = await answer;
         const stillCurrent = editToken.current === token;
-        if (stillCurrent && out.accepted) {
-          beforeEdit.current = [];
-          editingActive.current = false;
+        if (stillCurrent) {
+          pendingEdit.current = [];
+          if (out.accepted) {
+            beforeEdit.current = [];
+            editingActive.current = false;
+          }
         }
         setDraft((current) => {
           const next = settleEditSave(stillCurrent, current, message, previous, out.accepted);
@@ -599,12 +610,12 @@ export const appendDraft = (draft: ComposerValue, value: ComposerValue): Compose
   ...value,
 ];
 
-// restoreDraftAfterEdit returns the draft set aside before editing, unless
-// the user already started typing a new one while the edit was saving.
+// restoreDraftAfterEdit returns the draft set aside before editing, preserving
+// any text typed while the edit was saving alongside the pre-edit draft.
 export const restoreDraftAfterEdit = (
   current: ComposerValue,
   previous: ComposerValue,
-): ComposerValue => (current.length ? current : previous);
+): ComposerValue => appendDraft(previous, current);
 
 // uploadsToKeep retains uploads referenced by either the active composer value
 // or the pre-edit draft set aside while editing another message.
@@ -624,12 +635,14 @@ export type ComposerEditSnapshot = {
   token: number;
   current: ComposerValue;
   savedDraft: ComposerValue;
+  pendingEdit?: ComposerValue;
 };
 
 // releaseEditTransition converts an active queued edit into a normal draft
-// when the queued message leaves the queue: it clears edit mode, preserves both
-// any set-aside draft (with its attachments) and the text being edited, and
-// bumps the edit token so any in-flight save completion becomes a no-op.
+// when the queued message leaves the queue: it clears edit mode, preserves
+// any set-aside draft (with its attachments), any submitted edit still saving,
+// and the visible text, and bumps the edit token so any in-flight save
+// completion becomes a no-op.
 export function releaseEditTransition(
   state: ComposerEditSnapshot,
 ): ComposerEditSnapshot | undefined {
@@ -637,8 +650,9 @@ export function releaseEditTransition(
   return {
     editing: false,
     token: state.token + 1,
-    current: appendDraft(state.savedDraft, state.current),
+    current: appendDraft(appendDraft(state.savedDraft, state.pendingEdit ?? []), state.current),
     savedDraft: [],
+    pendingEdit: [],
   };
 }
 

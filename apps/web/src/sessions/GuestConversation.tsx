@@ -93,7 +93,7 @@ import {
 } from "./pendingTurnSettings.ts";
 import { usePanelPlaces } from "./preview.tsx";
 import { QuestionsRequest } from "./QuestionsRequest.tsx";
-import { createQueuedEditGuard, QueuedMessages } from "./QueuedMessages.tsx";
+import { createQueuedEditGuard, QueuedMessages, unqueueForEdit } from "./QueuedMessages.tsx";
 import { RenameDialog } from "./RenameDialog.tsx";
 import { RequestWaiting, requestsStatus, shownFirst, UnknownRequest } from "./Requests.tsx";
 import { useChangesPage } from "./SessionChanges.tsx";
@@ -749,8 +749,15 @@ function GuestContent({
                   editing={editingQueued !== undefined ? String(editingQueued) : null}
                   canReorder={false}
                   canSteer={stoppable}
+                  onLoad={(text, attachments) => composer.current?.load(text, attachments)}
                   onEdit={(message) => {
                     if (!queuedEdit.canStart()) return;
+                    if (message.command?.kind.case === "compact") {
+                      void unqueueForEdit(commands, session.id, message, (text, attachments) =>
+                        composer.current?.load(text, attachments),
+                      );
+                      return;
+                    }
                     setEditingQueued(message.id);
                     composer.current?.edit(message.text, []);
                   }}
