@@ -94,6 +94,7 @@ export const zhHans = {
   "joining.inactive": "尚未生效，请再次保存",
   "joining.entry": "条目 {number}",
   "joining.invalidRow": "请检查第 {row} 行的 {field}",
+  "terminal.agent": "Agent 终端",
   "terminal.new": "新建终端",
   "terminal.number": "终端 {number}",
   "terminal.closed": "Shell 已关闭",

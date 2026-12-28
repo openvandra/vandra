@@ -27,7 +27,7 @@ type TerminalOpen struct {
 	Session  string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
 	Start    bool                   `protobuf:"varint,2,opt,name=start,proto3" json:"start,omitempty"`
 	Terminal string                 `protobuf:"bytes,3,opt,name=terminal,proto3" json:"terminal,omitempty"`
-	// Attach to the native CLI of this project session.
+	// Attach to the native CLI or plugin-hosted live terminal of this session.
 	Native        bool `protobuf:"varint,5,opt,name=native,proto3" json:"native,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -34,7 +34,7 @@ export type TerminalOpen = Message<"vandra.app.v1.TerminalOpen"> & {
   terminal: string;
 
   /**
-   * Attach to the native CLI of this project session.
+   * Attach to the native CLI or plugin-hosted live terminal of this session.
    *
    * @generated from field: bool native = 5;
    */

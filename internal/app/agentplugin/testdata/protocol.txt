@@ -40,6 +40,7 @@ capability subagent
 capability subagent-model
 capability subagent-state
 capability tasking
+capability terminal_stream
 capability terminal_title
 capability titles
 capability usage
@@ -701,6 +702,26 @@ message PluginTakeOver.native = 1 optional string
 message PluginTasked
 message PluginTasked.known = 2 optional bool
 message PluginTasked.tasked = 1 optional bool
+message PluginTerminalAttach
+message PluginTerminalAttach.cols = 3 optional uint32
+message PluginTerminalAttach.out = 1 optional string
+message PluginTerminalAttach.rows = 4 optional uint32
+message PluginTerminalAttach.session = 2 optional PluginSessionRef
+message PluginTerminalInput
+message PluginTerminalInput.data = 2 optional bytes
+message PluginTerminalInput.out = 1 optional string
+message PluginTerminalOutput
+message PluginTerminalOutput.data = 2 optional bytes
+message PluginTerminalOutput.out = 1 optional string
+message PluginTerminalOutput.restart = 4 optional bool
+message PluginTerminalOutput.running = 3 optional bool
+message PluginTerminalOutput.shell = 5 optional string
+message PluginTerminalResize
+message PluginTerminalResize.cols = 2 optional uint32
+message PluginTerminalResize.out = 1 optional string
+message PluginTerminalResize.rows = 3 optional uint32
+message PluginTerminalStop
+message PluginTerminalStop.out = 1 optional string
 message PluginTerminalTitle
 message PluginTerminalTitle.conversation = 1 optional string
 message PluginTerminalTitle.title = 2 optional string
@@ -902,6 +923,10 @@ node-calls subagent call modelOnly session
 node-calls subagent call session
 node-calls subagent call session stateOnly
 node-calls take-over native
+node-calls terminal-attach cols out rows session
+node-calls terminal-input data out
+node-calls terminal-resize cols out rows
+node-calls terminal-stop out
 node-calls terminal_title conversation pid
 node-calls transcript id
 node-calls turn out prompt session
@@ -922,6 +947,7 @@ plugin-calls output/live item out replaces
 plugin-calls output/moved level out
 plugin-calls output/receipt out receipt
 plugin-calls output/sign-in
+plugin-calls output/terminal
 plugin-calls prune/tasked
 plugin-calls settled
 plugin-calls stream/chunk read stream

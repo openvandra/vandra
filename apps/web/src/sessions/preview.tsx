@@ -158,6 +158,7 @@ export function PreviewPanels({
   nodeKey,
   session,
   allowTerminal,
+  liveAgentTerminal = false,
   allowNodePath = true,
   onNodeMachine,
   children,
@@ -167,6 +168,8 @@ export function PreviewPanels({
   // session is the conversation shown, whose agent's pages open here.
   session?: string | undefined;
   allowTerminal: boolean;
+  // liveAgentTerminal says the session's agent plugin hosts a live terminal.
+  liveAgentTerminal?: boolean;
   // allowNodePath is false for temporarily paired devices that may not read
   // Node paths via file.read / file/.
   allowNodePath?: boolean;
@@ -207,6 +210,7 @@ export function PreviewPanels({
     client,
     allowTerminal && startVisible ? session : undefined,
     browser,
+    liveAgentTerminal,
   );
   const start = useMemo<Start>(() => {
     const suggested = [...(places ?? []), ...terminal.pages.filter((p) => !openIds.has(p.id))];
@@ -217,7 +221,10 @@ export function PreviewPanels({
       recent: here.visits
         .filter(
           (v) =>
-            !v.page.id.startsWith("terminal:") && !openIds.has(v.page.id) && !placed.has(v.page.id),
+            !v.page.id.startsWith("terminal:") &&
+            !v.page.id.startsWith("agent-terminal:") &&
+            !openIds.has(v.page.id) &&
+            !placed.has(v.page.id),
         )
         .map((v) => ({
           page: v.page,

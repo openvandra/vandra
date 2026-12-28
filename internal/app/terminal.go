@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/openvandra/keywire/go/state"
@@ -18,11 +20,43 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const (
+	// MaxTerminalInput bounds one input write forwarded to a live terminal.
+	MaxTerminalInput = 16 << 10
+	// MaxTerminalOutput bounds one screen update pushed from a plugin terminal.
+	MaxTerminalOutput = 64 << 10
+)
+
 // TerminalAgent runs only in its interactive CLI, in a project's session PTY.
 type TerminalAgent interface {
 	TerminalProgram() string
 	TerminalPromptFlag() string
 	TerminalResumeFlag() string
+}
+
+// TerminalScreen is one screen update from a plugin-hosted live terminal.
+type TerminalScreen struct {
+	Data    []byte
+	Running bool
+	Restart bool
+	Shell   string
+}
+
+// TerminalStream is one viewer's attachment to a plugin-hosted live terminal.
+// Close detaches the viewer without stopping the underlying session; Stop
+// explicitly terminates the terminal process.
+type TerminalStream interface {
+	Stream(ctx context.Context, send func(TerminalScreen) error) error
+	Write(ctx context.Context, data []byte) error
+	Resize(ctx context.Context, cols, rows int) error
+	Stop(ctx context.Context) error
+	Close() error
+}
+
+// TerminalStreamer is an Agent whose sessions can attach to a live terminal
+// hosted by its plugin alongside the structured conversation.
+type TerminalStreamer interface {
+	OpenTerminal(ctx context.Context, s SessionRef, cols, rows int) (TerminalStream, error)
 }
 
 const terminalPrompts = "terminal-prompts"
@@ -39,6 +73,21 @@ func (a *App) openAgentTerminal(ctx context.Context, id string, ch state.Channel
 		return &state.Rejection{Code: "busy", Message: "another device is using this terminal"}
 	}
 	defer a.terminalViewers.Delete(id)
+	var native bool
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		native = s.GetNativeTerminal()
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !native {
+		return a.openPluginTerminal(ctx, id, ch)
+	}
 	h, titles, err := a.startAgentTerminal(ctx, id)
 	if err != nil {
 		return err
@@ -48,6 +97,121 @@ func (a *App) openAgentTerminal(ctx context.Context, id string, ch state.Channel
 		defer titles.detached.Store(true)
 	}
 	return followTerminal(ctx, h, ch, titles)
+}
+
+func (a *App) openPluginTerminal(ctx context.Context, id string, ch state.Channel) error {
+	var sessionRef SessionRef
+	var l *lease
+	var streamer TerminalStreamer
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		if s.GetUnlisted() {
+			return invalid("session is archived")
+		}
+		if s.GetNativeTerminal() {
+			return invalid("session uses a native terminal")
+		}
+		acquired, _ := a.gens.tryAcquire(s.GetAgent())
+		if acquired == nil {
+			return &state.Rejection{Code: "unavailable", Message: "terminal agent unavailable"}
+		}
+		t, ok := as[TerminalStreamer](acquired.Agent)
+		if !ok {
+			acquired.release()
+			return invalid("session has no live terminal")
+		}
+		if err := mayUse(tx, s.GetAgent(), apppb.AgentUse_AGENT_USE_PERSON); err != nil {
+			acquired.release()
+			return err
+		}
+		r := ref(s)
+		if p, gone, err := a.provider(tx, s); err == nil && !gone {
+			r.Provider = p
+		}
+		l, streamer, sessionRef = acquired, t, r
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	defer l.release()
+	stream, err := streamer.OpenTerminal(ctx, sessionRef, 0, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = stream.Close() }()
+	a.terminalViewers.CompareAndSwap(id, false, true)
+	return followPluginTerminal(ctx, stream, ch)
+}
+
+func followPluginTerminal(ctx context.Context, stream TerminalStream, ch state.Channel) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ready := make(chan struct{})
+	var readyOnce sync.Once
+	var lastRunning atomic.Bool
+	lastRunning.Store(true)
+	input := make(chan error, 1)
+	go func() {
+		input <- receiveTerminal(ctx, ch, func(in *apppb.TerminalInput) error {
+			select {
+			case <-ready:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			switch act := in.Action.(type) {
+			case *apppb.TerminalInput_Data:
+				return stream.Write(ctx, act.Data)
+			case *apppb.TerminalInput_Size:
+				return stream.Resize(ctx, int(act.Size.Cols), int(act.Size.Rows))
+			case *apppb.TerminalInput_Stop:
+				return stream.Stop(ctx)
+			}
+			return nil
+		})
+	}()
+	output := make(chan error, 1)
+	outputDone := make(chan struct{})
+	go func() {
+		defer close(outputDone)
+		output <- stream.Stream(ctx, func(sc TerminalScreen) error {
+			if len(sc.Data) > MaxTerminalOutput {
+				return errors.New("terminal output too large")
+			}
+			lastRunning.Store(sc.Running)
+			readyOnce.Do(func() { close(ready) })
+			return sendScreen(ctx, ch, &apppb.TerminalScreen{
+				Data:    sc.Data,
+				Running: sc.Running,
+				Restart: sc.Restart,
+				Shell:   sc.Shell,
+			})
+		})
+	}()
+	select {
+	case <-ctx.Done():
+		<-outputDone
+		return context.Cause(ctx)
+	case err := <-input:
+		cancel()
+		<-outputDone
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	case err := <-output:
+		cancel()
+		if err != nil {
+			return err
+		}
+		if lastRunning.Load() {
+			return sendScreen(ctx, ch, &apppb.TerminalScreen{})
+		}
+		return nil
+	}
 }
 
 func (a *App) startAgentTerminal(ctx context.Context, id string) (*agentprocess.Held, *terminalTitleWatch, error) {

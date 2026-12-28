@@ -10,7 +10,7 @@ message TerminalOpen {
   bool start = 2;
   string terminal = 3;
   reserved 4;
-  // Attach to the native CLI of this project session.
+  // Attach to the native CLI or plugin-hosted live terminal of this session.
   bool native = 5;
 }
 message TerminalSize {

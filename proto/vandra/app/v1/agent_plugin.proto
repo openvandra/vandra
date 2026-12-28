@@ -72,6 +72,10 @@ import "vandra/app/v1/bridge.proto";
 //   account-transfer PluginAccountTransfer, PluginEmpty  capability "agent_account_switch"
 //   account-transfer-finish PluginAccountTransferFinish, capability "agent_account_switch"
 //                     PluginEmpty
+//   terminal-attach PluginTerminalAttach, PluginEmpty    capability "terminal_stream"
+//   terminal-input  PluginTerminalInput, PluginEmpty     capability "terminal_stream"
+//   terminal-resize PluginTerminalResize, PluginEmpty    capability "terminal_stream"
+//   terminal-stop   PluginTerminalStop, PluginEmpty      capability "terminal_stream"
 //
 // A plugin answers "initialize", "turn", "transcript", "read", "stream",
 // "history" and "detach" whatever it declares. examples/agent-plugin is one
@@ -1048,4 +1052,43 @@ message PluginAccountTransferFinish {
 message PluginTurnResult {
   // True only after the agent confirms the model's default effort.
   bool effort_reset = 1;
+}
+
+// "terminal_stream" lets a plugin expose a live interactive terminal for a
+// conversation session alongside its structured chat turns. "terminal-attach"
+// stays open while the viewer is attached, pushing bounded screen chunks (at
+// most 64 KiB each) back through "output/terminal" so the Node applies
+// backpressure naturally. Canceling "terminal-attach" detaches the viewer
+// without stopping the underlying session; "terminal-stop" explicitly stops
+// the terminal process.
+message PluginTerminalAttach {
+  // out identifies this terminal attachment for reverse "output/terminal"
+  // calls and for terminal-input, terminal-resize and terminal-stop calls.
+  string out = 1;
+  PluginSessionRef session = 2;
+  uint32 cols = 3;
+  uint32 rows = 4;
+}
+
+message PluginTerminalInput {
+  string out = 1;
+  bytes data = 2;
+}
+
+message PluginTerminalResize {
+  string out = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+}
+
+message PluginTerminalStop {
+  string out = 1;
+}
+
+message PluginTerminalOutput {
+  string out = 1;
+  bytes data = 2;
+  bool running = 3;
+  bool restart = 4;
+  string shell = 5;
 }

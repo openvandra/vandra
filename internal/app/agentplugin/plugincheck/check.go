@@ -170,6 +170,61 @@ func (c *check) run(ctx context.Context) {
 		}
 	}
 	c.history(ctx, s)
+	c.terminalStream(ctx, s)
+}
+
+func (c *check) terminalStream(ctx context.Context, s app.SessionRef) {
+	if !c.p.Declares(reflect.TypeFor[app.TerminalStreamer]()) {
+		c.r.skip("terminal_stream", "not declared")
+		return
+	}
+	streamCtx, cancel := context.WithTimeout(ctx, c.o.Timeout)
+	defer cancel()
+	stream, err := c.p.OpenTerminal(streamCtx, s, 80, 24)
+	if err != nil {
+		c.r.fail("terminal_stream", "open failed: %v", err)
+		return
+	}
+	defer func() { _ = stream.Close() }()
+	seen := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- stream.Stream(streamCtx, func(_ app.TerminalScreen) error {
+			select {
+			case seen <- struct{}{}:
+			default:
+			}
+			return nil
+		})
+	}()
+	select {
+	case <-seen:
+	case err := <-done:
+		if err != nil {
+			c.r.fail("terminal_stream", "ended before sending a screen: %v", err)
+		} else {
+			c.r.fail("terminal_stream", "ended before sending a screen")
+		}
+		return
+	case <-streamCtx.Done():
+		c.r.fail("terminal_stream", "no screen within %s", c.o.Timeout)
+		return
+	}
+	if err := stream.Resize(streamCtx, 100, 30); err != nil {
+		c.r.fail("terminal_stream", "resize failed: %v", err)
+		return
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil && !errors.Is(err, context.Canceled) {
+			c.r.fail("terminal_stream", "detach failed: %v", err)
+			return
+		}
+		c.r.ok("terminal_stream", "attached, resized, and detached cleanly")
+	case <-time.After(cancelWait):
+		c.r.fail("terminal_stream", "did not detach within %s after cancel", cancelWait)
+	}
 }
 
 // running watches the plugin a little longer for stopping by itself, and

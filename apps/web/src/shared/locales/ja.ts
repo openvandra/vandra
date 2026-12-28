@@ -99,6 +99,7 @@ export const ja = {
   "joining.inactive": "無効：もう一度保存してください",
   "joining.entry": "項目 {number}",
   "joining.invalidRow": "{row} 行目の {field} を確認してください",
+  "terminal.agent": "エージェントターミナル",
   "terminal.new": "新しいターミナル",
   "terminal.number": "ターミナル {number}",
   "terminal.closed": "シェル終了",

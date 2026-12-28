@@ -1,7 +1,7 @@
 import { CommandLineIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { Remote } from "@openvandra/keywire/state";
-import { newId, openWorkspaceTerminal } from "@vandra/app";
+import { newId, openTerminal, openWorkspaceTerminal } from "@vandra/app";
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { BrowserPage, useBrowser } from "@/components/browser";
 import { toast } from "@/components/ui/toast";
@@ -95,7 +95,47 @@ function terminalPage(
   return page;
 }
 
-export function useTerminalStart(client: Remote, session: string | undefined, browser: Browser) {
+export function agentTerminalPage(
+  client: Remote,
+  session: string,
+  update?: (page: BrowserPage) => void,
+): BrowserPage {
+  let title = t("terminal.agent");
+  const connect = () => openTerminal(client, { session, native: true });
+  const page: BrowserPage = {
+    id: `agent-terminal:${session}`,
+    title,
+    icon,
+    toolbar: false,
+    content: {
+      type: "custom",
+      element: (
+        <Suspense>
+          <SessionTerminal
+            key={`agent:${session}`}
+            connect={connect}
+            native
+            onScreen={(screen) => {
+              const label = t("terminal.agent");
+              const next = screen.running ? label : `${label} · ${t("command.exited")}`;
+              if (next === title) return;
+              title = next;
+              update?.({ ...page, title });
+            }}
+          />
+        </Suspense>
+      ),
+    },
+  };
+  return page;
+}
+
+export function useTerminalStart(
+  client: Remote,
+  session: string | undefined,
+  browser: Browser,
+  liveAgentTerminal = false,
+) {
   const [list, setList] = useState<{ client: Remote; session: string; items: Shell[] }>();
   useEffect(() => {
     if (!session) return;
@@ -119,9 +159,21 @@ export function useTerminalStart(client: Remote, session: string | undefined, br
       channel?.end();
     };
   }, [client, session]);
+  const agentAction =
+    session && liveAgentTerminal
+      ? [
+          {
+            id: "agent-terminal",
+            label: t("terminal.agent"),
+            icon,
+            onSelect: () => browser.navigate(agentTerminalPage(client, session, browser.update)),
+          },
+        ]
+      : [];
   return {
     actions: session
       ? [
+          ...agentAction,
           {
             id: "new-terminal",
             label: t("terminal.new"),
@@ -131,11 +183,13 @@ export function useTerminalStart(client: Remote, session: string | undefined, br
           },
         ]
       : [],
-    pages:
-      session && list?.client === client && list.session === session
+    pages: [
+      ...(session && liveAgentTerminal ? [agentTerminalPage(client, session, browser.update)] : []),
+      ...(session && list?.client === client && list.session === session
         ? list.items.map(({ id, number }) =>
             terminalPage(client, session, id, browser.update, number),
           )
-        : [],
+        : []),
+    ],
   };
 }

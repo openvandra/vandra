@@ -68,6 +68,7 @@ type Plugin struct {
 	signIns        sync.Map // out id → func(app.SignInChallenge) error
 	accountSignIns sync.Map // out id → func(context.Context, app.SignInChallenge) (string, error)
 	bridges        sync.Map // out id → func(*apppb.BridgeEvent) error
+	terminals      sync.Map // out id → *pluginTerminal
 	nextOut        atomic.Int64
 }
 
@@ -360,6 +361,8 @@ func declares(info *apppb.PluginInfo, c reflect.Type) bool {
 	switch c {
 	case reflect.TypeFor[app.TerminalNamer]():
 		return has(capTerminalTitle)
+	case reflect.TypeFor[app.TerminalStreamer]():
+		return has(capTerminalStream)
 	case reflect.TypeFor[app.TerminalAgent]():
 		return info.GetTerminalProgram() != ""
 	case reflect.TypeFor[app.SessionModelSource]():
@@ -987,6 +990,19 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, fmt.Errorf("agentplugin: no limits for %q", in.GetOut())
 		}
 		return nil, v.(served).limits(ctx, in.GetWindows())
+	case "output/terminal":
+		var in apppb.PluginTerminalOutput
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		if len(in.GetData()) > app.MaxTerminalOutput || len(in.GetShell()) > maxTerminalShellName {
+			return nil, errors.New("agentplugin: terminal output exceeds limit")
+		}
+		v, ok := p.terminals.Load(in.GetOut())
+		if !ok {
+			return nil, fmt.Errorf("agentplugin: no terminal open as %q", in.GetOut())
+		}
+		return &apppb.PluginEmpty{}, v.(*pluginTerminal).deliver(&in)
 	}
 	return nil, fmt.Errorf("%w: %s", errNotFound, method)
 }

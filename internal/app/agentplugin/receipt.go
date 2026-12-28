@@ -120,7 +120,7 @@ func (g *receiptGate) end(ctx context.Context, err error) error {
 // receipt came first, or whether a call opened since had its id.
 func (p *Plugin) arrive(method string, params json.RawMessage, answered bool) (handler, error) {
 	switch method {
-	case "output/sign-in", "output/account-sign-in", "output/bridge", "output/bridge-limits":
+	case "output/sign-in", "output/account-sign-in", "output/bridge", "output/bridge-limits", "output/terminal":
 		return p.handle, nil
 	}
 	if !strings.HasPrefix(method, "output/") {

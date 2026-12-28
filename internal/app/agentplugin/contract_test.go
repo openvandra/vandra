@@ -346,6 +346,13 @@ func nodeCalls(t *testing.T) []string {
 	_ = p.AccountDelete(ctx, "p")
 	_ = p.AccountTransfer(ctx, "n", "a", "b")
 	_ = p.AccountTransferFinish(ctx, "n", "a", "b", true)
+	if term, err := p.OpenTerminal(ctx, s, 80, 24); err == nil {
+		_ = term.Stream(ctx, func(app.TerminalScreen) error { return nil })
+		_ = term.Write(ctx, []byte("hi"))
+		_ = term.Resize(ctx, 100, 30)
+		_ = term.Stop(ctx)
+		_ = term.Close()
+	}
 	return append(w.near.calls("node-calls"), w.far.calls("plugin-calls")...)
 }
 
@@ -376,7 +383,7 @@ func pluginCalls(t *testing.T) []string {
 	}
 	_, err := p.output(ctx, &opened{out: &recorded{}}, "output/alive", nil)
 	known("output/alive", err)
-	for _, m := range []string{"output/sign-in", "output/account-sign-in", "output/bridge", "output/bridge-limits", "woke", "settled", "prune/tasked"} {
+	for _, m := range []string{"output/sign-in", "output/account-sign-in", "output/bridge", "output/bridge-limits", "output/terminal", "woke", "settled", "prune/tasked"} {
 		_, err := p.handle(ctx, m, nil)
 		known(m, err)
 	}

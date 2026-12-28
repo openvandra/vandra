@@ -98,6 +98,7 @@ export const ko = {
   "joining.inactive": "활성화되지 않음 — 다시 저장하세요",
   "joining.entry": "항목 {number}",
   "joining.invalidRow": "{row}행의 {field} 확인",
+  "terminal.agent": "에이전트 터미널",
   "terminal.new": "새 터미널",
   "terminal.number": "터미널 {number}",
   "terminal.closed": "셸 종료됨",

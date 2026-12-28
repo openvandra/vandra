@@ -100,6 +100,7 @@ export const en = {
   "joining.inactive": "Not active — save again",
   "joining.entry": "Entry {number}",
   "joining.invalidRow": "Check {field} in row {row}",
+  "terminal.agent": "Agent terminal",
   "terminal.new": "New terminal",
   "terminal.number": "Terminal {number}",
   "terminal.closed": "Shell closed",
