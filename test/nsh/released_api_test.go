@@ -78,9 +78,21 @@ var passed = map[string]bool{
 // webOnly are methods newer than some released Node that packages/app sends
 // for the web client, which a Node serves itself, by the function that does.
 var webOnly = map[string]string{
-	"provider.signIn":         "signInProvider",
-	"session.archiveLeaf":     ".archiveLeaf(",
-	"session.archiveReviewed": ".archiveReviewed(",
+	"project.listSkillOverrides": "listProjectSkillOverrides",
+	"project.setSkillOverrides":  "setProjectSkillOverrides",
+	"skill.adopt":                "adoptSkill",
+	"skill.delete":               "deleteSkill",
+	"skill.discover":             "discoverSkills",
+	"skill.importGit":            "importGitSkills",
+	"skill.list":                 "listSkills",
+	"skill.save":                 "saveSkill",
+	"skill.searchRegistry":       "searchSkillRegistry",
+	"skill.syncGit":              "syncGitSkill",
+	"skillSettings.get":          "getSkillSettings",
+	"skillSettings.save":         "saveSkillSettings",
+	"provider.signIn":            "signInProvider",
+	"session.archiveLeaf":        ".archiveLeaf(",
+	"session.archiveReviewed":    ".archiveReviewed(",
 }
 
 type sent struct{ file, kind, name string }
