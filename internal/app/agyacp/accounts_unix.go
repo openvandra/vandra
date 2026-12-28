@@ -50,22 +50,6 @@ var xdgVars = []string{
 	"XDG_STATE_HOME",
 }
 
-// homeSymlinks are top-level entries from the real home symlinked into an
-// added account's isolated HOME when present. Never includes .gemini or Library.
-var homeSymlinks = []string{
-	".ssh", ".gitconfig", ".git-credentials", ".gitignore_global", ".gnupg",
-	".npmrc", ".yarnrc", ".yarnrc.yml", ".bunfig.toml", ".nvm", ".fnm", ".volta", ".bun",
-	".netrc", ".pypirc", ".curlrc", ".docker", ".kube", ".aws", ".m2", ".gradle",
-	".cargo", ".rustup", ".asdf", ".tool-versions",
-}
-
-// configSymlinks are subdirectories under ~/.config symlinked into an added
-// account's isolated ~/.config when present. Never includes gemini, antigravity,
-// google*, gcloud, or vandra.
-var configSymlinks = []string{
-	"git", "gh", "npm", "pnpm", "yarn", "pip", "uv", "mise", "go", "nix", "jj",
-}
-
 // AgentAccounts declares that this plugin supports local isolated accounts on
 // Linux and macOS.
 func (a *Agent) AgentAccounts() bool { return true }
@@ -181,7 +165,7 @@ func (a *Agent) runtimeLocked(ctx context.Context, id string) (*accountRuntime, 
 	if hook := a.onBeforeInit; hook != nil {
 		hook(id)
 	}
-	acctDir, acctHome, settingsDir, wrapperBin, err := a.prepareAccountHome(id, a.wrapOS == "darwin")
+	acctDir, acctHome, settingsDir, wrapperBin, err := a.prepareAccountHome(id, true)
 	if err != nil {
 		return nil, err
 	}
@@ -782,7 +766,7 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
-func (a *Agent) prepareAccountHome(id string, withDarwinWrappers bool) (acctDir, acctHome, settingsDir, wrapperBin string, err error) {
+func (a *Agent) prepareAccountHome(id string, withWrappers bool) (acctDir, acctHome, settingsDir, wrapperBin string, err error) {
 	acctDir, err = ensureDirChain(a.dir, "accounts", id)
 	if err != nil {
 		return "", "", "", "", err
@@ -791,22 +775,13 @@ func (a *Agent) prepareAccountHome(id string, withDarwinWrappers bool) (acctDir,
 	if err != nil {
 		return "", "", "", "", err
 	}
-	configDir, err := ensureDirChain(acctDir, "home", ".config")
-	if err != nil {
-		return "", "", "", "", err
-	}
 	acctHome = filepath.Join(acctDir, "home")
-
-	if err := syncSymlinkList(a.realHome, acctHome, homeSymlinks); err != nil {
-		return "", "", "", "", err
-	}
-	realConfig := filepath.Join(a.realHome, ".config")
-	if err := syncSymlinkList(realConfig, configDir, configSymlinks); err != nil {
+	if err := a.syncToolLinks(acctHome); err != nil {
 		return "", "", "", "", err
 	}
 
-	if withDarwinWrappers {
-		wrapperBin, err = a.prepareDarwinWrappers(acctDir)
+	if withWrappers {
+		wrapperBin, err = a.prepareGitWrappers(acctDir)
 		if err != nil {
 			return "", "", "", "", err
 		}
@@ -862,48 +837,6 @@ func verifyRealDirChain(base string, parts ...string) (bool, error) {
 	return true, nil
 }
 
-func syncSymlinkList(srcDir, dstDir string, names []string) error {
-	for _, name := range names {
-		src := filepath.Join(srcDir, name)
-		dst := filepath.Join(dstDir, name)
-		_, srcErr := os.Lstat(src)
-		srcExists := srcErr == nil
-		if srcErr != nil && !errors.Is(srcErr, os.ErrNotExist) {
-			continue
-		}
-		fi, dstErr := os.Lstat(dst)
-		if !srcExists {
-			if dstErr == nil && fi.Mode()&os.ModeSymlink != 0 {
-				_ = os.Remove(dst)
-			}
-			continue
-		}
-		if errors.Is(dstErr, os.ErrNotExist) {
-			if err := os.Symlink(src, dst); err != nil && !errors.Is(err, os.ErrExist) {
-				return err
-			}
-			continue
-		}
-		if dstErr != nil {
-			return dstErr
-		}
-		if fi.Mode()&os.ModeSymlink == 0 {
-			// Real file or directory created inside the isolated home: leave untouched.
-			continue
-		}
-		target, err := os.Readlink(dst)
-		if err != nil || target != src {
-			if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			if err := os.Symlink(src, dst); err != nil && !errors.Is(err, os.ErrExist) {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 func (a *Agent) accountEnv(acctHome, wrapperBin string) []string {
 	type entry struct {
 		key, val string
@@ -957,7 +890,6 @@ func (a *Agent) accountEnv(acctHome, wrapperBin string) []string {
 			set(key, target)
 		}
 	}
-	setIfUnsetAndExists("GIT_CONFIG_GLOBAL", filepath.Join(a.realHome, ".gitconfig"))
 	setIfUnsetAndExists("NPM_CONFIG_USERCONFIG", filepath.Join(a.realHome, ".npmrc"))
 	setIfUnsetAndExists("NPM_CONFIG_CACHE", filepath.Join(a.realHome, ".npm"))
 	setIfUnsetAndExists("GOPATH", filepath.Join(a.realHome, "go"))
@@ -993,7 +925,9 @@ func (a *Agent) accountEnv(acctHome, wrapperBin string) []string {
 	return out
 }
 
-func (a *Agent) prepareDarwinWrappers(acctDir string) (string, error) {
+// Git matches gitdir:~/ patterns against the repository's absolute path.
+// Linking the config alone cannot restore that prefix on either platform.
+func (a *Agent) prepareGitWrappers(acctDir string) (string, error) {
 	binDir, err := ensureRealDirPath(acctDir, "bin")
 	if err != nil {
 		return "", err

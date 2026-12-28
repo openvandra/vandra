@@ -218,7 +218,7 @@ func TestPrepareAccountHomeRejectsSymlinks(t *testing.T) {
 	})
 }
 
-func TestSymlinkAllowlistReadlinkAndSafeDelete(t *testing.T) {
+func TestToolLinksRepairAndSafeDelete(t *testing.T) {
 	realHome := t.TempDir()
 	pluginDir := t.TempDir()
 	id := uri.NewID().String()
@@ -249,7 +249,6 @@ func TestSymlinkAllowlistReadlinkAndSafeDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Allowlisted entries are symlinked to realHome.
 	for _, rel := range []string{".gitconfig", ".ssh", filepath.Join(".config", "gh")} {
 		got, err := os.Readlink(filepath.Join(acctHome, rel))
 		want := filepath.Join(realHome, rel)
@@ -268,15 +267,8 @@ func TestSymlinkAllowlistReadlinkAndSafeDelete(t *testing.T) {
 		t.Fatalf("Library must not exist: %v", err)
 	}
 
-	// GIT_CONFIG_GLOBAL is set only when $REAL_HOME/.gitconfig exists.
-	envWithGit := a.accountEnv(acctHome, "")
-	if got := envValue(envWithGit, "GIT_CONFIG_GLOBAL"); got != sentinelFile {
-		t.Fatalf("GIT_CONFIG_GLOBAL = %q, want %q", got, sentinelFile)
-	}
-	noGitHome := t.TempDir()
-	aNoGit, _ := newTestAgent(t, t.TempDir(), noGitHome, fakeOptions(t, googleTier), fakeCLIConfig{})
-	if got := envValue(aNoGit.accountEnv(acctHome, ""), "GIT_CONFIG_GLOBAL"); got != "" {
-		t.Fatalf("GIT_CONFIG_GLOBAL set without .gitconfig: %q", got)
+	if _, present := envLookup(a.accountEnv(acctHome, ""), "GIT_CONFIG_GLOBAL"); present {
+		t.Fatal("added account overrides Git's global config discovery")
 	}
 
 	// Poison a symlink target; prepareAccountHome must repair it via Readlink.
