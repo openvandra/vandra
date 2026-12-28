@@ -10,13 +10,15 @@ import type { AgentAccount, AgentOwnProvider, Command, CommandPort, CompactBound
 import { file_vandra_app_v1_app } from "./app_pb.ts";
 import type { BridgeEvent, BridgeTurn, ExitAttestation } from "./bridge_pb.ts";
 import { file_vandra_app_v1_bridge } from "./bridge_pb.ts";
+import type { McpTransport } from "./mcp_servers_pb.ts";
+import { file_vandra_app_v1_mcp_servers } from "./mcp_servers_pb.ts";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file vandra/app/v1/agent_plugin.proto.
  */
 export const file_vandra_app_v1_agent_plugin: GenFile = /*@__PURE__*/
-  fileDesc("CiB2YW5kcmEvYXBwL3YxL2FnZW50X3BsdWdpbi5wcm90bxINdmFuZHJhLmFwcC52MSJ1ChBQbHVnaW5Jbml0aWFsaXplEhAKCHByb3RvY29sGAEgASgNEgsKA2RpchgCIAEoCRIPCgdwcm9ncmFtGAMgASgJEgwKBHBhdGgYBCADKAkSDwoHdmVyc2lvbhgFIAEoCRISCgpsZWdhY3lfaWRzGAYgAygJIqEDCgpQbHVnaW5JbmZvEhAKCHByb3RvY29sGAEgASgNEhQKDGNhcGFiaWxpdGllcxgCIAMoCRIzCgtwZXJtaXNzaW9ucxgDIAMoCzIeLnZhbmRyYS5hcHAudjEuUGVybWlzc2lvbkxldmVsEg4KBnJlc3VtZRgEIAEoCRIZChFwcm92aWRlcl9kaWFsZWN0cxgHIAMoCRIWCg5jbGF1ZGVfYWNjb3VudBgIIAEoCBIUCgxpbmxpbmVfZmlsZXMYBiABKAgSIgoaYnJpZGdlX2dsb2JhbF9pbnN0cnVjdGlvbnMYCSABKAgSGAoQdGVybWluYWxfcHJvZ3JhbRgKIAEoCRIcChR0ZXJtaW5hbF9wcm9tcHRfZmxhZxgLIAEoCRIcChR0ZXJtaW5hbF9yZXN1bWVfZmxhZxgMIAEoCRISCgpwbHVnaW5fZ2VuGA0gASgMEhMKC2VuZ2luZV9yb290GA4gASgJEhYKDmFnZW50X2FjY291bnRzGA8gASgIEhwKFGFnZW50X2FjY291bnRfc3dpdGNoGBAgASgISgQIBRAGIg0KC1BsdWdpbkVtcHR5IrADChBQbHVnaW5TZXNzaW9uUmVmEgoKAmlkGAEgASgJEgsKA2N3ZBgCIAEoCRIOCgZuYXRpdmUYAyABKAkSEQoJZm9ya19mcm9tGAQgASgJEg8KB2ZvcmtfYXQYBSABKAkSEgoKcGVybWlzc2lvbhgGIAEoCRINCgVtb2RlbBgHIAEoCRIOCgZlZmZvcnQYCCABKAkSLwoIcHJvdmlkZXIYCSABKAsyHS52YW5kcmEuYXBwLnYxLlBsdWdpblByb3ZpZGVyEgwKBHR1cm4YCiABKAkSKAoFdG9vbHMYCyADKAsyGS52YW5kcmEuYXBwLnYxLlBsdWdpblRvb2wSDwoHcmV3aW5kcxgMIAEoDRITCgtuYXRpdmVfdHVybhgNIAEoCRIaChJjbGF1ZGVfYXV0b19tZW1vcnkYDiABKAkSDwoHcmVjZWlwdBgPIAEoCRIUCgxpZGxlX2NvbXBhY3QYECABKAgSHgoWaWRsZV9jb21wYWN0X3RocmVzaG9sZBgRIAEoAxIUCgxjdXN0b21fbW9kZWwYEiABKAgSFAoMcmVzZXRfZWZmb3J0GBMgASgIIswBCg5QbHVnaW5Qcm92aWRlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEikKBGtpbmQYAyABKA4yGy52YW5kcmEuYXBwLnYxLlByb3ZpZGVyS2luZBIPCgdkaWFsZWN0GAggASgJEhAKCGJhc2VfdXJsGAUgASgJEhMKC3NlY3JldF9maWxlGAYgASgJEg4KBm1vZGVscxgHIAMoCRIWCg5jb250ZXh0X3dpbmRvdxgJIAEoAxIPCgdicmlkZ2VkGAogASgISgQIBBAFIj8KClBsdWdpblRvb2wSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIOCgZzY2hlbWEYAyABKAkiVgoKUGx1Z2luRmlsZRIMCgRuYW1lGAEgASgJEhIKCm1lZGlhX3R5cGUYAiABKAkSDAoEc2l6ZRgDIAEoAxIMCgRwYXRoGAQgASgJEgoKAmF0GAUgASgNIkYKDFBsdWdpblByb21wdBIMCgR0ZXh0GAEgASgJEigKBWZpbGVzGAIgAygLMhkudmFuZHJhLmFwcC52MS5QbHVnaW5GaWxlIngKClBsdWdpblR1cm4SCwoDb3V0GAEgASgJEjAKB3Nlc3Npb24YAiABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpblNlc3Npb25SZWYSKwoGcHJvbXB0GAMgASgLMhsudmFuZHJhLmFwcC52MS5QbHVnaW5Qcm9tcHQiMgoUUGx1Z2luVHJhbnNjcmlwdFBhcnQSDAoEcGF0aBgBIAEoCRIMCgRzaXplGAIgASgDIlUKEFBsdWdpblRyYW5zY3JpcHQSMwoGY29waWVkGAEgAygLMiMudmFuZHJhLmFwcC52MS5QbHVnaW5UcmFuc2NyaXB0UGFydBIMCgRwYXRoGAIgASgJIsEBCgpQbHVnaW5SZWFkEisKBXJhbmdlGAEgASgLMhoudmFuZHJhLmFwcC52MS5QbHVnaW5SYW5nZUgAEisKBWxpbmVzGAIgASgLMhoudmFuZHJhLmFwcC52MS5QbHVnaW5MaW5lc0gAEg8KB3Byb2plY3QYAyABKAgSLgoFbWV0ZXIYBCABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpbk1ldGVyU3RhdGUSDgoGaW1hZ2VzGAUgASgIQggKBnNvdXJjZSJbCgtQbHVnaW5SYW5nZRIMCgRwYXRoGAEgASgJEgwKBGZyb20YAiABKAMSCgoCdG8YAyABKAMSEQoJbWF4X2xpbmVzGAQgASgNEhEKCW1heF9ieXRlcxgFIAEoAyIcCgtQbHVnaW5MaW5lcxINCgVsaW5lcxgBIAMoDCIhChBQbHVnaW5NZXRlclN0YXRlEg0KBXN0YXRlGAEgASgMIi8KEFBsdWdpblJlYWRSZXN1bHQSDAoEcmVhZBgBIAEoDBINCgVzdGF0ZRgCIAEoDCKaAQoMUGx1Z2luU3RyZWFtEikKBXJhbmdlGAEgASgLMhoudmFuZHJhLmFwcC52MS5QbHVnaW5SYW5nZRIPCgdwcm9qZWN0GAIgASgIEi4KBW1ldGVyGAMgASgLMh8udmFuZHJhLmFwcC52MS5QbHVnaW5NZXRlclN0YXRlEg4KBmltYWdlcxgEIAEoCBIOCgZ3aW5kb3cYBSABKA0iOgoLUGx1Z2luQ2h1bmsSDgoGc3RyZWFtGAEgASgDEgwKBHJlYWQYAiABKAwSDQoFc3RhdGUYAyABKAwiLgoMUGx1Z2luQ3JlZGl0Eg4KBnN0cmVhbRgBIAEoAxIOCgZjaHVua3MYAiABKA0iPwoPUGx1Z2luTGluZXNSZWFkEiwKBWxpbmVzGAEgAygLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5MaW5lUmVhZCJ8Cg5QbHVnaW5MaW5lUmVhZBIMCgRzaXplGAEgASgDEiIKBWl0ZW1zGAIgAygLMhMudmFuZHJhLmFwcC52MS5JdGVtEikKBXVzYWdlGAMgAygLMhoudmFuZHJhLmFwcC52MS5QbHVnaW5Vc2FnZRINCgV0aXRsZRgEIAEoCSIlChRQbHVnaW5IaXN0b3J5UmVxdWVzdBINCgVsaW1pdBgBIAEoDSJcCgpQbHVnaW5QYXN0Eg4KBm5hdGl2ZRgBIAEoCRILCgNjd2QYAiABKAkSDQoFdGl0bGUYAyABKAkSEgoKdXBkYXRlZF9tcxgEIAEoAxIOCgZicmFuY2gYBSABKAkiPAoNUGx1Z2luSGlzdG9yeRIrCghzZXNzaW9ucxgBIAMoCzIZLnZhbmRyYS5hcHAudjEuUGx1Z2luUGFzdCJsCgxQbHVnaW5Nb2RlbHMSJAoGbW9kZWxzGAEgAygLMhQudmFuZHJhLmFwcC52MS5Nb2RlbBI2Cg1vd25fcHJvdmlkZXJzGAIgAygLMh8udmFuZHJhLmFwcC52MS5BZ2VudE93blByb3ZpZGVyIjoKDlBsdWdpbkNvbW1hbmRzEigKCGNvbW1hbmRzGAEgAygLMhYudmFuZHJhLmFwcC52MS5Db21tYW5kInUKDVBsdWdpbkFjY291bnQSLAoHYWNjb3VudBgBIAEoCzIbLnZhbmRyYS5hcHAudjEuQWdlbnRBY2NvdW50EjYKDHJlc3RyaWN0aW9ucxgCIAEoCzIgLnZhbmRyYS5hcHAudjEuQWdlbnRSZXN0cmljdGlvbnMibAoLUGx1Z2luU3RlZXISMAoHc2Vzc2lvbhgBIAEoCzIfLnZhbmRyYS5hcHAudjEuUGx1Z2luU2Vzc2lvblJlZhIrCgZwcm9tcHQYAiABKAsyGy52YW5kcmEuYXBwLnYxLlBsdWdpblByb21wdCJkCg1QbHVnaW5Db21wYWN0EhQKDGluc3RydWN0aW9ucxgDIAEoCRILCgNvdXQYASABKAkSMAoHc2Vzc2lvbhgCIAEoCzIfLnZhbmRyYS5hcHAudjEuUGx1Z2luU2Vzc2lvblJlZiI+ChBQbHVnaW5MZWRnZXJGaWxlEgwKBHBhdGgYASABKAkSDgoGbmF0aXZlGAIgASgJEgwKBG1haW4YAyABKAgiPgoMUGx1Z2luTGVkZ2VyEi4KBWZpbGVzGAEgAygLMh8udmFuZHJhLmFwcC52MS5QbHVnaW5MZWRnZXJGaWxlIo4BCgxQbHVnaW5Ub2tlbnMSDQoFaW5wdXQYASABKAMSEgoKY2FjaGVfcmVhZBgCIAEoAxITCgtjYWNoZV93cml0ZRgDIAEoAxIYChBjYWNoZV93cml0ZV9ob3VyGAQgASgDEg4KBm91dHB1dBgFIAEoAxIcChRjYWNoZV93cml0ZV91bnN0YXRlZBgGIAEoAyKeAgoLUGx1Z2luVXNhZ2USCgoCaWQYASABKAkSDQoFYXRfbXMYAiABKAMSEAoIcHJvdmlkZXIYAyABKAkSDQoFbW9kZWwYBCABKAkSCwoDY3dkGAUgASgJEisKBnRva2VucxgGIAEoCzIbLnZhbmRyYS5hcHAudjEuUGx1Z2luVG9rZW5zEhAKCHVucHJpY2VkGAcgASgIEhAKCHN1YmFnZW50GAggASgIEg4KBndpbmRvdxgJIAEoAxIPCgdjb250ZXh0GAogASgDEhEKCWNvbXBhY3RlZBgLIAEoCBIwCghib3VuZGFyeRgNIAEoCzIeLnZhbmRyYS5hcHAudjEuQ29tcGFjdEJvdW5kYXJ5Eg8KB3Rocm91Z2gYDCABKAkiGAoJUGx1Z2luT3V0EgsKA291dBgBIAEoCSJOCgpQbHVnaW5MaXZlEgsKA291dBgBIAEoCRIhCgRpdGVtGAIgASgLMhMudmFuZHJhLmFwcC52MS5JdGVtEhAKCHJlcGxhY2VzGAMgASgJIkEKCVBsdWdpbkFzaxILCgNvdXQYASABKAkSJwoHcmVxdWVzdBgCIAEoCzIWLnZhbmRyYS5hcHAudjEuUmVxdWVzdCJfCgxQbHVnaW5BbnN3ZXISDgoGb3B0aW9uGAEgASgJEg8KB21lc3NhZ2UYAiABKAkSLgoHYW5zd2VycxgDIAMoCzIdLnZhbmRyYS5hcHAudjEuUXVlc3Rpb25BbnN3ZXIiVQoKUGx1Z2luQmluZBILCgNvdXQYASABKAkSDgoGbmF0aXZlGAIgASgJEhgKEHByZXNlcnZlX2hpc3RvcnkYAyABKAgSEAoIcm9sbGJhY2sYBCABKAgiLQoNUGx1Z2luUmVjZWlwdBILCgNvdXQYASABKAkSDwoHcmVjZWlwdBgCIAEoCSIpCgtQbHVnaW5Nb3ZlZBILCgNvdXQYASABKAkSDQoFbGV2ZWwYAiABKAkiSgoRUGx1Z2luT3V0Q29tbWFuZHMSCwoDb3V0GAEgASgJEigKCGNvbW1hbmRzGAIgAygLMhYudmFuZHJhLmFwcC52MS5Db21tYW5kIoUBChBQbHVnaW5PdXRBY2NvdW50EgsKA291dBgBIAEoCRIsCgdhY2NvdW50GAIgASgLMhsudmFuZHJhLmFwcC52MS5BZ2VudEFjY291bnQSNgoMcmVzdHJpY3Rpb25zGAMgASgLMiAudmFuZHJhLmFwcC52MS5BZ2VudFJlc3RyaWN0aW9ucyJVCg5QbHVnaW5QbGFuUmVhZBISCgphZnRlcl90dXJuGAEgASgIEi8KCHByb3ZpZGVyGAIgASgLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5Qcm92aWRlciJaCgxQbHVnaW5MaW1pdHMSCwoDb3V0GAEgASgJEisKB3dpbmRvd3MYAiADKAsyGi52YW5kcmEuYXBwLnYxLkxpbWl0V2luZG93EhAKCGxhdGVyX21zGAMgASgDIkMKClBsdWdpbkNhbGwSCwoDb3V0GAEgASgJEgwKBGNhbGwYAiABKAkSDAoEdG9vbBgDIAEoCRIMCgRhcmdzGAQgASgJIiAKEFBsdWdpbkNhbGxSZXN1bHQSDAoEdGV4dBgBIAEoCSIsCgxQbHVnaW5DYW5jZWwSCgoCaWQYASABKAMSEAoIZGV0YWNoZWQYAiABKAgiTwoOUGx1Z2luUmVhdHRhY2gSCwoDb3V0GAEgASgJEjAKB3Nlc3Npb24YAiABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpblNlc3Npb25SZWYifwoVUGx1Z2luU3ViYWdlbnRSZXF1ZXN0EjAKB3Nlc3Npb24YASABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpblNlc3Npb25SZWYSDAoEY2FsbBgCIAEoCRISCgpzdGF0ZV9vbmx5GAMgASgIEhIKCm1vZGVsX29ubHkYBCABKAgiggEKFFBsdWdpblN1YmFnZW50UmVzdWx0EiIKBWl0ZW1zGAEgAygLMhMudmFuZHJhLmFwcC52MS5JdGVtEgoKAm9rGAIgASgIEisKBXN0YXRlGAMgASgOMhwudmFuZHJhLmFwcC52MS5TdWJhZ2VudFN0YXRlEg0KBW1vZGVsGAQgASgJItcBCgtQbHVnaW5TZXJ2ZRILCgNvdXQYASABKAkSDgoGY2FsbGVyGAIgASgJEi8KCHByb3ZpZGVyGAMgASgLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5Qcm92aWRlchInCgR0dXJuGAQgASgLMhkudmFuZHJhLmFwcC52MS5CcmlkZ2VUdXJuEg8KB3Nlc3Npb24YBSABKAkSEAoIZ3JhbnRfaWQYBiABKAkSLgoGYXR0ZXN0GAcgASgLMh4udmFuZHJhLmFwcC52MS5FeGl0QXR0ZXN0YXRpb24iLwoNUGx1Z2luUmVsZWFzZRIPCgdzZXNzaW9uGAEgASgJEg0KBWVuZGVkGAIgASgIIksKEVBsdWdpbkJyaWRnZUV2ZW50EgsKA291dBgBIAEoCRIpCgVldmVudBgCIAEoCzIaLnZhbmRyYS5hcHAudjEuQnJpZGdlRXZlbnQiJAoPUGx1Z2luSW5zdGFsbGVkEhEKCWluc3RhbGxlZBgBIAEoCSJGChRQbHVnaW5PdXRzaWRlU2Vzc2lvbhIOCgZuYXRpdmUYASABKAkSDAoEYnVzeRgCIAEoCBIQCgh0ZXJtaW5hbBgDIAEoCCJGCg1QbHVnaW5PdXRzaWRlEjUKCHNlc3Npb25zGAEgAygLMiMudmFuZHJhLmFwcC52MS5QbHVnaW5PdXRzaWRlU2Vzc2lvbiIgCg5QbHVnaW5UYWtlT3ZlchIOCgZuYXRpdmUYASABKAkiNQoRUGx1Z2luTGl2ZVNlc3Npb24SDgoGbmF0aXZlGAEgASgJEhAKCHNpbmNlX21zGAIgASgDInUKGlBsdWdpbkNvbW1hbmRPdXRwdXRSZXF1ZXN0EjAKB3Nlc3Npb24YASABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpblNlc3Npb25SZWYSDAoEdGFzaxgCIAEoCRIKCgJhdBgDIAEoAxILCgNtYXgYBCABKAUiWwoTUGx1Z2luQ29tbWFuZE91dHB1dBIMCgRkYXRhGAEgASgMEgoKAmF0GAIgASgDEgwKBHNpemUYAyABKAMSCgoCb2sYBCABKAgSEAoIc3RvcF9ydW4YBSABKAkiSAoSUGx1Z2luTGl2ZVNlc3Npb25zEjIKCHNlc3Npb25zGAEgAygLMiAudmFuZHJhLmFwcC52MS5QbHVnaW5MaXZlU2Vzc2lvbiLnAQoNUGx1Z2luUHJvY2VzcxIKCgJpZBgBIAEoCRILCgNwaWQYAiABKAMSFQoIcHJvdmlkZXIYAyABKAlIAIgBARIPCgdjYXJyaWVzGAQgASgIEg0KBXRhc2tzGAUgASgIEg0KBXdha2VzGAYgASgJEi8KB3dha2V1cHMYByADKAsyHi52YW5kcmEuYXBwLnYxLlNjaGVkdWxlZFdha2V1cBIUCgxtb3JlX3dha2V1cHMYCCABKA0SFQoNd2FrZXVwc19zdGFsZRgJIAEoCBIMCgRpZGxlGAogASgIQgsKCV9wcm92aWRlciIbCg1QbHVnaW5TZXR0bGVkEgoKAmlkGAEgASgJIhwKC1BsdWdpbkhvbGRzEg0KBWhvbGRzGAEgASgIIkIKD1BsdWdpblByb2Nlc3NlcxIvCglwcm9jZXNzZXMYASADKAsyHC52YW5kcmEuYXBwLnYxLlBsdWdpblByb2Nlc3MiHAoLUGx1Z2luQXdha2USDQoFYXdha2UYASABKAgiIAoNUGx1Z2luRG9ybWFudBIPCgdkb3JtYW50GAEgASgIIlIKEVBsdWdpbkZvbGxvd1dva2VuEgsKA291dBgBIAEoCRIwCgdzZXNzaW9uGAIgASgLMh8udmFuZHJhLmFwcC52MS5QbHVnaW5TZXNzaW9uUmVmIhgKClBsdWdpbldva2USCgoCaWQYASABKAkiHgoQUGx1Z2luUHJ1bmVRdWVyeRIKCgJpZBgBIAEoCSItCgxQbHVnaW5UYXNrZWQSDgoGdGFza2VkGAEgASgIEg0KBWtub3duGAIgASgIIhsKDFBsdWdpblNpZ25JbhILCgNvdXQYASABKAkiUwoVUGx1Z2luU2lnbkluQ2hhbGxlbmdlEgsKA291dBgBIAEoCRILCgN1cmwYAiABKAkSDAoEY29kZRgDIAEoCRISCgpleHBpcmVzX21zGAQgASgDIjgKElBsdWdpblNpZ25JblJlc3VsdBIRCglzaWduZWRfaW4YASABKAgSDwoHcHJvYmxlbRgCIAEoCSI/ChpQbHVnaW5UZXJtaW5hbFRpdGxlUmVxdWVzdBILCgNwaWQYASABKAMSFAoMY29udmVyc2F0aW9uGAIgASgJIjoKE1BsdWdpblRlcm1pbmFsVGl0bGUSFAoMY29udmVyc2F0aW9uGAEgASgJEg0KBXRpdGxlGAIgASgJIlwKFFBsdWdpbkNvbnRleHRXaW5kb3dzEjMKB2VudHJpZXMYASADKAsyIi52YW5kcmEuYXBwLnYxLlBsdWdpbkNvbnRleHRXaW5kb3cSDwoHd2luZG93cxgCIAMoAyKsAQoTUGx1Z2luQ29udGV4dFdpbmRvdxIQCghwcm92aWRlchgBIAEoCRINCgVtb2RlbBgCIAEoCRIWCg5yZXBvcnRlZF9tb2RlbBgDIAEoCRIXCg9wcm92aWRlcl93aW5kb3cYBCABKAMSFwoPcmVwb3J0ZWRfd2luZG93GAUgASgDEhYKDmNhdGFsb2dfd2luZG93GAYgASgDEhIKCnNlc3Npb25faWQYByABKAkiYAoRUGx1Z2luU3RvcENvbW1hbmQSMAoHc2Vzc2lvbhgBIAEoCzIfLnZhbmRyYS5hcHAudjEuUGx1Z2luU2Vzc2lvblJlZhIMCgR0YXNrGAIgASgJEgsKA3J1bhgDIAEoCSJcChlQbHVnaW5Db21tYW5kUG9ydHNSZXF1ZXN0EjAKB3Nlc3Npb24YASABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpblNlc3Npb25SZWYSDQoFdGFza3MYAiADKAkiPwoSUGx1Z2luQ29tbWFuZFBvcnRzEikKBXBvcnRzGAEgAygLMhoudmFuZHJhLmFwcC52MS5Db21tYW5kUG9ydCIkChBQbHVnaW5BY2NvdW50UmVmEhAKCHByb3ZpZGVyGAEgASgJIjgKElBsdWdpbkFjY291bnRQcm9iZRIQCghwcm92aWRlchgBIAEoCRIQCghkaXNjb3ZlchgCIAEoCCK6AQoYUGx1Z2luQWNjb3VudFByb2JlUmVzdWx0EiwKB2FjY291bnQYASABKAsyGy52YW5kcmEuYXBwLnYxLkFnZW50QWNjb3VudBI2CgxyZXN0cmljdGlvbnMYAiABKAsyIC52YW5kcmEuYXBwLnYxLkFnZW50UmVzdHJpY3Rpb25zEhIKCnNpZ25lZF9vdXQYAyABKAgSJAoGbW9kZWxzGAQgAygLMhQudmFuZHJhLmFwcC52MS5Nb2RlbCJMChNQbHVnaW5BY2NvdW50U2lnbkluEgsKA291dBgBIAEoCRIQCghwcm92aWRlchgCIAEoCRIWCg5leHBlY3RlZF9lbWFpbBgDIAEoCSIgChBQbHVnaW5TaWduSW5Db2RlEgwKBGNvZGUYASABKAki5QEKGVBsdWdpbkFjY291bnRTaWduSW5SZXN1bHQSEQoJc2lnbmVkX2luGAEgASgIEg8KB3Byb2JsZW0YAiABKAkSLAoHYWNjb3VudBgDIAEoCzIbLnZhbmRyYS5hcHAudjEuQWdlbnRBY2NvdW50EjYKDHJlc3RyaWN0aW9ucxgEIAEoCzIgLnZhbmRyYS5hcHAudjEuQWdlbnRSZXN0cmljdGlvbnMSJAoGbW9kZWxzGAUgAygLMhQudmFuZHJhLmFwcC52MS5Nb2RlbBIYChB2ZXJpZmljYXRpb25fdXJsGAYgASgJIlMKFVBsdWdpbkFjY291bnRUcmFuc2ZlchIOCgZuYXRpdmUYASABKAkSFQoNZnJvbV9wcm92aWRlchgCIAEoCRITCgt0b19wcm92aWRlchgDIAEoCSJpChtQbHVnaW5BY2NvdW50VHJhbnNmZXJGaW5pc2gSDgoGbmF0aXZlGAEgASgJEhUKDWZyb21fcHJvdmlkZXIYAiABKAkSEwoLdG9fcHJvdmlkZXIYAyABKAkSDgoGY29tbWl0GAQgASgIIigKEFBsdWdpblR1cm5SZXN1bHQSFAoMZWZmb3J0X3Jlc2V0GAEgASgIQi1aK2dpdGh1Yi5jb20vb3BlbnZhbmRyYS92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_agent_manage, file_vandra_app_v1_app, file_vandra_app_v1_bridge]);
+  fileDesc("CiB2YW5kcmEvYXBwL3YxL2FnZW50X3BsdWdpbi5wcm90bxINdmFuZHJhLmFwcC52MSJ1ChBQbHVnaW5Jbml0aWFsaXplEhAKCHByb3RvY29sGAEgASgNEgsKA2RpchgCIAEoCRIPCgdwcm9ncmFtGAMgASgJEgwKBHBhdGgYBCADKAkSDwoHdmVyc2lvbhgFIAEoCRISCgpsZWdhY3lfaWRzGAYgAygJIqEDCgpQbHVnaW5JbmZvEhAKCHByb3RvY29sGAEgASgNEhQKDGNhcGFiaWxpdGllcxgCIAMoCRIzCgtwZXJtaXNzaW9ucxgDIAMoCzIeLnZhbmRyYS5hcHAudjEuUGVybWlzc2lvbkxldmVsEg4KBnJlc3VtZRgEIAEoCRIZChFwcm92aWRlcl9kaWFsZWN0cxgHIAMoCRIWCg5jbGF1ZGVfYWNjb3VudBgIIAEoCBIUCgxpbmxpbmVfZmlsZXMYBiABKAgSIgoaYnJpZGdlX2dsb2JhbF9pbnN0cnVjdGlvbnMYCSABKAgSGAoQdGVybWluYWxfcHJvZ3JhbRgKIAEoCRIcChR0ZXJtaW5hbF9wcm9tcHRfZmxhZxgLIAEoCRIcChR0ZXJtaW5hbF9yZXN1bWVfZmxhZxgMIAEoCRISCgpwbHVnaW5fZ2VuGA0gASgMEhMKC2VuZ2luZV9yb290GA4gASgJEhYKDmFnZW50X2FjY291bnRzGA8gASgIEhwKFGFnZW50X2FjY291bnRfc3dpdGNoGBAgASgISgQIBRAGIg0KC1BsdWdpbkVtcHR5IuUDChBQbHVnaW5TZXNzaW9uUmVmEgoKAmlkGAEgASgJEgsKA2N3ZBgCIAEoCRIOCgZuYXRpdmUYAyABKAkSEQoJZm9ya19mcm9tGAQgASgJEg8KB2ZvcmtfYXQYBSABKAkSEgoKcGVybWlzc2lvbhgGIAEoCRINCgVtb2RlbBgHIAEoCRIOCgZlZmZvcnQYCCABKAkSLwoIcHJvdmlkZXIYCSABKAsyHS52YW5kcmEuYXBwLnYxLlBsdWdpblByb3ZpZGVyEgwKBHR1cm4YCiABKAkSKAoFdG9vbHMYCyADKAsyGS52YW5kcmEuYXBwLnYxLlBsdWdpblRvb2wSDwoHcmV3aW5kcxgMIAEoDRITCgtuYXRpdmVfdHVybhgNIAEoCRIaChJjbGF1ZGVfYXV0b19tZW1vcnkYDiABKAkSDwoHcmVjZWlwdBgPIAEoCRIUCgxpZGxlX2NvbXBhY3QYECABKAgSHgoWaWRsZV9jb21wYWN0X3RocmVzaG9sZBgRIAEoAxIUCgxjdXN0b21fbW9kZWwYEiABKAgSFAoMcmVzZXRfZWZmb3J0GBMgASgIEjMKC21jcF9zZXJ2ZXJzGBQgAygLMh4udmFuZHJhLmFwcC52MS5QbHVnaW5NY3BTZXJ2ZXIigwIKD1BsdWdpbk1jcFNlcnZlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEi4KCXRyYW5zcG9ydBgDIAEoDjIbLnZhbmRyYS5hcHAudjEuTWNwVHJhbnNwb3J0Eg8KB2NvbW1hbmQYBCABKAkSDAoEYXJncxgFIAMoCRILCgN1cmwYBiABKAkSEwoLc2VjcmV0X2ZpbGUYByABKAkSFgoOc2VjcmV0X3ZlcnNpb24YCCABKAkSFgoOZGlzYWJsZWRfdG9vbHMYCSADKAkSGwoTc3RhcnR1cF90aW1lb3V0X3NlYxgKIAEoDRIYChBjYWxsX3RpbWVvdXRfc2VjGAsgASgNIswBCg5QbHVnaW5Qcm92aWRlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEikKBGtpbmQYAyABKA4yGy52YW5kcmEuYXBwLnYxLlByb3ZpZGVyS2luZBIPCgdkaWFsZWN0GAggASgJEhAKCGJhc2VfdXJsGAUgASgJEhMKC3NlY3JldF9maWxlGAYgASgJEg4KBm1vZGVscxgHIAMoCRIWCg5jb250ZXh0X3dpbmRvdxgJIAEoAxIPCgdicmlkZ2VkGAogASgISgQIBBAFIj8KClBsdWdpblRvb2wSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIOCgZzY2hlbWEYAyABKAkiVgoKUGx1Z2luRmlsZRIMCgRuYW1lGAEgASgJEhIKCm1lZGlhX3R5cGUYAiABKAkSDAoEc2l6ZRgDIAEoAxIMCgRwYXRoGAQgASgJEgoKAmF0GAUgASgNIkYKDFBsdWdpblByb21wdBIMCgR0ZXh0GAEgASgJEigKBWZpbGVzGAIgAygLMhkudmFuZHJhLmFwcC52MS5QbHVnaW5GaWxlIngKClBsdWdpblR1cm4SCwoDb3V0GAEgASgJEjAKB3Nlc3Npb24YAiABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpblNlc3Npb25SZWYSKwoGcHJvbXB0GAMgASgLMhsudmFuZHJhLmFwcC52MS5QbHVnaW5Qcm9tcHQiMgoUUGx1Z2luVHJhbnNjcmlwdFBhcnQSDAoEcGF0aBgBIAEoCRIMCgRzaXplGAIgASgDIlUKEFBsdWdpblRyYW5zY3JpcHQSMwoGY29waWVkGAEgAygLMiMudmFuZHJhLmFwcC52MS5QbHVnaW5UcmFuc2NyaXB0UGFydBIMCgRwYXRoGAIgASgJIsEBCgpQbHVnaW5SZWFkEisKBXJhbmdlGAEgASgLMhoudmFuZHJhLmFwcC52MS5QbHVnaW5SYW5nZUgAEisKBWxpbmVzGAIgASgLMhoudmFuZHJhLmFwcC52MS5QbHVnaW5MaW5lc0gAEg8KB3Byb2plY3QYAyABKAgSLgoFbWV0ZXIYBCABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpbk1ldGVyU3RhdGUSDgoGaW1hZ2VzGAUgASgIQggKBnNvdXJjZSJbCgtQbHVnaW5SYW5nZRIMCgRwYXRoGAEgASgJEgwKBGZyb20YAiABKAMSCgoCdG8YAyABKAMSEQoJbWF4X2xpbmVzGAQgASgNEhEKCW1heF9ieXRlcxgFIAEoAyIcCgtQbHVnaW5MaW5lcxINCgVsaW5lcxgBIAMoDCIhChBQbHVnaW5NZXRlclN0YXRlEg0KBXN0YXRlGAEgASgMIi8KEFBsdWdpblJlYWRSZXN1bHQSDAoEcmVhZBgBIAEoDBINCgVzdGF0ZRgCIAEoDCKaAQoMUGx1Z2luU3RyZWFtEikKBXJhbmdlGAEgASgLMhoudmFuZHJhLmFwcC52MS5QbHVnaW5SYW5nZRIPCgdwcm9qZWN0GAIgASgIEi4KBW1ldGVyGAMgASgLMh8udmFuZHJhLmFwcC52MS5QbHVnaW5NZXRlclN0YXRlEg4KBmltYWdlcxgEIAEoCBIOCgZ3aW5kb3cYBSABKA0iOgoLUGx1Z2luQ2h1bmsSDgoGc3RyZWFtGAEgASgDEgwKBHJlYWQYAiABKAwSDQoFc3RhdGUYAyABKAwiLgoMUGx1Z2luQ3JlZGl0Eg4KBnN0cmVhbRgBIAEoAxIOCgZjaHVua3MYAiABKA0iPwoPUGx1Z2luTGluZXNSZWFkEiwKBWxpbmVzGAEgAygLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5MaW5lUmVhZCJ8Cg5QbHVnaW5MaW5lUmVhZBIMCgRzaXplGAEgASgDEiIKBWl0ZW1zGAIgAygLMhMudmFuZHJhLmFwcC52MS5JdGVtEikKBXVzYWdlGAMgAygLMhoudmFuZHJhLmFwcC52MS5QbHVnaW5Vc2FnZRINCgV0aXRsZRgEIAEoCSIlChRQbHVnaW5IaXN0b3J5UmVxdWVzdBINCgVsaW1pdBgBIAEoDSJcCgpQbHVnaW5QYXN0Eg4KBm5hdGl2ZRgBIAEoCRILCgNjd2QYAiABKAkSDQoFdGl0bGUYAyABKAkSEgoKdXBkYXRlZF9tcxgEIAEoAxIOCgZicmFuY2gYBSABKAkiPAoNUGx1Z2luSGlzdG9yeRIrCghzZXNzaW9ucxgBIAMoCzIZLnZhbmRyYS5hcHAudjEuUGx1Z2luUGFzdCJsCgxQbHVnaW5Nb2RlbHMSJAoGbW9kZWxzGAEgAygLMhQudmFuZHJhLmFwcC52MS5Nb2RlbBI2Cg1vd25fcHJvdmlkZXJzGAIgAygLMh8udmFuZHJhLmFwcC52MS5BZ2VudE93blByb3ZpZGVyIjoKDlBsdWdpbkNvbW1hbmRzEigKCGNvbW1hbmRzGAEgAygLMhYudmFuZHJhLmFwcC52MS5Db21tYW5kInUKDVBsdWdpbkFjY291bnQSLAoHYWNjb3VudBgBIAEoCzIbLnZhbmRyYS5hcHAudjEuQWdlbnRBY2NvdW50EjYKDHJlc3RyaWN0aW9ucxgCIAEoCzIgLnZhbmRyYS5hcHAudjEuQWdlbnRSZXN0cmljdGlvbnMibAoLUGx1Z2luU3RlZXISMAoHc2Vzc2lvbhgBIAEoCzIfLnZhbmRyYS5hcHAudjEuUGx1Z2luU2Vzc2lvblJlZhIrCgZwcm9tcHQYAiABKAsyGy52YW5kcmEuYXBwLnYxLlBsdWdpblByb21wdCJkCg1QbHVnaW5Db21wYWN0EhQKDGluc3RydWN0aW9ucxgDIAEoCRILCgNvdXQYASABKAkSMAoHc2Vzc2lvbhgCIAEoCzIfLnZhbmRyYS5hcHAudjEuUGx1Z2luU2Vzc2lvblJlZiI+ChBQbHVnaW5MZWRnZXJGaWxlEgwKBHBhdGgYASABKAkSDgoGbmF0aXZlGAIgASgJEgwKBG1haW4YAyABKAgiPgoMUGx1Z2luTGVkZ2VyEi4KBWZpbGVzGAEgAygLMh8udmFuZHJhLmFwcC52MS5QbHVnaW5MZWRnZXJGaWxlIo4BCgxQbHVnaW5Ub2tlbnMSDQoFaW5wdXQYASABKAMSEgoKY2FjaGVfcmVhZBgCIAEoAxITCgtjYWNoZV93cml0ZRgDIAEoAxIYChBjYWNoZV93cml0ZV9ob3VyGAQgASgDEg4KBm91dHB1dBgFIAEoAxIcChRjYWNoZV93cml0ZV91bnN0YXRlZBgGIAEoAyKeAgoLUGx1Z2luVXNhZ2USCgoCaWQYASABKAkSDQoFYXRfbXMYAiABKAMSEAoIcHJvdmlkZXIYAyABKAkSDQoFbW9kZWwYBCABKAkSCwoDY3dkGAUgASgJEisKBnRva2VucxgGIAEoCzIbLnZhbmRyYS5hcHAudjEuUGx1Z2luVG9rZW5zEhAKCHVucHJpY2VkGAcgASgIEhAKCHN1YmFnZW50GAggASgIEg4KBndpbmRvdxgJIAEoAxIPCgdjb250ZXh0GAogASgDEhEKCWNvbXBhY3RlZBgLIAEoCBIwCghib3VuZGFyeRgNIAEoCzIeLnZhbmRyYS5hcHAudjEuQ29tcGFjdEJvdW5kYXJ5Eg8KB3Rocm91Z2gYDCABKAkiGAoJUGx1Z2luT3V0EgsKA291dBgBIAEoCSJOCgpQbHVnaW5MaXZlEgsKA291dBgBIAEoCRIhCgRpdGVtGAIgASgLMhMudmFuZHJhLmFwcC52MS5JdGVtEhAKCHJlcGxhY2VzGAMgASgJIkEKCVBsdWdpbkFzaxILCgNvdXQYASABKAkSJwoHcmVxdWVzdBgCIAEoCzIWLnZhbmRyYS5hcHAudjEuUmVxdWVzdCJfCgxQbHVnaW5BbnN3ZXISDgoGb3B0aW9uGAEgASgJEg8KB21lc3NhZ2UYAiABKAkSLgoHYW5zd2VycxgDIAMoCzIdLnZhbmRyYS5hcHAudjEuUXVlc3Rpb25BbnN3ZXIiVQoKUGx1Z2luQmluZBILCgNvdXQYASABKAkSDgoGbmF0aXZlGAIgASgJEhgKEHByZXNlcnZlX2hpc3RvcnkYAyABKAgSEAoIcm9sbGJhY2sYBCABKAgiLQoNUGx1Z2luUmVjZWlwdBILCgNvdXQYASABKAkSDwoHcmVjZWlwdBgCIAEoCSIpCgtQbHVnaW5Nb3ZlZBILCgNvdXQYASABKAkSDQoFbGV2ZWwYAiABKAkiSgoRUGx1Z2luT3V0Q29tbWFuZHMSCwoDb3V0GAEgASgJEigKCGNvbW1hbmRzGAIgAygLMhYudmFuZHJhLmFwcC52MS5Db21tYW5kIoUBChBQbHVnaW5PdXRBY2NvdW50EgsKA291dBgBIAEoCRIsCgdhY2NvdW50GAIgASgLMhsudmFuZHJhLmFwcC52MS5BZ2VudEFjY291bnQSNgoMcmVzdHJpY3Rpb25zGAMgASgLMiAudmFuZHJhLmFwcC52MS5BZ2VudFJlc3RyaWN0aW9ucyJVCg5QbHVnaW5QbGFuUmVhZBISCgphZnRlcl90dXJuGAEgASgIEi8KCHByb3ZpZGVyGAIgASgLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5Qcm92aWRlciJaCgxQbHVnaW5MaW1pdHMSCwoDb3V0GAEgASgJEisKB3dpbmRvd3MYAiADKAsyGi52YW5kcmEuYXBwLnYxLkxpbWl0V2luZG93EhAKCGxhdGVyX21zGAMgASgDIkMKClBsdWdpbkNhbGwSCwoDb3V0GAEgASgJEgwKBGNhbGwYAiABKAkSDAoEdG9vbBgDIAEoCRIMCgRhcmdzGAQgASgJIiAKEFBsdWdpbkNhbGxSZXN1bHQSDAoEdGV4dBgBIAEoCSIsCgxQbHVnaW5DYW5jZWwSCgoCaWQYASABKAMSEAoIZGV0YWNoZWQYAiABKAgiTwoOUGx1Z2luUmVhdHRhY2gSCwoDb3V0GAEgASgJEjAKB3Nlc3Npb24YAiABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpblNlc3Npb25SZWYifwoVUGx1Z2luU3ViYWdlbnRSZXF1ZXN0EjAKB3Nlc3Npb24YASABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpblNlc3Npb25SZWYSDAoEY2FsbBgCIAEoCRISCgpzdGF0ZV9vbmx5GAMgASgIEhIKCm1vZGVsX29ubHkYBCABKAgiggEKFFBsdWdpblN1YmFnZW50UmVzdWx0EiIKBWl0ZW1zGAEgAygLMhMudmFuZHJhLmFwcC52MS5JdGVtEgoKAm9rGAIgASgIEisKBXN0YXRlGAMgASgOMhwudmFuZHJhLmFwcC52MS5TdWJhZ2VudFN0YXRlEg0KBW1vZGVsGAQgASgJItcBCgtQbHVnaW5TZXJ2ZRILCgNvdXQYASABKAkSDgoGY2FsbGVyGAIgASgJEi8KCHByb3ZpZGVyGAMgASgLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5Qcm92aWRlchInCgR0dXJuGAQgASgLMhkudmFuZHJhLmFwcC52MS5CcmlkZ2VUdXJuEg8KB3Nlc3Npb24YBSABKAkSEAoIZ3JhbnRfaWQYBiABKAkSLgoGYXR0ZXN0GAcgASgLMh4udmFuZHJhLmFwcC52MS5FeGl0QXR0ZXN0YXRpb24iLwoNUGx1Z2luUmVsZWFzZRIPCgdzZXNzaW9uGAEgASgJEg0KBWVuZGVkGAIgASgIIksKEVBsdWdpbkJyaWRnZUV2ZW50EgsKA291dBgBIAEoCRIpCgVldmVudBgCIAEoCzIaLnZhbmRyYS5hcHAudjEuQnJpZGdlRXZlbnQiJAoPUGx1Z2luSW5zdGFsbGVkEhEKCWluc3RhbGxlZBgBIAEoCSJGChRQbHVnaW5PdXRzaWRlU2Vzc2lvbhIOCgZuYXRpdmUYASABKAkSDAoEYnVzeRgCIAEoCBIQCgh0ZXJtaW5hbBgDIAEoCCJGCg1QbHVnaW5PdXRzaWRlEjUKCHNlc3Npb25zGAEgAygLMiMudmFuZHJhLmFwcC52MS5QbHVnaW5PdXRzaWRlU2Vzc2lvbiIgCg5QbHVnaW5UYWtlT3ZlchIOCgZuYXRpdmUYASABKAkiNQoRUGx1Z2luTGl2ZVNlc3Npb24SDgoGbmF0aXZlGAEgASgJEhAKCHNpbmNlX21zGAIgASgDInUKGlBsdWdpbkNvbW1hbmRPdXRwdXRSZXF1ZXN0EjAKB3Nlc3Npb24YASABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpblNlc3Npb25SZWYSDAoEdGFzaxgCIAEoCRIKCgJhdBgDIAEoAxILCgNtYXgYBCABKAUiWwoTUGx1Z2luQ29tbWFuZE91dHB1dBIMCgRkYXRhGAEgASgMEgoKAmF0GAIgASgDEgwKBHNpemUYAyABKAMSCgoCb2sYBCABKAgSEAoIc3RvcF9ydW4YBSABKAkiSAoSUGx1Z2luTGl2ZVNlc3Npb25zEjIKCHNlc3Npb25zGAEgAygLMiAudmFuZHJhLmFwcC52MS5QbHVnaW5MaXZlU2Vzc2lvbiLnAQoNUGx1Z2luUHJvY2VzcxIKCgJpZBgBIAEoCRILCgNwaWQYAiABKAMSFQoIcHJvdmlkZXIYAyABKAlIAIgBARIPCgdjYXJyaWVzGAQgASgIEg0KBXRhc2tzGAUgASgIEg0KBXdha2VzGAYgASgJEi8KB3dha2V1cHMYByADKAsyHi52YW5kcmEuYXBwLnYxLlNjaGVkdWxlZFdha2V1cBIUCgxtb3JlX3dha2V1cHMYCCABKA0SFQoNd2FrZXVwc19zdGFsZRgJIAEoCBIMCgRpZGxlGAogASgIQgsKCV9wcm92aWRlciIbCg1QbHVnaW5TZXR0bGVkEgoKAmlkGAEgASgJIhwKC1BsdWdpbkhvbGRzEg0KBWhvbGRzGAEgASgIIkIKD1BsdWdpblByb2Nlc3NlcxIvCglwcm9jZXNzZXMYASADKAsyHC52YW5kcmEuYXBwLnYxLlBsdWdpblByb2Nlc3MiHAoLUGx1Z2luQXdha2USDQoFYXdha2UYASABKAgiIAoNUGx1Z2luRG9ybWFudBIPCgdkb3JtYW50GAEgASgIIlIKEVBsdWdpbkZvbGxvd1dva2VuEgsKA291dBgBIAEoCRIwCgdzZXNzaW9uGAIgASgLMh8udmFuZHJhLmFwcC52MS5QbHVnaW5TZXNzaW9uUmVmIhgKClBsdWdpbldva2USCgoCaWQYASABKAkiHgoQUGx1Z2luUHJ1bmVRdWVyeRIKCgJpZBgBIAEoCSItCgxQbHVnaW5UYXNrZWQSDgoGdGFza2VkGAEgASgIEg0KBWtub3duGAIgASgIIhsKDFBsdWdpblNpZ25JbhILCgNvdXQYASABKAkiUwoVUGx1Z2luU2lnbkluQ2hhbGxlbmdlEgsKA291dBgBIAEoCRILCgN1cmwYAiABKAkSDAoEY29kZRgDIAEoCRISCgpleHBpcmVzX21zGAQgASgDIjgKElBsdWdpblNpZ25JblJlc3VsdBIRCglzaWduZWRfaW4YASABKAgSDwoHcHJvYmxlbRgCIAEoCSI/ChpQbHVnaW5UZXJtaW5hbFRpdGxlUmVxdWVzdBILCgNwaWQYASABKAMSFAoMY29udmVyc2F0aW9uGAIgASgJIjoKE1BsdWdpblRlcm1pbmFsVGl0bGUSFAoMY29udmVyc2F0aW9uGAEgASgJEg0KBXRpdGxlGAIgASgJIlwKFFBsdWdpbkNvbnRleHRXaW5kb3dzEjMKB2VudHJpZXMYASADKAsyIi52YW5kcmEuYXBwLnYxLlBsdWdpbkNvbnRleHRXaW5kb3cSDwoHd2luZG93cxgCIAMoAyKsAQoTUGx1Z2luQ29udGV4dFdpbmRvdxIQCghwcm92aWRlchgBIAEoCRINCgVtb2RlbBgCIAEoCRIWCg5yZXBvcnRlZF9tb2RlbBgDIAEoCRIXCg9wcm92aWRlcl93aW5kb3cYBCABKAMSFwoPcmVwb3J0ZWRfd2luZG93GAUgASgDEhYKDmNhdGFsb2dfd2luZG93GAYgASgDEhIKCnNlc3Npb25faWQYByABKAkiYAoRUGx1Z2luU3RvcENvbW1hbmQSMAoHc2Vzc2lvbhgBIAEoCzIfLnZhbmRyYS5hcHAudjEuUGx1Z2luU2Vzc2lvblJlZhIMCgR0YXNrGAIgASgJEgsKA3J1bhgDIAEoCSJcChlQbHVnaW5Db21tYW5kUG9ydHNSZXF1ZXN0EjAKB3Nlc3Npb24YASABKAsyHy52YW5kcmEuYXBwLnYxLlBsdWdpblNlc3Npb25SZWYSDQoFdGFza3MYAiADKAkiPwoSUGx1Z2luQ29tbWFuZFBvcnRzEikKBXBvcnRzGAEgAygLMhoudmFuZHJhLmFwcC52MS5Db21tYW5kUG9ydCIkChBQbHVnaW5BY2NvdW50UmVmEhAKCHByb3ZpZGVyGAEgASgJIjgKElBsdWdpbkFjY291bnRQcm9iZRIQCghwcm92aWRlchgBIAEoCRIQCghkaXNjb3ZlchgCIAEoCCK6AQoYUGx1Z2luQWNjb3VudFByb2JlUmVzdWx0EiwKB2FjY291bnQYASABKAsyGy52YW5kcmEuYXBwLnYxLkFnZW50QWNjb3VudBI2CgxyZXN0cmljdGlvbnMYAiABKAsyIC52YW5kcmEuYXBwLnYxLkFnZW50UmVzdHJpY3Rpb25zEhIKCnNpZ25lZF9vdXQYAyABKAgSJAoGbW9kZWxzGAQgAygLMhQudmFuZHJhLmFwcC52MS5Nb2RlbCJMChNQbHVnaW5BY2NvdW50U2lnbkluEgsKA291dBgBIAEoCRIQCghwcm92aWRlchgCIAEoCRIWCg5leHBlY3RlZF9lbWFpbBgDIAEoCSIgChBQbHVnaW5TaWduSW5Db2RlEgwKBGNvZGUYASABKAki5QEKGVBsdWdpbkFjY291bnRTaWduSW5SZXN1bHQSEQoJc2lnbmVkX2luGAEgASgIEg8KB3Byb2JsZW0YAiABKAkSLAoHYWNjb3VudBgDIAEoCzIbLnZhbmRyYS5hcHAudjEuQWdlbnRBY2NvdW50EjYKDHJlc3RyaWN0aW9ucxgEIAEoCzIgLnZhbmRyYS5hcHAudjEuQWdlbnRSZXN0cmljdGlvbnMSJAoGbW9kZWxzGAUgAygLMhQudmFuZHJhLmFwcC52MS5Nb2RlbBIYChB2ZXJpZmljYXRpb25fdXJsGAYgASgJIlMKFVBsdWdpbkFjY291bnRUcmFuc2ZlchIOCgZuYXRpdmUYASABKAkSFQoNZnJvbV9wcm92aWRlchgCIAEoCRITCgt0b19wcm92aWRlchgDIAEoCSJpChtQbHVnaW5BY2NvdW50VHJhbnNmZXJGaW5pc2gSDgoGbmF0aXZlGAEgASgJEhUKDWZyb21fcHJvdmlkZXIYAiABKAkSEwoLdG9fcHJvdmlkZXIYAyABKAkSDgoGY29tbWl0GAQgASgIIigKEFBsdWdpblR1cm5SZXN1bHQSFAoMZWZmb3J0X3Jlc2V0GAEgASgIQi1aK2dpdGh1Yi5jb20vb3BlbnZhbmRyYS92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_agent_manage, file_vandra_app_v1_app, file_vandra_app_v1_bridge, file_vandra_app_v1_mcp_servers]);
 
 /**
  * PluginInitialize starts the conversation.
@@ -333,6 +335,14 @@ export type PluginSessionRef = Message<"vandra.app.v1.PluginSessionRef"> & {
    * @generated from field: bool reset_effort = 19;
    */
   resetEffort: boolean;
+
+  /**
+   * External MCP servers enabled for this session's agent, set for turns
+   * and pre-warmed sessions only.
+   *
+   * @generated from field: repeated vandra.app.v1.PluginMcpServer mcp_servers = 20;
+   */
+  mcpServers: PluginMcpServer[];
 };
 
 /**
@@ -341,6 +351,85 @@ export type PluginSessionRef = Message<"vandra.app.v1.PluginSessionRef"> & {
  */
 export const PluginSessionRefSchema: GenMessage<PluginSessionRef> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_agent_plugin, 3);
+
+/**
+ * PluginMcpServer is an external MCP server the Node asks the agent to
+ * attach alongside Vandra's own tools.
+ *
+ * @generated from message vandra.app.v1.PluginMcpServer
+ */
+export type PluginMcpServer = Message<"vandra.app.v1.PluginMcpServer"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: vandra.app.v1.McpTransport transport = 3;
+   */
+  transport: McpTransport;
+
+  /**
+   * @generated from field: string command = 4;
+   */
+  command: string;
+
+  /**
+   * @generated from field: repeated string args = 5;
+   */
+  args: string[];
+
+  /**
+   * @generated from field: string url = 6;
+   */
+  url: string;
+
+  /**
+   * secret_file holds a JSON object {"env": {...}, "headers": {...}}
+   * readable only by the user; empty when the server has no env or headers.
+   *
+   * @generated from field: string secret_file = 7;
+   */
+  secretFile: string;
+
+  /**
+   * secret_version identifies the contents of secret_file.
+   *
+   * @generated from field: string secret_version = 8;
+   */
+  secretVersion: string;
+
+  /**
+   * disabled_tools lists tool names to omit from this server.
+   *
+   * @generated from field: repeated string disabled_tools = 9;
+   */
+  disabledTools: string[];
+
+  /**
+   * startup_timeout_sec and call_timeout_sec override timeouts in seconds (0 = default).
+   *
+   * @generated from field: uint32 startup_timeout_sec = 10;
+   */
+  startupTimeoutSec: number;
+
+  /**
+   * @generated from field: uint32 call_timeout_sec = 11;
+   */
+  callTimeoutSec: number;
+};
+
+/**
+ * Describes the message vandra.app.v1.PluginMcpServer.
+ * Use `create(PluginMcpServerSchema)` to create a new message.
+ */
+export const PluginMcpServerSchema: GenMessage<PluginMcpServer> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_agent_plugin, 4);
 
 /**
  * PluginProvider is where a turn's model runs, other than where the
@@ -414,7 +503,7 @@ export type PluginProvider = Message<"vandra.app.v1.PluginProvider"> & {
  * Use `create(PluginProviderSchema)` to create a new message.
  */
 export const PluginProviderSchema: GenMessage<PluginProvider> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 4);
+  messageDesc(file_vandra_app_v1_agent_plugin, 5);
 
 /**
  * PluginTool is a tool the Node offers the model, run by output/call.
@@ -445,7 +534,7 @@ export type PluginTool = Message<"vandra.app.v1.PluginTool"> & {
  * Use `create(PluginToolSchema)` to create a new message.
  */
 export const PluginToolSchema: GenMessage<PluginTool> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 5);
+  messageDesc(file_vandra_app_v1_agent_plugin, 6);
 
 /**
  * @generated from message vandra.app.v1.PluginFile
@@ -487,7 +576,7 @@ export type PluginFile = Message<"vandra.app.v1.PluginFile"> & {
  * Use `create(PluginFileSchema)` to create a new message.
  */
 export const PluginFileSchema: GenMessage<PluginFile> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 6);
+  messageDesc(file_vandra_app_v1_agent_plugin, 7);
 
 /**
  * @generated from message vandra.app.v1.PluginPrompt
@@ -509,7 +598,7 @@ export type PluginPrompt = Message<"vandra.app.v1.PluginPrompt"> & {
  * Use `create(PluginPromptSchema)` to create a new message.
  */
 export const PluginPromptSchema: GenMessage<PluginPrompt> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 7);
+  messageDesc(file_vandra_app_v1_agent_plugin, 8);
 
 /**
  * PluginTurn runs one turn; it answers when the turn has finished.
@@ -538,7 +627,7 @@ export type PluginTurn = Message<"vandra.app.v1.PluginTurn"> & {
  * Use `create(PluginTurnSchema)` to create a new message.
  */
 export const PluginTurnSchema: GenMessage<PluginTurn> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 8);
+  messageDesc(file_vandra_app_v1_agent_plugin, 9);
 
 /**
  * @generated from message vandra.app.v1.PluginTranscriptPart
@@ -560,7 +649,7 @@ export type PluginTranscriptPart = Message<"vandra.app.v1.PluginTranscriptPart">
  * Use `create(PluginTranscriptPartSchema)` to create a new message.
  */
 export const PluginTranscriptPartSchema: GenMessage<PluginTranscriptPart> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 9);
+  messageDesc(file_vandra_app_v1_agent_plugin, 10);
 
 /**
  * PluginTranscript is where a session's transcript is: stretches of
@@ -585,7 +674,7 @@ export type PluginTranscript = Message<"vandra.app.v1.PluginTranscript"> & {
  * Use `create(PluginTranscriptSchema)` to create a new message.
  */
 export const PluginTranscriptSchema: GenMessage<PluginTranscript> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 10);
+  messageDesc(file_vandra_app_v1_agent_plugin, 11);
 
 /**
  * PluginRead reads lines of a transcript, or of a ledger file, in one
@@ -641,7 +730,7 @@ export type PluginRead = Message<"vandra.app.v1.PluginRead"> & {
  * Use `create(PluginReadSchema)` to create a new message.
  */
 export const PluginReadSchema: GenMessage<PluginRead> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 11);
+  messageDesc(file_vandra_app_v1_agent_plugin, 12);
 
 /**
  * PluginRange is the whole lines of the file at path from byte from up to
@@ -683,7 +772,7 @@ export type PluginRange = Message<"vandra.app.v1.PluginRange"> & {
  * Use `create(PluginRangeSchema)` to create a new message.
  */
 export const PluginRangeSchema: GenMessage<PluginRange> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 12);
+  messageDesc(file_vandra_app_v1_agent_plugin, 13);
 
 /**
  * @generated from message vandra.app.v1.PluginLines
@@ -700,7 +789,7 @@ export type PluginLines = Message<"vandra.app.v1.PluginLines"> & {
  * Use `create(PluginLinesSchema)` to create a new message.
  */
 export const PluginLinesSchema: GenMessage<PluginLines> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 13);
+  messageDesc(file_vandra_app_v1_agent_plugin, 14);
 
 /**
  * @generated from message vandra.app.v1.PluginMeterState
@@ -717,7 +806,7 @@ export type PluginMeterState = Message<"vandra.app.v1.PluginMeterState"> & {
  * Use `create(PluginMeterStateSchema)` to create a new message.
  */
 export const PluginMeterStateSchema: GenMessage<PluginMeterState> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 14);
+  messageDesc(file_vandra_app_v1_agent_plugin, 15);
 
 /**
  * PluginReadResult is what the lines were read as: read is a
@@ -746,7 +835,7 @@ export type PluginReadResult = Message<"vandra.app.v1.PluginReadResult"> & {
  * Use `create(PluginReadResultSchema)` to create a new message.
  */
 export const PluginReadResultSchema: GenMessage<PluginReadResult> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 15);
+  messageDesc(file_vandra_app_v1_agent_plugin, 16);
 
 /**
  * PluginStream reads the whole lines of range, as a read does, until it
@@ -788,7 +877,7 @@ export type PluginStream = Message<"vandra.app.v1.PluginStream"> & {
  * Use `create(PluginStreamSchema)` to create a new message.
  */
 export const PluginStreamSchema: GenMessage<PluginStream> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 16);
+  messageDesc(file_vandra_app_v1_agent_plugin, 17);
 
 /**
  * PluginChunk is a chunk of the stream the call with id stream reads:
@@ -818,7 +907,7 @@ export type PluginChunk = Message<"vandra.app.v1.PluginChunk"> & {
  * Use `create(PluginChunkSchema)` to create a new message.
  */
 export const PluginChunkSchema: GenMessage<PluginChunk> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 17);
+  messageDesc(file_vandra_app_v1_agent_plugin, 18);
 
 /**
  * PluginCredit grants the stream the call with id stream reads room for
@@ -843,7 +932,7 @@ export type PluginCredit = Message<"vandra.app.v1.PluginCredit"> & {
  * Use `create(PluginCreditSchema)` to create a new message.
  */
 export const PluginCreditSchema: GenMessage<PluginCredit> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 18);
+  messageDesc(file_vandra_app_v1_agent_plugin, 19);
 
 /**
  * @generated from message vandra.app.v1.PluginLinesRead
@@ -860,7 +949,7 @@ export type PluginLinesRead = Message<"vandra.app.v1.PluginLinesRead"> & {
  * Use `create(PluginLinesReadSchema)` to create a new message.
  */
 export const PluginLinesReadSchema: GenMessage<PluginLinesRead> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 19);
+  messageDesc(file_vandra_app_v1_agent_plugin, 20);
 
 /**
  * PluginLineRead is one line read: the bytes it took, newline included,
@@ -899,7 +988,7 @@ export type PluginLineRead = Message<"vandra.app.v1.PluginLineRead"> & {
  * Use `create(PluginLineReadSchema)` to create a new message.
  */
 export const PluginLineReadSchema: GenMessage<PluginLineRead> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 20);
+  messageDesc(file_vandra_app_v1_agent_plugin, 21);
 
 /**
  * @generated from message vandra.app.v1.PluginHistoryRequest
@@ -916,7 +1005,7 @@ export type PluginHistoryRequest = Message<"vandra.app.v1.PluginHistoryRequest">
  * Use `create(PluginHistoryRequestSchema)` to create a new message.
  */
 export const PluginHistoryRequestSchema: GenMessage<PluginHistoryRequest> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 21);
+  messageDesc(file_vandra_app_v1_agent_plugin, 22);
 
 /**
  * @generated from message vandra.app.v1.PluginPast
@@ -953,7 +1042,7 @@ export type PluginPast = Message<"vandra.app.v1.PluginPast"> & {
  * Use `create(PluginPastSchema)` to create a new message.
  */
 export const PluginPastSchema: GenMessage<PluginPast> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 22);
+  messageDesc(file_vandra_app_v1_agent_plugin, 23);
 
 /**
  * @generated from message vandra.app.v1.PluginHistory
@@ -970,7 +1059,7 @@ export type PluginHistory = Message<"vandra.app.v1.PluginHistory"> & {
  * Use `create(PluginHistorySchema)` to create a new message.
  */
 export const PluginHistorySchema: GenMessage<PluginHistory> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 23);
+  messageDesc(file_vandra_app_v1_agent_plugin, 24);
 
 /**
  * @generated from message vandra.app.v1.PluginModels
@@ -992,7 +1081,7 @@ export type PluginModels = Message<"vandra.app.v1.PluginModels"> & {
  * Use `create(PluginModelsSchema)` to create a new message.
  */
 export const PluginModelsSchema: GenMessage<PluginModels> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 24);
+  messageDesc(file_vandra_app_v1_agent_plugin, 25);
 
 /**
  * @generated from message vandra.app.v1.PluginCommands
@@ -1009,7 +1098,7 @@ export type PluginCommands = Message<"vandra.app.v1.PluginCommands"> & {
  * Use `create(PluginCommandsSchema)` to create a new message.
  */
 export const PluginCommandsSchema: GenMessage<PluginCommands> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 25);
+  messageDesc(file_vandra_app_v1_agent_plugin, 26);
 
 /**
  * PluginAccount is how the agent signs in, and the uses that permits:
@@ -1036,7 +1125,7 @@ export type PluginAccount = Message<"vandra.app.v1.PluginAccount"> & {
  * Use `create(PluginAccountSchema)` to create a new message.
  */
 export const PluginAccountSchema: GenMessage<PluginAccount> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 26);
+  messageDesc(file_vandra_app_v1_agent_plugin, 27);
 
 /**
  * @generated from message vandra.app.v1.PluginSteer
@@ -1058,7 +1147,7 @@ export type PluginSteer = Message<"vandra.app.v1.PluginSteer"> & {
  * Use `create(PluginSteerSchema)` to create a new message.
  */
 export const PluginSteerSchema: GenMessage<PluginSteer> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 27);
+  messageDesc(file_vandra_app_v1_agent_plugin, 28);
 
 /**
  * @generated from message vandra.app.v1.PluginCompact
@@ -1087,7 +1176,7 @@ export type PluginCompact = Message<"vandra.app.v1.PluginCompact"> & {
  * Use `create(PluginCompactSchema)` to create a new message.
  */
 export const PluginCompactSchema: GenMessage<PluginCompact> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 28);
+  messageDesc(file_vandra_app_v1_agent_plugin, 29);
 
 /**
  * @generated from message vandra.app.v1.PluginLedgerFile
@@ -1114,7 +1203,7 @@ export type PluginLedgerFile = Message<"vandra.app.v1.PluginLedgerFile"> & {
  * Use `create(PluginLedgerFileSchema)` to create a new message.
  */
 export const PluginLedgerFileSchema: GenMessage<PluginLedgerFile> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 29);
+  messageDesc(file_vandra_app_v1_agent_plugin, 30);
 
 /**
  * @generated from message vandra.app.v1.PluginLedger
@@ -1131,7 +1220,7 @@ export type PluginLedger = Message<"vandra.app.v1.PluginLedger"> & {
  * Use `create(PluginLedgerSchema)` to create a new message.
  */
 export const PluginLedgerSchema: GenMessage<PluginLedger> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 30);
+  messageDesc(file_vandra_app_v1_agent_plugin, 31);
 
 /**
  * @generated from message vandra.app.v1.PluginTokens
@@ -1176,7 +1265,7 @@ export type PluginTokens = Message<"vandra.app.v1.PluginTokens"> & {
  * Use `create(PluginTokensSchema)` to create a new message.
  */
 export const PluginTokensSchema: GenMessage<PluginTokens> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 31);
+  messageDesc(file_vandra_app_v1_agent_plugin, 32);
 
 /**
  * @generated from message vandra.app.v1.PluginUsage
@@ -1266,7 +1355,7 @@ export type PluginUsage = Message<"vandra.app.v1.PluginUsage"> & {
  * Use `create(PluginUsageSchema)` to create a new message.
  */
 export const PluginUsageSchema: GenMessage<PluginUsage> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 32);
+  messageDesc(file_vandra_app_v1_agent_plugin, 33);
 
 /**
  * @generated from message vandra.app.v1.PluginOut
@@ -1283,7 +1372,7 @@ export type PluginOut = Message<"vandra.app.v1.PluginOut"> & {
  * Use `create(PluginOutSchema)` to create a new message.
  */
 export const PluginOutSchema: GenMessage<PluginOut> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 33);
+  messageDesc(file_vandra_app_v1_agent_plugin, 34);
 
 /**
  * PluginLive is an item still being written, in place of replaces if set.
@@ -1313,7 +1402,7 @@ export type PluginLive = Message<"vandra.app.v1.PluginLive"> & {
  * Use `create(PluginLiveSchema)` to create a new message.
  */
 export const PluginLiveSchema: GenMessage<PluginLive> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 34);
+  messageDesc(file_vandra_app_v1_agent_plugin, 35);
 
 /**
  * @generated from message vandra.app.v1.PluginAsk
@@ -1335,7 +1424,7 @@ export type PluginAsk = Message<"vandra.app.v1.PluginAsk"> & {
  * Use `create(PluginAskSchema)` to create a new message.
  */
 export const PluginAskSchema: GenMessage<PluginAsk> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 35);
+  messageDesc(file_vandra_app_v1_agent_plugin, 36);
 
 /**
  * @generated from message vandra.app.v1.PluginAnswer
@@ -1362,7 +1451,7 @@ export type PluginAnswer = Message<"vandra.app.v1.PluginAnswer"> & {
  * Use `create(PluginAnswerSchema)` to create a new message.
  */
 export const PluginAnswerSchema: GenMessage<PluginAnswer> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 36);
+  messageDesc(file_vandra_app_v1_agent_plugin, 37);
 
 /**
  * @generated from message vandra.app.v1.PluginBind
@@ -1400,7 +1489,7 @@ export type PluginBind = Message<"vandra.app.v1.PluginBind"> & {
  * Use `create(PluginBindSchema)` to create a new message.
  */
 export const PluginBindSchema: GenMessage<PluginBind> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 37);
+  messageDesc(file_vandra_app_v1_agent_plugin, 38);
 
 /**
  * PluginReceipt acknowledges a turn with its execution receipt.
@@ -1424,7 +1513,7 @@ export type PluginReceipt = Message<"vandra.app.v1.PluginReceipt"> & {
  * Use `create(PluginReceiptSchema)` to create a new message.
  */
 export const PluginReceiptSchema: GenMessage<PluginReceipt> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 38);
+  messageDesc(file_vandra_app_v1_agent_plugin, 39);
 
 /**
  * @generated from message vandra.app.v1.PluginMoved
@@ -1446,7 +1535,7 @@ export type PluginMoved = Message<"vandra.app.v1.PluginMoved"> & {
  * Use `create(PluginMovedSchema)` to create a new message.
  */
 export const PluginMovedSchema: GenMessage<PluginMoved> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 39);
+  messageDesc(file_vandra_app_v1_agent_plugin, 40);
 
 /**
  * @generated from message vandra.app.v1.PluginOutCommands
@@ -1468,7 +1557,7 @@ export type PluginOutCommands = Message<"vandra.app.v1.PluginOutCommands"> & {
  * Use `create(PluginOutCommandsSchema)` to create a new message.
  */
 export const PluginOutCommandsSchema: GenMessage<PluginOutCommands> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 40);
+  messageDesc(file_vandra_app_v1_agent_plugin, 41);
 
 /**
  * @generated from message vandra.app.v1.PluginOutAccount
@@ -1499,7 +1588,7 @@ export type PluginOutAccount = Message<"vandra.app.v1.PluginOutAccount"> & {
  * Use `create(PluginOutAccountSchema)` to create a new message.
  */
 export const PluginOutAccountSchema: GenMessage<PluginOutAccount> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 41);
+  messageDesc(file_vandra_app_v1_agent_plugin, 42);
 
 /**
  * PluginPlanRead asks for the agent's plan; after_turn says a turn of its
@@ -1525,7 +1614,7 @@ export type PluginPlanRead = Message<"vandra.app.v1.PluginPlanRead"> & {
  * Use `create(PluginPlanReadSchema)` to create a new message.
  */
 export const PluginPlanReadSchema: GenMessage<PluginPlanRead> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 42);
+  messageDesc(file_vandra_app_v1_agent_plugin, 43);
 
 /**
  * PluginLimits is one limits event. A window the agent saw but could not
@@ -1557,7 +1646,7 @@ export type PluginLimits = Message<"vandra.app.v1.PluginLimits"> & {
  * Use `create(PluginLimitsSchema)` to create a new message.
  */
 export const PluginLimitsSchema: GenMessage<PluginLimits> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 43);
+  messageDesc(file_vandra_app_v1_agent_plugin, 44);
 
 /**
  * PluginCall runs a tool; call is the agent's id for the tool call.
@@ -1593,7 +1682,7 @@ export type PluginCall = Message<"vandra.app.v1.PluginCall"> & {
  * Use `create(PluginCallSchema)` to create a new message.
  */
 export const PluginCallSchema: GenMessage<PluginCall> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 44);
+  messageDesc(file_vandra_app_v1_agent_plugin, 45);
 
 /**
  * @generated from message vandra.app.v1.PluginCallResult
@@ -1610,7 +1699,7 @@ export type PluginCallResult = Message<"vandra.app.v1.PluginCallResult"> & {
  * Use `create(PluginCallResultSchema)` to create a new message.
  */
 export const PluginCallResultSchema: GenMessage<PluginCallResult> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 45);
+  messageDesc(file_vandra_app_v1_agent_plugin, 46);
 
 /**
  * PluginCancel gives up the call with the JSON-RPC id given; detached
@@ -1635,7 +1724,7 @@ export type PluginCancel = Message<"vandra.app.v1.PluginCancel"> & {
  * Use `create(PluginCancelSchema)` to create a new message.
  */
 export const PluginCancelSchema: GenMessage<PluginCancel> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 46);
+  messageDesc(file_vandra_app_v1_agent_plugin, 47);
 
 /**
  * PluginReattach follows the turn a session was running when the last
@@ -1661,7 +1750,7 @@ export type PluginReattach = Message<"vandra.app.v1.PluginReattach"> & {
  * Use `create(PluginReattachSchema)` to create a new message.
  */
 export const PluginReattachSchema: GenMessage<PluginReattach> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 47);
+  messageDesc(file_vandra_app_v1_agent_plugin, 48);
 
 /**
  * PluginSubagentRequest asks for the items of the subagent a tool call
@@ -1700,7 +1789,7 @@ export type PluginSubagentRequest = Message<"vandra.app.v1.PluginSubagentRequest
  * Use `create(PluginSubagentRequestSchema)` to create a new message.
  */
 export const PluginSubagentRequestSchema: GenMessage<PluginSubagentRequest> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 48);
+  messageDesc(file_vandra_app_v1_agent_plugin, 49);
 
 /**
  * PluginSubagentResult holds a subagent's items; ok is false if the call
@@ -1739,7 +1828,7 @@ export type PluginSubagentResult = Message<"vandra.app.v1.PluginSubagentResult">
  * Use `create(PluginSubagentResultSchema)` to create a new message.
  */
 export const PluginSubagentResultSchema: GenMessage<PluginSubagentResult> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 49);
+  messageDesc(file_vandra_app_v1_agent_plugin, 50);
 
 /**
  * PluginServe answers another agent's turn through this agent's sign-in
@@ -1793,7 +1882,7 @@ export type PluginServe = Message<"vandra.app.v1.PluginServe"> & {
  * Use `create(PluginServeSchema)` to create a new message.
  */
 export const PluginServeSchema: GenMessage<PluginServe> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 50);
+  messageDesc(file_vandra_app_v1_agent_plugin, 51);
 
 /**
  * PluginRelease ends the runs answering session's conversations: all of
@@ -1818,7 +1907,7 @@ export type PluginRelease = Message<"vandra.app.v1.PluginRelease"> & {
  * Use `create(PluginReleaseSchema)` to create a new message.
  */
 export const PluginReleaseSchema: GenMessage<PluginRelease> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 51);
+  messageDesc(file_vandra_app_v1_agent_plugin, 52);
 
 /**
  * PluginBridgeEvent is one event of a served turn.
@@ -1842,7 +1931,7 @@ export type PluginBridgeEvent = Message<"vandra.app.v1.PluginBridgeEvent"> & {
  * Use `create(PluginBridgeEventSchema)` to create a new message.
  */
 export const PluginBridgeEventSchema: GenMessage<PluginBridgeEvent> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 52);
+  messageDesc(file_vandra_app_v1_agent_plugin, 53);
 
 /**
  * PluginInstalled names the program the agent runs as it is installed
@@ -1862,7 +1951,7 @@ export type PluginInstalled = Message<"vandra.app.v1.PluginInstalled"> & {
  * Use `create(PluginInstalledSchema)` to create a new message.
  */
 export const PluginInstalledSchema: GenMessage<PluginInstalled> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 53);
+  messageDesc(file_vandra_app_v1_agent_plugin, 54);
 
 /**
  * PluginOutsideSession is a session a process outside this Node runs.
@@ -1894,7 +1983,7 @@ export type PluginOutsideSession = Message<"vandra.app.v1.PluginOutsideSession">
  * Use `create(PluginOutsideSessionSchema)` to create a new message.
  */
 export const PluginOutsideSessionSchema: GenMessage<PluginOutsideSession> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 54);
+  messageDesc(file_vandra_app_v1_agent_plugin, 55);
 
 /**
  * PluginOutside lists the sessions processes outside this Node run.
@@ -1913,7 +2002,7 @@ export type PluginOutside = Message<"vandra.app.v1.PluginOutside"> & {
  * Use `create(PluginOutsideSchema)` to create a new message.
  */
 export const PluginOutsideSchema: GenMessage<PluginOutside> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 55);
+  messageDesc(file_vandra_app_v1_agent_plugin, 56);
 
 /**
  * PluginTakeOver ends the process outside this Node running a session.
@@ -1932,7 +2021,7 @@ export type PluginTakeOver = Message<"vandra.app.v1.PluginTakeOver"> & {
  * Use `create(PluginTakeOverSchema)` to create a new message.
  */
 export const PluginTakeOverSchema: GenMessage<PluginTakeOver> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 56);
+  messageDesc(file_vandra_app_v1_agent_plugin, 57);
 
 /**
  * PluginLiveSession is a session some process runs now, by native id and
@@ -1957,7 +2046,7 @@ export type PluginLiveSession = Message<"vandra.app.v1.PluginLiveSession"> & {
  * Use `create(PluginLiveSessionSchema)` to create a new message.
  */
 export const PluginLiveSessionSchema: GenMessage<PluginLiveSession> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 57);
+  messageDesc(file_vandra_app_v1_agent_plugin, 58);
 
 /**
  * PluginCommandOutputRequest reads what a session's background command
@@ -1993,7 +2082,7 @@ export type PluginCommandOutputRequest = Message<"vandra.app.v1.PluginCommandOut
  * Use `create(PluginCommandOutputRequestSchema)` to create a new message.
  */
 export const PluginCommandOutputRequestSchema: GenMessage<PluginCommandOutputRequest> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 58);
+  messageDesc(file_vandra_app_v1_agent_plugin, 59);
 
 /**
  * PluginCommandOutput is what was read: data, from byte at of a record
@@ -2035,7 +2124,7 @@ export type PluginCommandOutput = Message<"vandra.app.v1.PluginCommandOutput"> &
  * Use `create(PluginCommandOutputSchema)` to create a new message.
  */
 export const PluginCommandOutputSchema: GenMessage<PluginCommandOutput> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 59);
+  messageDesc(file_vandra_app_v1_agent_plugin, 60);
 
 /**
  * PluginLiveSessions lists the sessions some process runs now, on this
@@ -2055,7 +2144,7 @@ export type PluginLiveSessions = Message<"vandra.app.v1.PluginLiveSessions"> & {
  * Use `create(PluginLiveSessionsSchema)` to create a new message.
  */
 export const PluginLiveSessionsSchema: GenMessage<PluginLiveSessions> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 60);
+  messageDesc(file_vandra_app_v1_agent_plugin, 61);
 
 /**
  * PluginProcess is a process the agent runs for a session now: pid is the
@@ -2142,7 +2231,7 @@ export type PluginProcess = Message<"vandra.app.v1.PluginProcess"> & {
  * Use `create(PluginProcessSchema)` to create a new message.
  */
 export const PluginProcessSchema: GenMessage<PluginProcess> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 61);
+  messageDesc(file_vandra_app_v1_agent_plugin, 62);
 
 /**
  * PluginSettled names a session whose process an earlier Node left has
@@ -2162,7 +2251,7 @@ export type PluginSettled = Message<"vandra.app.v1.PluginSettled"> & {
  * Use `create(PluginSettledSchema)` to create a new message.
  */
 export const PluginSettledSchema: GenMessage<PluginSettled> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 62);
+  messageDesc(file_vandra_app_v1_agent_plugin, 63);
 
 /**
  * PluginHolds says whether a turn of a session starting now would be
@@ -2182,7 +2271,7 @@ export type PluginHolds = Message<"vandra.app.v1.PluginHolds"> & {
  * Use `create(PluginHoldsSchema)` to create a new message.
  */
 export const PluginHoldsSchema: GenMessage<PluginHolds> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 63);
+  messageDesc(file_vandra_app_v1_agent_plugin, 64);
 
 /**
  * PluginProcesses lists the processes the agent runs for its sessions now.
@@ -2201,7 +2290,7 @@ export type PluginProcesses = Message<"vandra.app.v1.PluginProcesses"> & {
  * Use `create(PluginProcessesSchema)` to create a new message.
  */
 export const PluginProcessesSchema: GenMessage<PluginProcesses> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 64);
+  messageDesc(file_vandra_app_v1_agent_plugin, 65);
 
 /**
  * PluginAwake says whether the agent runs a turn of a session that it
@@ -2221,7 +2310,7 @@ export type PluginAwake = Message<"vandra.app.v1.PluginAwake"> & {
  * Use `create(PluginAwakeSchema)` to create a new message.
  */
 export const PluginAwakeSchema: GenMessage<PluginAwake> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 65);
+  messageDesc(file_vandra_app_v1_agent_plugin, 66);
 
 /**
  * @generated from message vandra.app.v1.PluginDormant
@@ -2240,7 +2329,7 @@ export type PluginDormant = Message<"vandra.app.v1.PluginDormant"> & {
  * Use `create(PluginDormantSchema)` to create a new message.
  */
 export const PluginDormantSchema: GenMessage<PluginDormant> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 66);
+  messageDesc(file_vandra_app_v1_agent_plugin, 67);
 
 /**
  * PluginFollowWoken follows the turn a session began on its own, from
@@ -2266,7 +2355,7 @@ export type PluginFollowWoken = Message<"vandra.app.v1.PluginFollowWoken"> & {
  * Use `create(PluginFollowWokenSchema)` to create a new message.
  */
 export const PluginFollowWokenSchema: GenMessage<PluginFollowWoken> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 67);
+  messageDesc(file_vandra_app_v1_agent_plugin, 68);
 
 /**
  * PluginWoke names a session whose agent began a turn on its own.
@@ -2285,7 +2374,7 @@ export type PluginWoke = Message<"vandra.app.v1.PluginWoke"> & {
  * Use `create(PluginWokeSchema)` to create a new message.
  */
 export const PluginWokeSchema: GenMessage<PluginWoke> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 68);
+  messageDesc(file_vandra_app_v1_agent_plugin, 69);
 
 /**
  * PluginPruneQuery asks whether a session has background tasks running.
@@ -2304,7 +2393,7 @@ export type PluginPruneQuery = Message<"vandra.app.v1.PluginPruneQuery"> & {
  * Use `create(PluginPruneQuerySchema)` to create a new message.
  */
 export const PluginPruneQuerySchema: GenMessage<PluginPruneQuery> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 69);
+  messageDesc(file_vandra_app_v1_agent_plugin, 70);
 
 /**
  * PluginTasked says whether a session has background tasks running.
@@ -2330,7 +2419,7 @@ export type PluginTasked = Message<"vandra.app.v1.PluginTasked"> & {
  * Use `create(PluginTaskedSchema)` to create a new message.
  */
 export const PluginTaskedSchema: GenMessage<PluginTasked> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 70);
+  messageDesc(file_vandra_app_v1_agent_plugin, 71);
 
 /**
  * PluginSignIn has the plugin sign its agent's own configuration in by
@@ -2357,7 +2446,7 @@ export type PluginSignIn = Message<"vandra.app.v1.PluginSignIn"> & {
  * Use `create(PluginSignInSchema)` to create a new message.
  */
 export const PluginSignInSchema: GenMessage<PluginSignIn> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 71);
+  messageDesc(file_vandra_app_v1_agent_plugin, 72);
 
 /**
  * PluginSignInChallenge is what the person opens and enters to sign in.
@@ -2398,7 +2487,7 @@ export type PluginSignInChallenge = Message<"vandra.app.v1.PluginSignInChallenge
  * Use `create(PluginSignInChallengeSchema)` to create a new message.
  */
 export const PluginSignInChallengeSchema: GenMessage<PluginSignInChallenge> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 72);
+  messageDesc(file_vandra_app_v1_agent_plugin, 73);
 
 /**
  * PluginSignInResult is how the sign-in ended: signed_in once the agent
@@ -2424,7 +2513,7 @@ export type PluginSignInResult = Message<"vandra.app.v1.PluginSignInResult"> & {
  * Use `create(PluginSignInResultSchema)` to create a new message.
  */
 export const PluginSignInResultSchema: GenMessage<PluginSignInResult> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 73);
+  messageDesc(file_vandra_app_v1_agent_plugin, 74);
 
 /**
  * @generated from message vandra.app.v1.PluginTerminalTitleRequest
@@ -2448,7 +2537,7 @@ export type PluginTerminalTitleRequest = Message<"vandra.app.v1.PluginTerminalTi
  * Use `create(PluginTerminalTitleRequestSchema)` to create a new message.
  */
 export const PluginTerminalTitleRequestSchema: GenMessage<PluginTerminalTitleRequest> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 74);
+  messageDesc(file_vandra_app_v1_agent_plugin, 75);
 
 /**
  * @generated from message vandra.app.v1.PluginTerminalTitle
@@ -2470,7 +2559,7 @@ export type PluginTerminalTitle = Message<"vandra.app.v1.PluginTerminalTitle"> &
  * Use `create(PluginTerminalTitleSchema)` to create a new message.
  */
 export const PluginTerminalTitleSchema: GenMessage<PluginTerminalTitle> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 75);
+  messageDesc(file_vandra_app_v1_agent_plugin, 76);
 
 /**
  * The Node asks once per list, in session order. The agent returns the
@@ -2495,7 +2584,7 @@ export type PluginContextWindows = Message<"vandra.app.v1.PluginContextWindows">
  * Use `create(PluginContextWindowsSchema)` to create a new message.
  */
 export const PluginContextWindowsSchema: GenMessage<PluginContextWindows> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 76);
+  messageDesc(file_vandra_app_v1_agent_plugin, 77);
 
 /**
  * @generated from message vandra.app.v1.PluginContextWindow
@@ -2542,7 +2631,7 @@ export type PluginContextWindow = Message<"vandra.app.v1.PluginContextWindow"> &
  * Use `create(PluginContextWindowSchema)` to create a new message.
  */
 export const PluginContextWindowSchema: GenMessage<PluginContextWindow> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 77);
+  messageDesc(file_vandra_app_v1_agent_plugin, 78);
 
 /**
  * @generated from message vandra.app.v1.PluginStopCommand
@@ -2569,7 +2658,7 @@ export type PluginStopCommand = Message<"vandra.app.v1.PluginStopCommand"> & {
  * Use `create(PluginStopCommandSchema)` to create a new message.
  */
 export const PluginStopCommandSchema: GenMessage<PluginStopCommand> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 78);
+  messageDesc(file_vandra_app_v1_agent_plugin, 79);
 
 /**
  * Command ports are sampled with the agent process. Only include TCP
@@ -2594,7 +2683,7 @@ export type PluginCommandPortsRequest = Message<"vandra.app.v1.PluginCommandPort
  * Use `create(PluginCommandPortsRequestSchema)` to create a new message.
  */
 export const PluginCommandPortsRequestSchema: GenMessage<PluginCommandPortsRequest> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 79);
+  messageDesc(file_vandra_app_v1_agent_plugin, 80);
 
 /**
  * @generated from message vandra.app.v1.PluginCommandPorts
@@ -2611,7 +2700,7 @@ export type PluginCommandPorts = Message<"vandra.app.v1.PluginCommandPorts"> & {
  * Use `create(PluginCommandPortsSchema)` to create a new message.
  */
 export const PluginCommandPortsSchema: GenMessage<PluginCommandPorts> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 80);
+  messageDesc(file_vandra_app_v1_agent_plugin, 81);
 
 /**
  * @generated from message vandra.app.v1.PluginAccountRef
@@ -2628,7 +2717,7 @@ export type PluginAccountRef = Message<"vandra.app.v1.PluginAccountRef"> & {
  * Use `create(PluginAccountRefSchema)` to create a new message.
  */
 export const PluginAccountRefSchema: GenMessage<PluginAccountRef> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 81);
+  messageDesc(file_vandra_app_v1_agent_plugin, 82);
 
 /**
  * @generated from message vandra.app.v1.PluginAccountProbe
@@ -2650,7 +2739,7 @@ export type PluginAccountProbe = Message<"vandra.app.v1.PluginAccountProbe"> & {
  * Use `create(PluginAccountProbeSchema)` to create a new message.
  */
 export const PluginAccountProbeSchema: GenMessage<PluginAccountProbe> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 82);
+  messageDesc(file_vandra_app_v1_agent_plugin, 83);
 
 /**
  * @generated from message vandra.app.v1.PluginAccountProbeResult
@@ -2682,7 +2771,7 @@ export type PluginAccountProbeResult = Message<"vandra.app.v1.PluginAccountProbe
  * Use `create(PluginAccountProbeResultSchema)` to create a new message.
  */
 export const PluginAccountProbeResultSchema: GenMessage<PluginAccountProbeResult> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 83);
+  messageDesc(file_vandra_app_v1_agent_plugin, 84);
 
 /**
  * @generated from message vandra.app.v1.PluginAccountSignIn
@@ -2712,7 +2801,7 @@ export type PluginAccountSignIn = Message<"vandra.app.v1.PluginAccountSignIn"> &
  * Use `create(PluginAccountSignInSchema)` to create a new message.
  */
 export const PluginAccountSignInSchema: GenMessage<PluginAccountSignIn> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 84);
+  messageDesc(file_vandra_app_v1_agent_plugin, 85);
 
 /**
  * @generated from message vandra.app.v1.PluginSignInCode
@@ -2729,7 +2818,7 @@ export type PluginSignInCode = Message<"vandra.app.v1.PluginSignInCode"> & {
  * Use `create(PluginSignInCodeSchema)` to create a new message.
  */
 export const PluginSignInCodeSchema: GenMessage<PluginSignInCode> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 85);
+  messageDesc(file_vandra_app_v1_agent_plugin, 86);
 
 /**
  * @generated from message vandra.app.v1.PluginAccountSignInResult
@@ -2774,7 +2863,7 @@ export type PluginAccountSignInResult = Message<"vandra.app.v1.PluginAccountSign
  * Use `create(PluginAccountSignInResultSchema)` to create a new message.
  */
 export const PluginAccountSignInResultSchema: GenMessage<PluginAccountSignInResult> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 86);
+  messageDesc(file_vandra_app_v1_agent_plugin, 87);
 
 /**
  * @generated from message vandra.app.v1.PluginAccountTransfer
@@ -2803,7 +2892,7 @@ export type PluginAccountTransfer = Message<"vandra.app.v1.PluginAccountTransfer
  * Use `create(PluginAccountTransferSchema)` to create a new message.
  */
 export const PluginAccountTransferSchema: GenMessage<PluginAccountTransfer> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 87);
+  messageDesc(file_vandra_app_v1_agent_plugin, 88);
 
 /**
  * @generated from message vandra.app.v1.PluginAccountTransferFinish
@@ -2837,7 +2926,7 @@ export type PluginAccountTransferFinish = Message<"vandra.app.v1.PluginAccountTr
  * Use `create(PluginAccountTransferFinishSchema)` to create a new message.
  */
 export const PluginAccountTransferFinishSchema: GenMessage<PluginAccountTransferFinish> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 88);
+  messageDesc(file_vandra_app_v1_agent_plugin, 89);
 
 /**
  * An empty reply from an older plugin leaves a requested reset pending.
@@ -2858,4 +2947,4 @@ export type PluginTurnResult = Message<"vandra.app.v1.PluginTurnResult"> & {
  * Use `create(PluginTurnResultSchema)` to create a new message.
  */
 export const PluginTurnResultSchema: GenMessage<PluginTurnResult> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_agent_plugin, 89);
+  messageDesc(file_vandra_app_v1_agent_plugin, 90);

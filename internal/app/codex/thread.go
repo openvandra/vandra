@@ -199,12 +199,14 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 		return openedThread{id: t.Thread.ID, provider: t.ModelProvider, exclusive: isVandraProvider(t.ModelProvider), found: found, path: t.Thread.Path}, nil
 	}
 
+	wantMCP := app.MCPServersKey(s.MCPServers)
 	knownMismatch := false
 	prevProvider := ""
 	prevStatus := ""
 	if s.Native != "" {
 		a.mu.Lock()
 		applied, loaded := a.loaded[s.Native]
+		appliedMCP := a.loadedMCP[s.Native]
 		loaded = loaded && a.rpc == r
 		a.mu.Unlock()
 		if loaded {
@@ -216,10 +218,18 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 				target = cmp.Or(c.Provider, "openai")
 			}
 			if fits(applied, target) {
-				return openedThread{id: s.Native, provider: applied, exclusive: isVandraProvider(applied)}, nil
+				if appliedMCP == wantMCP {
+					return openedThread{id: s.Native, provider: applied, exclusive: isVandraProvider(applied)}, nil
+				}
+				// External MCP servers changed since this thread was loaded:
+				// unload if idle so thread/resume applies the updated config.
+				if err := a.unload(ctx, r, s.Native); err != nil {
+					return openedThread{}, err
+				}
+			} else {
+				knownMismatch = true
+				prevProvider = applied
 			}
-			knownMismatch = true
-			prevProvider = applied
 		}
 	}
 	if err := reportAccount(ctx, r, out); err != nil {
@@ -279,6 +289,9 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 
 	params := threadPolicy(s)
 	withProvider(params, s.Provider)
+	if err := withMCPServers(params, s.MCPServers); err != nil {
+		return openedThread{}, err
+	}
 	method := "thread/start"
 	switch {
 	case s.Native != "" && !knownMismatch:
@@ -310,6 +323,9 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 		// never sends the previous thread's rollout history or credentials.
 		fresh := threadPolicy(s)
 		withProvider(fresh, s.Provider)
+		if err := withMCPServers(fresh, s.MCPServers); err != nil {
+			return err
+		}
 		if len(s.Tools) > 0 {
 			fresh["dynamicTools"] = dynamicTools(s.Tools)
 		}
@@ -400,6 +416,14 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 		}
 	}
 	a.keepLoaded(r, t.Thread.ID, t.ModelProvider, "")
+	a.mu.Lock()
+	if a.rpc == r {
+		if a.loadedMCP == nil {
+			a.loadedMCP = map[string]string{}
+		}
+		a.loadedMCP[t.Thread.ID] = wantMCP
+	}
+	a.mu.Unlock()
 	res := openedThread{
 		id:           t.Thread.ID,
 		provider:     t.ModelProvider,
@@ -455,6 +479,7 @@ func (a *Agent) forgetLoaded(r *rpc, thread string) {
 	defer a.mu.Unlock()
 	if a.rpc == r {
 		delete(a.loaded, thread)
+		delete(a.loadedMCP, thread)
 	}
 }
 

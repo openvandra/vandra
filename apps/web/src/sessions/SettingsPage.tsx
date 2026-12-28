@@ -41,6 +41,7 @@ import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
 import { ExitSettings } from "./ExitSettings.tsx";
 import { Manuals } from "./Manuals.tsx";
+import { McpServersSettings } from "./McpServersSettings.tsx";
 import { type NodeModel, networkAntigravity } from "./nodeModels.ts";
 import { RouterSettings } from "./RouterSettings.tsx";
 import { type SettingsSubpage, settingsLabels } from "./settingsPages.ts";
@@ -136,6 +137,7 @@ export function SettingsPage({
             />
           </div>
         )}
+        {current === "mcp-servers" && <McpServersSettings nodes={nodes} models={models} />}
         {current === "access-tokens" && <AccessTokens nodes={nodes} />}
         {current === "updates" && <UpdatesSettings nodes={nodes} entryKey={entryKey} />}
       </AgentAppPage>

@@ -83,6 +83,10 @@ enum LimitStatus LIMIT_STATUS_OK = 1
 enum LimitStatus LIMIT_STATUS_REACHED = 3
 enum LimitStatus LIMIT_STATUS_UNSPECIFIED = 0
 enum LimitStatus LIMIT_STATUS_WARNING = 2
+enum McpTransport MCP_TRANSPORT_HTTP = 2
+enum McpTransport MCP_TRANSPORT_SSE = 3
+enum McpTransport MCP_TRANSPORT_STDIO = 1
+enum McpTransport MCP_TRANSPORT_UNSPECIFIED = 0
 enum OptionKind OPTION_KIND_ALLOW_ONCE = 1
 enum OptionKind OPTION_KIND_REJECT = 2
 enum OptionKind OPTION_KIND_REJECT_AND_STOP = 3
@@ -547,6 +551,18 @@ message PluginLiveSession.native = 1 optional string
 message PluginLiveSession.sinceMs = 2 optional int64
 message PluginLiveSessions
 message PluginLiveSessions.sessions = 1 repeated PluginLiveSession
+message PluginMcpServer
+message PluginMcpServer.args = 5 repeated string
+message PluginMcpServer.callTimeoutSec = 11 optional uint32
+message PluginMcpServer.command = 4 optional string
+message PluginMcpServer.disabledTools = 9 repeated string
+message PluginMcpServer.id = 1 optional string
+message PluginMcpServer.name = 2 optional string
+message PluginMcpServer.secretFile = 7 optional string
+message PluginMcpServer.secretVersion = 8 optional string
+message PluginMcpServer.startupTimeoutSec = 10 optional uint32
+message PluginMcpServer.transport = 3 optional McpTransport
+message PluginMcpServer.url = 6 optional string
 message PluginMeterState
 message PluginMeterState.state = 1 optional bytes
 message PluginModels
@@ -649,6 +665,7 @@ message PluginSessionRef.forkFrom = 4 optional string
 message PluginSessionRef.id = 1 optional string
 message PluginSessionRef.idleCompact = 16 optional bool
 message PluginSessionRef.idleCompactThreshold = 17 optional int64
+message PluginSessionRef.mcpServers = 20 repeated PluginMcpServer
 message PluginSessionRef.model = 7 optional string
 message PluginSessionRef.native = 3 optional string
 message PluginSessionRef.nativeTurn = 13 optional string

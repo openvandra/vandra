@@ -78,9 +78,18 @@ var passed = map[string]bool{
 // webOnly are methods newer than some released Node that packages/app sends
 // for the web client, which a Node serves itself, by the function that does.
 var webOnly = map[string]string{
-	"provider.signIn":         "signInProvider",
-	"session.archiveLeaf":     ".archiveLeaf(",
-	"session.archiveReviewed": ".archiveReviewed(",
+	"mcpServer.builtin":        "listBuiltinMcpTools",
+	"mcpServer.delete":         "deleteMcpServer",
+	"mcpServer.list":           "listMcpServers",
+	"mcpServer.save":           "saveMcpServer",
+	"mcpServer.test":           "testMcpServer",
+	"mcpSettings.get":          "getMcpSettings",
+	"mcpSettings.save":         "saveMcpSettings",
+	"project.listMcpOverrides": "listProjectMcpOverrides",
+	"project.setMcpOverrides":  "setProjectMcpOverrides",
+	"provider.signIn":          "signInProvider",
+	"session.archiveLeaf":      ".archiveLeaf(",
+	"session.archiveReviewed":  ".archiveReviewed(",
 }
 
 type sent struct{ file, kind, name string }

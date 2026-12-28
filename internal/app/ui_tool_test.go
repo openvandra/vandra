@@ -258,7 +258,7 @@ func TestUIShowLiteralUserBubble(t *testing.T) {
 }
 
 func TestUIShowDescribesVisibleState(t *testing.T) {
-	for _, tool := range New().offeredTools(false) {
+	for _, tool := range New().offeredTools(nil, false) {
 		if tool.Name != "ui_show" {
 			continue
 		}

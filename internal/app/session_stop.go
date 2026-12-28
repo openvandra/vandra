@@ -280,7 +280,7 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 		}
 		r = ref(s)
 		runAt(l.Agent, &r)
-		r.Provider, r.Tools = provider, a.offeredTools(false)
+		r.Provider, r.Tools, r.MCPServers = provider, a.offeredTools(tx, false), a.sessionMCPServers(tx, s.GetAgent(), s.GetCwd())
 		if _, ok := as[IdleCompactor](l.Agent); ok && idleEnabled {
 			n, err := threshold(tx, s)
 			if err != nil {

@@ -13,8 +13,9 @@ const maxMCPCalls = 16
 
 // mcpServer is guarded by process.mu; tools and key stay fixed for its lifetime.
 type mcpServer struct {
-	tools []app.Tool
-	key   string
+	tools      []app.Tool
+	key        string
+	serversKey string
 	// engine marks a bridge engine's: its tools are a requester's own.
 	engine bool
 	turn   *mcpTurn

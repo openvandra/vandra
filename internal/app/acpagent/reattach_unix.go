@@ -264,7 +264,7 @@ func (a *Agent) adoptHeldLocked(ctx context.Context) (*proc, error) {
 				if _, active := toolsByNative[native]; active {
 					m.expectTurn()
 				}
-				open.setMCP(native, m)
+				open.setMCP(native, m, ks.MCPKey)
 			}
 		}
 	}

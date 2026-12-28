@@ -198,7 +198,7 @@ func TestUIShowTextReflectsVisibleDefaults(t *testing.T) {
 	}
 }
 func TestUIShowDescribesFreshQuestions(t *testing.T) {
-	for _, tool := range New().offeredTools(false) {
+	for _, tool := range New().offeredTools(nil, false) {
 		if tool.Name == "ui_show" && strings.Contains(tool.Description, "new createSurface") && strings.Contains(tool.Description, "answered") {
 			return
 		}
@@ -233,7 +233,7 @@ func TestUIShowButtonCaptionLimitAndSummary(t *testing.T) {
 	if err = send(60); err != nil {
 		t.Error(err)
 	}
-	for _, tool := range New().offeredTools(false) {
+	for _, tool := range New().offeredTools(nil, false) {
 		if tool.Name == "ui_show" && strings.Contains(tool.Description, "60 characters") {
 			return
 		}

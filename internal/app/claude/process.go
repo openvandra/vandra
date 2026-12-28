@@ -190,25 +190,26 @@ type process struct {
 
 // kept is what the holder keeps of a process for the next Node.
 type kept struct {
-	Identity    string          `json:"identity,omitempty"`
-	Environment string          `json:"environment,omitempty"`
-	Mode        string          `json:"mode"`
-	Model       string          `json:"model,omitempty"`
-	Memory      string          `json:"claude_auto_memory,omitempty"`
-	IdleCompact bool            `json:"idle_compact,omitempty"`
-	Threshold   int64           `json:"idle_compact_threshold,omitempty"`
-	Window      int64           `json:"native_window,omitempty"`
-	Effort      string          `json:"effort,omitempty"`
-	Provider    string          `json:"provider,omitempty"`
-	Init        json.RawMessage `json:"init,omitempty"`
-	Commands    json.RawMessage `json:"commands,omitempty"`
-	Tools       []app.Tool      `json:"tools,omitempty"`
-	ToolsKey    string          `json:"tools_key,omitempty"`
-	Woken       bool            `json:"woken,omitempty"`
-	Session     string          `json:"session,omitempty"`
-	Native      string          `json:"native,omitempty"`
-	Resting     bool            `json:"resting,omitempty"`
-	Tasks       bool            `json:"tasks,omitempty"`
+	Identity      string          `json:"identity,omitempty"`
+	Environment   string          `json:"environment,omitempty"`
+	Mode          string          `json:"mode"`
+	Model         string          `json:"model,omitempty"`
+	Memory        string          `json:"claude_auto_memory,omitempty"`
+	IdleCompact   bool            `json:"idle_compact,omitempty"`
+	Threshold     int64           `json:"idle_compact_threshold,omitempty"`
+	Window        int64           `json:"native_window,omitempty"`
+	Effort        string          `json:"effort,omitempty"`
+	Provider      string          `json:"provider,omitempty"`
+	Init          json.RawMessage `json:"init,omitempty"`
+	Commands      json.RawMessage `json:"commands,omitempty"`
+	Tools         []app.Tool      `json:"tools,omitempty"`
+	ToolsKey      string          `json:"tools_key,omitempty"`
+	MCPServersKey string          `json:"mcp_servers_key,omitempty"`
+	Woken         bool            `json:"woken,omitempty"`
+	Session       string          `json:"session,omitempty"`
+	Native        string          `json:"native,omitempty"`
+	Resting       bool            `json:"resting,omitempty"`
+	Tasks         bool            `json:"tasks,omitempty"`
 	// Installed is the program it runs, as Installed named it.
 	Installed string `json:"installed,omitempty"`
 	// Wakeups is what it was known to have scheduled at rest: what changed
@@ -338,7 +339,7 @@ func adopt(h *agentprocess.Held) *process {
 	p.installed = k.Installed
 	p.environment, p.identity = k.Environment, k.Identity
 	p.commands, p.nativeCommands = decodeCommands(k.Commands), k.Commands
-	p.mcp.tools, p.mcp.key = k.Tools, k.ToolsKey
+	p.mcp.tools, p.mcp.key, p.mcp.serversKey = k.Tools, k.ToolsKey, k.MCPServersKey
 	p.woken, p.session, p.resting, p.native, p.tasks = k.Woken, k.Session, k.Resting, k.Native, k.Tasks
 	p.wakeups = k.Wakeups.wakeups()
 	p.replayUnknown = h.Replay < 0
@@ -354,7 +355,7 @@ func adopt(h *agentprocess.Held) *process {
 // keep leaves with the holder what the next Node needs to take p on.
 func (p *process) keep() {
 	p.mu.Lock()
-	b, err := json.Marshal(kept{Identity: p.identity, Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, IdleCompact: p.idleCompact, Threshold: p.idleThreshold, Window: p.window, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed, Wakeups: p.wakeups.keep()})
+	b, err := json.Marshal(kept{Identity: p.identity, Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, IdleCompact: p.idleCompact, Threshold: p.idleThreshold, Window: p.window, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, MCPServersKey: p.mcp.serversKey, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed, Wakeups: p.wakeups.keep()})
 	p.mu.Unlock()
 	if err == nil {
 		_ = p.h.SetTag(b)

@@ -15,8 +15,12 @@ import (
 )
 
 type keptTurn struct {
-	Config turnConfig `json:"config"`
-	Path   string     `json:"path"`
+	Config     turnConfig      `json:"config"`
+	Path       string          `json:"path"`
+	ConfigFile string          `json:"configFile,omitempty"`
+	Cwd        string          `json:"cwd,omitempty"`
+	MCPServers []app.MCPServer `json:"mcpServers,omitempty"`
+	MCPTools   []string        `json:"mcpTools,omitempty"`
 }
 
 func adopt(h *agentprocess.Held) *process {
@@ -89,7 +93,12 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 		n, _ := strconv.Atoi(strings.TrimPrefix(cmd.ID, "v"))
 		p.next = max(p.next, n)
 	}
-	t := &turn{p: p, out: out, config: k.Config, path: k.Path, settled: make(chan bool, 1), answered: answered}
+	var mcp *mcpBridge
+	if len(k.MCPServers) > 0 && len(k.MCPTools) > 0 {
+		mcp = startMCPBridgeAllowed(ctx, k.Cwd, k.MCPServers, k.MCPTools)
+		defer mcp.close()
+	}
+	t := &turn{p: p, out: out, config: k.Config, configFile: k.ConfigFile, mcp: mcp, path: k.Path, settled: make(chan bool, 1), answered: answered}
 	a.setLive(s.ID, p)
 	defer a.setLive(s.ID, nil)
 	looping := make(chan struct{})
@@ -127,6 +136,9 @@ func (t *turn) finish(ctx context.Context, looping <-chan struct{}, result error
 		t.p.h.Release()
 	} else {
 		t.p.stop()
+		if t.configFile != "" {
+			_ = os.Remove(t.configFile)
+		}
 	}
 	<-looping
 	t.asks.Wait()

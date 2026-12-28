@@ -29,7 +29,7 @@ func TestToolArgumentsAreTheMethodsRequest(t *testing.T) {
 		} `json:"properties"`
 		Required []string `json:"required"`
 	}
-	for _, tool := range a.offeredTools(false) {
+	for _, tool := range a.offeredTools(nil, false) {
 		if tool.Name != "browser_media" {
 			continue
 		}

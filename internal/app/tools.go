@@ -56,14 +56,26 @@ func (a *App) offerAsking(tool string, run askingFunc) {
 // order the catalogue declares them, none for a guest's turn, whose agent
 // acts for someone outside the Network. session_create names the agents
 // as registered now.
-func (a *App) offeredTools(guest bool) []Tool {
+func (a *App) offeredTools(tx state.Tx, guest bool) []Tool {
 	if guest {
 		return nil
+	}
+	var disabled map[string]bool
+	if tx != nil {
+		if settings, err := loadMCPSettings(tx); err == nil && len(settings.GetBuiltinDisabledTools()) > 0 {
+			disabled = make(map[string]bool, len(settings.GetBuiltinDisabledTools()))
+			for _, name := range settings.GetBuiltinDisabledTools() {
+				disabled[name] = true
+			}
+		}
 	}
 	var tools []Tool
 	for _, m := range api.Node.Methods() {
 		schema, ok := a.toolSchemas[m.Name]
 		if !ok || !m.Callers.Has(api.BySession) {
+			continue
+		}
+		if disabled[m.Tool()] {
 			continue
 		}
 		t := Tool{Name: m.Tool(), Description: m.Description, Schema: schema}
@@ -92,6 +104,9 @@ func (o *output) Call(ctx context.Context, name string, args json.RawMessage) (s
 	run := a.toolFuncs[name]
 	if run == nil {
 		return "", errors.New(NoTool(name))
+	}
+	if a.builtinToolDisabled(ctx, name) {
+		return "", errors.New("tool " + name + " is disabled")
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

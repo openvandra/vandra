@@ -39,8 +39,10 @@ type Agent struct {
 	mu  sync.Mutex
 	rpc *rpc
 	// loaded holds the threads this connection has started or resumed,
-	// with the provider each runs with.
-	loaded map[string]string
+	// with the provider each runs with; loadedMCP holds each thread's
+	// external MCP servers digest.
+	loaded    map[string]string
+	loadedMCP map[string]string
 	// owned records the latest turn id this Agent started on each thread
 	// (value: sessionID + "\x00" + turnID), bounded by maxActive.
 	owned map[string]string

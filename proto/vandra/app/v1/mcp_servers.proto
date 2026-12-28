@@ -1,0 +1,263 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/openvandra/vandra/internal/apppb";
+
+// External MCP servers are tools servers configured once for the whole
+// Network (or locally on one Node when local=true) and attached automatically
+// to enabled agent sessions alongside Vandra's built-in tools. Secret header
+// and environment values stay on each Node outside the entity store: devices
+// and tokens only see the configured key names and masked hints.
+
+// McpTransport is how an agent connects to an external MCP server.
+enum McpTransport {
+  MCP_TRANSPORT_UNSPECIFIED = 0;
+  // A local command speaking JSON-RPC 2.0 over stdin and stdout.
+  MCP_TRANSPORT_STDIO = 1;
+  // A remote endpoint speaking MCP Streamable HTTP.
+  MCP_TRANSPORT_HTTP = 2;
+  // A remote endpoint speaking legacy MCP HTTP+SSE.
+  MCP_TRANSPORT_SSE = 3;
+}
+
+// McpSecretEntry describes one configured header or environment variable
+// without exposing its secret value.
+message McpSecretEntry {
+  string name = 1;
+  // hint is the end of the secret, such as "…a1b2", when it is long enough
+  // to show some safely; empty otherwise.
+  string hint = 2;
+}
+
+// McpServer, in collection "mcp-servers" by id, is one external MCP server
+// definition without its secret values.
+message McpServer {
+  // id is 26 lowercase base32 characters.
+  string id = 1;
+  // name is the unique server identifier exposed to agents (1..64 bytes,
+  // matching [a-zA-Z0-9][a-zA-Z0-9_-]*, never "vandra" or "vandra_*").
+  string name = 2;
+  McpTransport transport = 3;
+  // command, args and env are used when transport is MCP_TRANSPORT_STDIO.
+  string command = 4;
+  repeated string args = 5;
+  repeated McpSecretEntry env = 6;
+  // url and headers are used when transport is MCP_TRANSPORT_HTTP or
+  // MCP_TRANSPORT_SSE.
+  string url = 7;
+  repeated McpSecretEntry headers = 8;
+  // enabled controls whether the server is injected into agent sessions.
+  bool enabled = 9;
+  // agents limits injection to the listed agent ids; empty means all agents.
+  repeated string agents = 10;
+  // note is an optional short description kept only for operators.
+  string note = 11;
+  // updated_ms is when the server was last saved, in Unix milliseconds.
+  int64 updated_ms = 12;
+  // secret_version names the local secret file on this Node; never shared
+  // with other Nodes or exposed to callers.
+  string secret_version = 13;
+  // disabled_tools lists tool names offered by this server to omit from
+  // agents and refuse when routed through Vandra's MCP Hub or Pi bridge.
+  repeated string disabled_tools = 14;
+  // startup_timeout_sec overrides startup timeout in seconds (0 = default, max 600).
+  uint32 startup_timeout_sec = 15;
+  // call_timeout_sec overrides per-tool-call timeout in seconds (0 = default, max 600).
+  uint32 call_timeout_sec = 16;
+  // idle_timeout_sec controls how long Vandra's MCP Hub keeps an idle backend
+  // running before closing it (0 = default 300s, max 3600).
+  uint32 idle_timeout_sec = 17;
+  // keep_alive keeps a Hub-managed backend running until config changes or
+  // the Node stops, ignoring idle_timeout_sec.
+  bool keep_alive = 18;
+  // local restricts this server and its secrets to this Node; it is never
+  // synced to other Nodes in the Network.
+  bool local = 19;
+  // direct keeps this server attached directly to each agent even when the
+  // Network's MCP Hub is enabled (useful for cwd-sensitive stdio servers).
+  bool direct = 20;
+}
+
+// Command "mcpServer.save" adds or updates an external MCP server. When id is
+// omitted, the Node generates a new id. When updating an existing server,
+// keys named in keep_env or keep_headers keep their stored secret values
+// unless replaced by env or headers; keys absent from both are removed.
+message SaveMcpServer {
+  string id = 1;
+  string name = 2;
+  McpTransport transport = 3;
+  string command = 4;
+  repeated string args = 5;
+  map<string, string> env = 6;
+  string url = 7;
+  map<string, string> headers = 8;
+  bool enabled = 9;
+  repeated string agents = 10;
+  string note = 11;
+  repeated string keep_env = 12;
+  repeated string keep_headers = 13;
+  repeated string disabled_tools = 14;
+  uint32 startup_timeout_sec = 15;
+  uint32 call_timeout_sec = 16;
+  uint32 idle_timeout_sec = 17;
+  bool keep_alive = 18;
+  bool local = 19;
+  bool direct = 20;
+}
+
+// SavedMcpServer is the redacted server record returned by "mcpServer.save".
+message SavedMcpServer {
+  McpServer server = 1;
+}
+
+// Command "mcpServer.delete" deletes an external MCP server.
+message DeleteMcpServer {
+  string id = 1;
+}
+
+// Query "mcpServer.list" lists the Node's external MCP servers (shared and
+// local) with secret values masked.
+message ListMcpServers {
+  // node names the Node to query for a Network-scoped token; empty uses
+  // the Node receiving the call.
+  string node = 1;
+}
+
+message ListedMcpServers {
+  repeated McpServer servers = 1;
+}
+
+// Query "mcpServer.test" probes a saved external MCP server on this Node by
+// running initialize and tools/list against it within bounded timeouts.
+message TestMcpServer {
+  string id = 1;
+  // node names the Node to run the probe on for a Network-scoped token;
+  // empty runs on the Node receiving the call.
+  string node = 2;
+}
+
+message McpServerTool {
+  string name = 1;
+  string description = 2;
+}
+
+message McpServerTestResult {
+  bool ok = 1;
+  string error = 2;
+  uint32 tool_count = 3;
+  repeated McpServerTool tools = 4;
+  int64 latency_ms = 5;
+  // state is "ok", "auth" (HTTP 401/403), or "error".
+  string state = 6;
+  // why classifies failures: "auth", "timeout", "refused", "http", "start",
+  // "protocol", or empty on success.
+  string why = 7;
+}
+
+// Query "mcpServer.builtin" lists the built-in tools offered by Vandra's
+// internal MCP server alongside the currently disabled tool names.
+message ListBuiltinMcpTools {
+  string node = 1;
+}
+
+message BuiltinMcpTools {
+  repeated McpServerTool tools = 1;
+  repeated string disabled_tools = 2;
+}
+
+// Collection "mcp-settings" holds Network-wide MCP preferences under id
+// "network", synced across Nodes.
+message McpSettings {
+  // builtin_disabled_tools disables selected built-in Vandra session tools
+  // (both hidden from models and refused on execution).
+  repeated string builtin_disabled_tools = 1;
+  // hub_enabled aggregates non-direct external MCP servers through each
+  // Node's local MCP Hub (reusing stdio processes, enforcing disabled_tools,
+  // and optionally folding large tool sets on demand).
+  bool hub_enabled = 2;
+  // hub_tools_on_demand folds Hub tools behind find_tools and call_tool when
+  // more than 10 tools are exposed (default true when hub_enabled is on).
+  optional bool hub_tools_on_demand = 3;
+  int64 changed_ms = 4;
+}
+
+message SaveMcpSettings {
+  McpSettings settings = 1;
+}
+
+message GetMcpSettings {
+  string node = 1;
+}
+
+message GetSharedMcpSettings {}
+
+message McpSettingsChanged {}
+
+// Collection "project-mcp-overrides" holds per-project external MCP server
+// enable/disable overrides on this Node, keyed by the project's clean
+// absolute directory path.
+message ProjectMcpOverrides {
+  repeated string enable_servers = 1;
+  repeated string disable_servers = 2;
+  int64 changed_ms = 3;
+}
+
+message SetProjectMcpOverrides {
+  string path = 1;
+  ProjectMcpOverrides overrides = 2;
+}
+
+message ListProjectMcpOverrides {
+  string node = 1;
+}
+
+message ListedProjectMcpOverrides {
+  map<string, ProjectMcpOverrides> overrides = 1;
+}
+
+// The Nodes of a Network share their non-local external MCP servers, secrets
+// included: each asks the others what they hold and takes what is newer.
+// Only the Network's other Nodes may call these sync queries.
+
+// Query "mcpServer.stamps" answers McpServerStamps: what this Node holds
+// of shared servers and which servers it removed.
+message ListMcpServerStamps {}
+
+message McpServerStamps {
+  repeated McpServerStamp stamps = 1;
+}
+
+message McpServerStamp {
+  string id = 1;
+  int64 at_ms = 2;
+  bytes sum = 3;
+  bool removed = 4;
+}
+
+// Query "mcpServer.pull" answers SharedMcpServers for the requested ids,
+// including their secret env and header maps.
+message PullMcpServers {
+  repeated string ids = 1;
+}
+
+message SharedMcpServers {
+  repeated SharedMcpServer servers = 1;
+}
+
+message SharedMcpServer {
+  McpServer server = 1;
+  map<string, string> env = 2;
+  map<string, string> headers = 3;
+}
+
+// Query "mcpServer.changed" tells a Node that the asking Node's shared
+// external MCP servers changed.
+message McpServersChanged {}
+
+// McpServerRemoved, stored privately in "mcp_server_removed", keeps a
+// deletion tombstone for a while so older copies on peers do not return.
+message McpServerRemoved {
+  string id = 1;
+  int64 at_ms = 2;
+}

@@ -202,7 +202,11 @@ func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Out
 		if err != nil {
 			return "", err
 		}
-		setup, err := p.p.NewSession(ctx, s.Cwd, server)
+		servers, err := buildMCPServers(server, s.MCPServers, p.init.AgentCapabilities.McpCapabilities)
+		if err != nil {
+			return "", err
+		}
+		setup, err := p.p.NewSession(ctx, s.Cwd, servers...)
 		if err != nil {
 			return "", err
 		}
@@ -213,9 +217,21 @@ func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Out
 			return "", err
 		}
 		a.opened(p, setup.SessionID, setup, true)
-		p.open.setMCP(setup.SessionID, m)
+		p.open.setMCP(setup.SessionID, m, app.MCPServersKey(s.MCPServers))
 		keep = true
 		return setup.SessionID, nil
+	}
+	wantMCP := app.MCPServersKey(s.MCPServers)
+	if cur := p.open.get(s.Native); cur != nil {
+		caps := p.init.AgentCapabilities
+		if cur.mcpKey != wantMCP && (caps.CanResume() || caps.LoadSession) {
+			// External MCP servers changed while the session was open: reopen it
+			// so the agent connects to the updated server list.
+			p.open.drop(s.Native)
+			if caps.CanClose() {
+				_ = p.p.CloseSession(ctx, s.Native)
+			}
+		}
 	}
 	if p.open.get(s.Native) == nil {
 		setup, err := a.reopen(ctx, p, s, held)
@@ -252,16 +268,21 @@ func (a *Agent) reopen(ctx context.Context, p *proc, s app.SessionRef, held sink
 			m.close()
 			return acp.SessionSetup{}, err
 		}
-		setup, err := p.p.ResumeSession(ctx, s.Native, s.Cwd, server)
+		servers, err := buildMCPServers(server, s.MCPServers, caps.McpCapabilities)
+		if err != nil {
+			m.close()
+			return acp.SessionSetup{}, err
+		}
+		setup, err := p.p.ResumeSession(ctx, s.Native, s.Cwd, servers...)
 		if err != nil {
 			m.close()
 			return setup, err
 		}
 		p.closeLater(p.open.reserve(s.Native))
-		p.open.setMCP(s.Native, m)
+		p.open.setMCP(s.Native, m, app.MCPServersKey(s.MCPServers))
 		return setup, nil
 	case caps.LoadSession:
-		return a.load(ctx, p, s.Native, s.Cwd, held, s.Tools...)
+		return a.load(ctx, p, s.Native, s.Cwd, held, s.MCPServers, s.Tools...)
 	}
 	return acp.SessionSetup{}, ErrCannotContinue
 }

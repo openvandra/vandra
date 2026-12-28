@@ -462,6 +462,80 @@ func TestATurnThinkingWhileDetachingIsNotStopped(t *testing.T) {
 	}
 }
 
+func TestRemovingFinalMCPServerReopensAfterReattach(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	agentDir := t.TempDir()
+	gate := filepath.Join(t.TempDir(), "go")
+	opts := fakeacp.Options{Dir: agentDir}
+
+	external := []app.MCPServer{{
+		ID:        "srv1",
+		Name:      "ext",
+		Transport: apppb.McpTransport_MCP_TRANSPORT_STDIO,
+		Command:   "/bin/echo",
+	}}
+	wantKey := app.MCPServersKey(external)
+	if wantKey == "" {
+		t.Fatal("expected non-empty MCPServersKey")
+	}
+
+	a1 := heldAgent(t, pluginDir, holdsDir, opts)
+	out1 := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), MCPServers: external}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "gate " + gate}, out1) }()
+
+	waitUntil(t, func() bool {
+		return strings.Contains(summary(liveOf(out1)), "agent:Before")
+	}, "initial streamed output")
+
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("detach: %v", err)
+	}
+	a1.Detach()
+	s.Native = out1.bound
+
+	a2 := heldAgent(t, pluginDir, holdsDir, opts)
+	defer a2.Close()
+	reattachErr := make(chan error, 1)
+	go func() { reattachErr <- a2.Reattach(ctx(t), s, &output{}) }()
+	waitUntil(t, func() bool {
+		a2.mu.Lock()
+		defer a2.mu.Unlock()
+		return a2.proc != nil
+	}, "reattach to adopt holder")
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reattachErr; err != nil {
+		t.Fatalf("reattach: %v", err)
+	}
+
+	a2.mu.Lock()
+	cur := a2.proc.open.get(s.Native)
+	a2.mu.Unlock()
+	if cur == nil || cur.mcpKey != wantKey {
+		t.Fatalf("restored mcpKey = %q, want %q", cur.mcpKey, wantKey)
+	}
+	oldMCP := cur.mcp
+
+	// Removing the final direct MCP server must reopen the session rather than
+	// mistaking an empty restored key for matching MCPServersKey(nil).
+	s.MCPServers = nil
+	if err := a2.Turn(ctx(t), s, app.Prompt{Text: "after remove"}, &output{}); err != nil {
+		t.Fatalf("follow-up turn after removing final server: %v", err)
+	}
+	a2.mu.Lock()
+	after := a2.proc.open.get(s.Native)
+	a2.mu.Unlock()
+	if after == nil || after.mcpKey != "" || after.mcp == oldMCP {
+		t.Fatalf("expected session reopened with empty mcpKey and new MCP bridge: after=%+v sameMCP=%v", after, after != nil && after.mcp == oldMCP)
+	}
+}
+
 func heldAccountAgent(t *testing.T, pluginDir, holdsDir, holdKey, accountID string, o fakeacp.Options) *Agent {
 	t.Helper()
 	t.Setenv("GORACE", withFastRaceExit(os.Getenv("GORACE")))
