@@ -52,11 +52,18 @@ class Scope(unittest.TestCase):
         self.assertEqual(self.classify(b"base tip", b"common", delta(b"README.md"),
                                        delta(b"apps/nsh/old\nname", b"D")), ("full", "run"))
 
+    def test_native_ci_inputs(self):
+        for path in (b".github/workflows/ci.yml", b"scripts/ci-scope.py",
+                     b"scripts/ci-nsh-install.sh", b"scripts/ci-nsh-lock.py"):
+            with self.subTest(path=path):
+                self.assertEqual(self.classify(b"base tip", b"common", delta(path),
+                                               delta(path)), ("full", "run"))
+
     def test_unrelated(self):
         for path in (b"apps/web/src/shared/messages.ts", b"apps/web/package.json",
                      b"cmd/vandra/main.go", b"apps/nsh/fixture/main.go", b"go.mod",
                      b"test/nsh/helper.go", b"packages/other/src/index.ts",
-                     b"pnpm-lock.yaml", b".github/workflows/ci.yml", b"new/path"):
+                     b"pnpm-lock.yaml", b"new/path"):
             with self.subTest(path=path):
                 self.assertEqual(self.classify(b"base tip", b"common", delta(path),
                                                delta(path)), ("full", "skip"))

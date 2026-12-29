@@ -1,0 +1,302 @@
+name: NSH migration probe
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        default: integration
+        options: [integration, appkit, service, rust-service, linux]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: inputs.mode != 'linux'
+    name: Darwin NSH integration on Linux ARM
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download Darwin Go toolchain
+        if: inputs.mode == 'integration'
+        run: |
+          curl -fSL --retry 3 https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz -o darwin-go.tar.gz
+          echo 'fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  darwin-go.tar.gz' | sha256sum -c -
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Prepare clean integration inputs
+        if: inputs.mode == 'integration'
+        run: |
+          python3 -I scripts/ci-nsh-lock.py
+          npm install --global pnpm@11.7.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          curl -fLsS --retry 3 https://static.rust-lang.org/dist/rust-1.101.0-aarch64-apple-darwin.tar.xz -o darwin-rust.tar.xz
+          echo 'c0fdffa51b000e7f7a4bb80d3d230a83cf2da4d7161793093d379fe8c1ec2a9e  darwin-rust.tar.xz' | sha256sum -c -
+          curl -fLsS --retry 3 https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-macos-arm64.tar.gz -o darwin-nsh.tar.gz
+          echo '9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55  darwin-nsh.tar.gz' | sha256sum -c -
+          mkdir -p .ci-tools/rust-dist
+          tar -xzf darwin-go.tar.gz -C .ci-tools
+          tar -xzf darwin-nsh.tar.gz -C .ci-tools
+          tar -xJf darwin-rust.tar.xz -C .ci-tools/rust-dist \
+            rust-1.101.0-aarch64-apple-darwin/install.sh \
+            rust-1.101.0-aarch64-apple-darwin/components \
+            rust-1.101.0-aarch64-apple-darwin/rust-installer-version \
+            rust-1.101.0-aarch64-apple-darwin/rustc \
+            rust-1.101.0-aarch64-apple-darwin/cargo \
+            rust-1.101.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin
+          .ci-tools/rust-dist/rust-1.101.0-aarch64-apple-darwin/install.sh \
+            --prefix="$GITHUB_WORKSPACE/.ci-tools/rust" \
+            --components=rustc,cargo,rust-std-aarch64-apple-darwin --disable-ldconfig
+          rm -rf .ci-tools/rust-dist
+      - name: Prepare service probe tool
+        if: inputs.mode == 'service' || inputs.mode == 'rust-service'
+        run: |
+          curl -fLsS --retry 3 https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-macos-arm64.tar.gz -o darwin-nsh.tar.gz
+          echo '9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55  darwin-nsh.tar.gz' | sha256sum -c -
+          mkdir -p .ci-tools
+          tar -xzf darwin-nsh.tar.gz -C .ci-tools
+      - name: Prepare Rust client probe
+        if: inputs.mode == 'rust-service'
+        run: |
+          curl -fLsS --retry 3 https://static.rust-lang.org/dist/rust-1.101.0-aarch64-apple-darwin.tar.xz -o darwin-rust.tar.xz
+          echo 'c0fdffa51b000e7f7a4bb80d3d230a83cf2da4d7161793093d379fe8c1ec2a9e  darwin-rust.tar.xz' | sha256sum -c -
+          mkdir -p .ci-tools/rust-dist
+          tar -xJf darwin-rust.tar.xz -C .ci-tools/rust-dist
+          .ci-tools/rust-dist/rust-1.101.0-aarch64-apple-darwin/install.sh \
+            --prefix="$GITHUB_WORKSPACE/.ci-tools/rust" \
+            --components=rustc,cargo,rust-std-aarch64-apple-darwin --disable-ldconfig
+          rm -rf .ci-tools/rust-dist
+      - name: Pin iDroid source
+        run: |
+          mkdir -p /tmp/idroid-work/iDroid
+          git -C /tmp/idroid-work/iDroid init
+          git -C /tmp/idroid-work/iDroid remote add origin https://github.com/tiann/iDroid.git
+          git -C /tmp/idroid-work/iDroid fetch --depth 1 origin 0aeaf78132070154a90404559d60b801a3abaa22
+          git -C /tmp/idroid-work/iDroid checkout --detach 0aeaf78132070154a90404559d60b801a3abaa22
+      - id: xcode
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+        with:
+          github-token: ""
+          toolchain-sha256: c04a30720cd197c880d288b67346fccc023b634e8106d0053c4f115c22db745d
+          toolchain-extras-sha256: d3fcf4389ee0edd6821f0884a521d584800cf27ec87fbd7c8c39c7f52e9a3576
+          command: |
+            set -eu
+            if test '${{ inputs.mode }}' = service || test '${{ inputs.mode }}' = rust-service; then
+              mkdir -p /tmp/nsh-service-probe
+              printf 'export {};\n' > /tmp/nsh-service-probe/App.tsx
+              cat > /tmp/nsh-service-probe/client.m <<'OBJC'
+            #import <Foundation/Foundation.h>
+            #include <stdio.h>
+            #include <unistd.h>
+            int main(void) {
+              alarm(25);
+              setbuf(stdout, NULL);
+              @autoreleasepool {
+                dispatch_semaphore_t done = dispatch_semaphore_create(0);
+                NSURL *url = [NSURL URLWithString:@"ws://127.0.0.1:17462/ws"];
+                NSURLSessionWebSocketTask *task = [[NSURLSession sharedSession] webSocketTaskWithURL:url];
+                [task resume];
+                __block int result = 1;
+                NSString *hello = @"{\"type\":\"hello\",\"protocol\":2,\"bytecode_version\":\"\",\"device\":\"service-probe\",\"tests\":true}";
+                [task sendMessage:[[NSURLSessionWebSocketMessage alloc] initWithString:hello] completionHandler:^(NSError *error) {
+                  if (error) {
+                    NSLog(@"send failed: %@", error);
+                    dispatch_semaphore_signal(done);
+                    return;
+                  }
+                  puts("hello sent");
+                  [task receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *message, NSError *error) {
+                    NSLog(@"reply=%@ error=%@", message.string, error);
+                    NSData *data = [message.string dataUsingEncoding:NSUTF8StringEncoding];
+                    NSDictionary *reply = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+                    if (!error && [reply[@"type"] isEqual:@"hello"] && [reply[@"protocol"] intValue] == 2) result = 0;
+                    dispatch_semaphore_signal(done);
+                  }];
+                }];
+                if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC))) {
+                  puts("handshake timed out");
+                  return 2;
+                }
+                [task cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];
+                return result;
+              }
+            }
+            OBJC
+              xcrun clang -fobjc-arc -fblocks -framework Foundation /tmp/nsh-service-probe/client.m -o /tmp/nsh-service-probe/client
+              .ci-tools/nsh/bin/nsh --verbose dev /tmp/nsh-service-probe/App.tsx --server-only --host 127.0.0.1 --port 17462 > /tmp/nsh-service-probe/server.log 2>&1 &
+              server=$!
+              trap 'kill "$server" 2>/dev/null || true; cat /tmp/nsh-service-probe/server.log' EXIT
+              sleep 3
+              kill -0 "$server"
+              /tmp/nsh-service-probe/client
+              if test '${{ inputs.mode }}' = rust-service; then
+                export PATH="$PWD/.ci-tools/rust/bin:$PATH"
+                export CARGO_HOME=/tmp/nsh-client-cargo
+                export CARGO_BUILD_JOBS=2
+                export CARGO_PROFILE_DEV_DEBUG=0
+                mkdir -p /tmp/nsh-rust-client/src
+                cat > /tmp/nsh-rust-client/Cargo.toml <<'TOML'
+            [package]
+            name = "nsh-client-probe"
+            version = "0.0.0"
+            edition = "2024"
+            [dependencies]
+            nsh-dev = { git = "https://github.com/longbridge/nsh.git", rev = "98b97b1cca7ee1a316e22747458d11c112b44c47", features = ["client", "server"] }
+            TOML
+                cat > /tmp/nsh-rust-client/src/main.rs <<'RUST'
+            use std::{sync::mpsc, time::Duration};
+            use nsh_dev::{AppInfo, DevClient, DevEvent, DevServer, HostInfo, protocol::HostPlatform};
+            fn main() {
+                let (tx, rx) = mpsc::channel();
+                let mut host = HostInfo::new(HostPlatform::MacOs);
+                host.device = "rust-service-probe".into();
+                host.tests = true;
+                let _client = DevClient::start("ws://127.0.0.1:17462/ws".into(), host, move |event| {
+                    println!("DevClient event: {}", match &event { DevEvent::Connected => "connected", DevEvent::Bundle { .. } => "bundle", _ => "other" });
+                    if matches!(event, DevEvent::Bundle { .. }) {
+                        let _ = tx.send(());
+                    }
+                }).expect("start DevClient");
+                rx.recv_timeout(Duration::from_secs(20)).expect("receive bundle through real DevClient");
+                let server = DevServer::start("127.0.0.1:0".parse().unwrap(), "", None, |_| {}).expect("start test server");
+                server.test_session();
+                server.publish(Vec::new(), "export {};".into(), None, AppInfo::default(), None, Vec::new());
+                let (tx, rx) = mpsc::channel();
+                let mut host = HostInfo::new(HostPlatform::MacOs);
+                host.tests = true;
+                let mut setup = false;
+                let _tester = DevClient::start(format!("ws://{}/ws", server.local_addr()), host, move |event| {
+                    if matches!(event, DevEvent::TestSetup { .. }) {
+                        setup = true;
+                        println!("test session: setup received");
+                    }
+                    if matches!(event, DevEvent::Bundle { .. }) {
+                        let _ = tx.send(setup);
+                    }
+                }).expect("start tester");
+                assert!(rx.recv_timeout(Duration::from_secs(20)).expect("test session bundle"), "setup must precede bundle");
+                assert!(server.has_tester(), "real tester must be registered");
+                println!("test session: tester registered, setup before bundle");
+            }
+            RUST
+                cargo run --manifest-path /tmp/nsh-rust-client/Cargo.toml
+              fi
+              exit 0
+            fi
+            if test '${{ inputs.mode }}' = appkit; then
+              cat > /tmp/appkit-probe.m <<'OBJC'
+            #import <AppKit/AppKit.h>
+            #include <unistd.h>
+            #include <stdio.h>
+            int main(void) {
+              alarm(20);
+              setbuf(stdout, NULL);
+              puts("before NSApplication");
+              NSApplication *app = [NSApplication sharedApplication];
+              puts("after NSApplication");
+              printf("screens: %lu\n", (unsigned long)[NSScreen screens].count);
+              [app finishLaunching];
+              puts("after finishLaunching");
+              puts("before NSWindow");
+              NSWindow *window = [[NSWindow alloc]
+                initWithContentRect:NSMakeRect(0, 0, 320, 240)
+                styleMask:NSWindowStyleMaskTitled
+                backing:NSBackingStoreBuffered defer:NO];
+              puts("after NSWindow");
+              [window orderFront:nil];
+              printf("window visible: %d\n", window.isVisible);
+              [NSTimer scheduledTimerWithTimeInterval:2 repeats:NO block:^(NSTimer *timer) {
+                puts("event loop timer fired");
+                [NSApp stop:nil];
+                [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                  location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0
+                  context:nil subtype:0 data1:0 data2:0] atStart:YES];
+              }];
+              puts("before event loop");
+              [app run];
+              puts("after event loop");
+              return 0;
+            }
+            OBJC
+              xcrun clang -framework AppKit /tmp/appkit-probe.m -o /tmp/appkit-probe
+              /tmp/appkit-probe
+              exit 0
+            fi
+            export PATH="$PWD/.ci-tools/go/bin:$PWD/.ci-tools/rust/bin:$PWD/.ci-tools/nsh/bin:$PATH"
+            export CGO_ENABLED=1
+            export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+            export CGO_CFLAGS="-isysroot $SDKROOT"
+            export CGO_LDFLAGS="-isysroot $SDKROOT"
+            export CARGO_HOME=/tmp/nsh-cargo
+            export CARGO_INCREMENTAL=0
+            export CARGO_PROFILE_DEV_DEBUG=line-tables-only
+            export CARGO_BUILD_JOBS=2
+            go version
+            rustc -V
+            nsh --version
+            cd apps/nsh
+            test ! -e target
+            test ! -e .nsh
+            python3 prepare-nsh-base.py
+            failed=0
+            for group in session-switch draft-submit local-onboarding; do
+              nsh --verbose test --target macos "$group.test.ts" || failed=1
+            done
+            git diff --exit-code -- nsh.lock || failed=1
+            exit "$failed"
+          timeout: "4800"
+      - name: Unmount guest workspace
+        if: always() && steps.xcode.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.xcode.outputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  linux:
+    if: inputs.mode == 'linux'
+    name: Native GTK integration feasibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nsh/target
+      GDK_BACKEND: x11
+      GSK_RENDERER: cairo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Install GTK host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev xvfb xauth dbus-x11 at-spi2-core libxtst6 libasound2-dev libxkbcommon-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good fonts-noto-color-emoji
+      - name: Install pinned inputs
+        run: |
+          python3 -I scripts/ci-nsh-lock.py
+          npm install --global pnpm@11.7.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          bash scripts/ci-nsh-install.sh
+          tar -tzf "$RUNNER_TEMP/nsh-linux-x86_64.tar.gz"
+          rustc -V
+      - name: Run original integration assertions on GTK
+        working-directory: apps/nsh
+        run: |
+          set -o pipefail
+          python3 prepare-nsh-base.py
+          failed=0
+          for group in local-onboarding draft-submit session-switch; do
+            dbus-run-session -- xvfb-run -a timeout 1200 nsh --verbose test --target linux "$group.test.ts" 2>&1 | tee "$RUNNER_TEMP/$group-linux.log" || failed=1
+          done
+          git diff --exit-code -- nsh.lock || failed=1
+          exit "$failed"

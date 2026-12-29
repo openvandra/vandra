@@ -52,7 +52,12 @@ def native_input(path):
     # its manifest, commit lock and platform extensions under apps/nsh.
     if path.endswith((b".go", b"/go.mod", b"/go.sum")):
         return False
-    return path.startswith((b"apps/nsh/", b"packages/app/"))
+    return path.startswith((b"apps/nsh/", b"packages/app/")) or path in {
+        b".github/workflows/ci.yml",
+        b"scripts/ci-scope.py",
+        b"scripts/ci-nsh-install.sh",
+        b"scripts/ci-nsh-lock.py",
+    }
 
 
 def select_jobs():
