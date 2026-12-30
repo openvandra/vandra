@@ -252,7 +252,7 @@ export function managedNode(
       busy.set(false);
     }
   };
-  const restore = async (client: NativeClient) => {
+  const restore = async (client: NativeClient, explicitStart = false) => {
     if (options.resumeLocal && exists() && !owned()) {
       const saved = await within(() => client.store.load(), {
         ms: STORE_TIMEOUT_MS,
@@ -262,6 +262,7 @@ export function managedNode(
       if (!saved) await start("");
       else if (saved.records.length && saved.device.url.startsWith("ws://127.0.0.1:"))
         await start("", saved.device);
+      else if (explicitStart) await start("");
       else await client.restore();
     } else await client.restore({ pendingOnly: exists() });
   };
@@ -335,7 +336,7 @@ export function managedNode(
       if (options.resumeLocal && exists() && current) {
         busy.set(true);
         try {
-          await restore(current);
+          await restore(current, true);
         } catch (cause) {
           error.set(String(cause));
         } finally {
