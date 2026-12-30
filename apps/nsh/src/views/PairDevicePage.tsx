@@ -11,10 +11,10 @@ import {
   Text,
 } from "agentui/native";
 import { signal, View } from "nsh";
-import { scannable } from "../../../web/src/sessions/devices.ts";
 import { Critter } from "../brand/Critter.tsx";
 import { DoodleBox, InkDots } from "../brand/Doodle.tsx";
 import { currentLanguage } from "../language.ts";
+import { scannable } from "../shared/devices.ts";
 import { sharedText, t } from "./messages.ts";
 import { pairExpiryTime } from "./pairExpiry.ts";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";

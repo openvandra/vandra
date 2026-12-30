@@ -1,5 +1,5 @@
 import type { Image as TranscriptImage } from "@vandra/app";
-import { Button, MediaGallery } from "agentui/native";
+import { Button, MediaGallery, Text } from "agentui/native";
 import { computed, View } from "nsh";
 import { sharedText, t } from "./messages.ts";
 import { NearImages, NearTranscriptImages, previewGuard } from "./NearTranscriptImages.tsx";
@@ -13,7 +13,9 @@ export function TranscriptImages(props: {
   onLoadMedia?: (blob: string) => void;
 }) {
   const open = OpenTranscriptImage();
-  const automatic = !!NearImages().near;
+  const nearContext = NearImages();
+  const automatic = !!nearContext.near;
+  const online = () => nearContext.connected?.() !== false;
   // Measure a pair at a time. A long result must not pin an entire turn
   // when only its first row is visible.
   const rows = computed(() =>
@@ -27,7 +29,14 @@ export function TranscriptImages(props: {
         <Each of={rows()}>
           {(row) => {
             const guard = previewGuard(() =>
-              transcriptImages(row(), props.media, props.onLoadMedia, t("media.image"), automatic),
+              transcriptImages(
+                row(),
+                props.media,
+                props.onLoadMedia,
+                t("media.image"),
+                automatic,
+                online(),
+              ),
             );
             const items = guard.items;
             return (
@@ -40,18 +49,45 @@ export function TranscriptImages(props: {
                 <MediaGallery
                   items={items()}
                   layout="flow"
-                  labels={{ pending: sharedText("image.loading") }}
+                  labels={{
+                    pending: sharedText("image.loading"),
+                    image: sharedText("image.title"),
+                    previous: sharedText("image.previous"),
+                    next: sharedText("image.next"),
+                    copyImage: sharedText("image.copy"),
+                    copied: sharedText("image.copied"),
+                    copyFailed: sharedText("image.copyFailed"),
+                    openImage: sharedText("image.open"),
+                    close: sharedText("image.close"),
+                  }}
+                  failedKinds={[
+                    sharedText("image.failed"),
+                    sharedText("image.failed"),
+                    sharedText("image.failed"),
+                  ]}
+                  loadKinds={[
+                    sharedText("image.load"),
+                    sharedText("image.loadVideo"),
+                    sharedText("image.loadRecording"),
+                  ]}
                   hasOpen={!!open}
                   onOpen={({ index }) => open?.(items()[index])}
                   onLoadRequest={({ index }) => requestImage(items(), index, props.onLoadMedia)}
                 />
                 <Each of={items().filter((item) => item.status === "error" && item.hasLoadRequest)}>
                   {(failed) => (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onPress={() => guard.retry(failed().id!, props.onLoadMedia)}
-                    >{`${t("dialog.retry")} · ${failed().alt}`}</Button>
+                    <View class="flex-row flex-wrap items-center gap-2 pt-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onPress={() => guard.retry(failed().id!, props.onLoadMedia)}
+                      >{`${t("dialog.retry")} · ${failed().alt}`}</Button>
+                      <If when={typeof failed().description === "string" && failed().description}>
+                        <Text size="xs" tone="muted">
+                          {String(failed().description)}
+                        </Text>
+                      </If>
+                    </View>
                   )}
                 </Each>
               </NearTranscriptImages>

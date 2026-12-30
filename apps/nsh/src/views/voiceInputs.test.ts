@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { formOf } from "../../../web/src/sessions/voiceForm.ts";
+import { formOf } from "../shared/voiceForm.ts";
 import { voiceInputsValid } from "./VoiceSettings.tsx";
 
 test("voice settings bound credentials and address lists before submission", () => {

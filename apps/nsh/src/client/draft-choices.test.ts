@@ -15,13 +15,13 @@ const providers = [
   }),
 ];
 test("scratch drafts use a compatible provider when the agent's own configuration is off", () => {
-  const choices = nativeDraftChoices(agents, providers, [], [], undefined, {});
+  const choices = nativeDraftChoices(agents, providers, [], undefined, {});
   expect(choices.agent).toBe("fake");
   expect(choices.provider).toBe("synthetic-provider");
   expect(choices.model).toBe("synthetic-model");
-  expect(nativeDraftChoices(agents, [], [], [], undefined, {}).provider).toBe("");
+  expect(nativeDraftChoices(agents, [], [], undefined, {}).provider).toBe("");
 });
-test("draft choices follow the project's latest conversation then the Node and other Nodes", () => {
+test("draft choices prefer project history over newer conversations on the same Node", () => {
   const sessions = [
     create(SessionSchema, {
       agent: "fake",
@@ -37,14 +37,9 @@ test("draft choices follow the project's latest conversation then the Node and o
       createdMs: 2n,
     }),
   ];
-  expect(nativeDraftChoices(agents, providers, sessions, [], undefined, {}).model).toBe(
-    "recent-model",
-  );
-  expect(nativeDraftChoices(agents, providers, sessions, [], "/synthetic/project", {}).model).toBe(
+  expect(nativeDraftChoices(agents, providers, sessions, undefined, {}).model).toBe("recent-model");
+  expect(nativeDraftChoices(agents, providers, sessions, "/synthetic/project", {}).model).toBe(
     "project-model",
-  );
-  expect(nativeDraftChoices(agents, providers, [], sessions, undefined, {}).model).toBe(
-    "recent-model",
   );
 });
 
@@ -53,7 +48,7 @@ test("without a project a draft does not fall on an agent that needs one, unless
   const agents = [terminal, create(AgentSchema, { id: "fake" })];
   const sessions = [create(SessionSchema, { agent: terminal.id, createdMs: 1n })];
   const chosen = (project?: string, agent?: string) =>
-    nativeDraftChoices(agents, [], sessions, [], project, agent ? { agent } : {}).agent;
+    nativeDraftChoices(agents, [], sessions, project, agent ? { agent } : {}).agent;
   expect(chosen()).toBe("fake");
   expect(chosen("/synthetic/project")).toBe(terminal.id);
   expect(chosen(undefined, terminal.id)).toBe(terminal.id);
@@ -84,22 +79,22 @@ test("local agent accounts never stand in for the default sign-in and stay pinne
     state: AgentState.SIGNED_OUT,
     accountModels: [],
   });
-  expect(nativeDraftChoices([agyOut], [acct], [], [], undefined, {})).toMatchObject({
+  expect(nativeDraftChoices([agyOut], [acct], [], undefined, {})).toMatchObject({
     agent: "agy-acp",
     provider: "",
   });
-  expect(nativeDraftChoices([agyOff], [acct], [], [], undefined, {})).toMatchObject({
+  expect(nativeDraftChoices([agyOff], [acct], [], undefined, {})).toMatchObject({
     agent: "agy-acp",
     provider: "",
     model: "",
   });
-  expect(
-    nativeDraftChoices([agyOut], [acct], [], [], undefined, { provider: "acct-a" }),
-  ).toMatchObject({
-    agent: "agy-acp",
-    provider: "acct-a",
-    model: "acct-model",
-  });
+  expect(nativeDraftChoices([agyOut], [acct], [], undefined, { provider: "acct-a" })).toMatchObject(
+    {
+      agent: "agy-acp",
+      provider: "acct-a",
+      model: "acct-model",
+    },
+  );
   const goneHistory = [
     create(SessionSchema, {
       agent: "agy-acp",
@@ -109,7 +104,7 @@ test("local agent accounts never stand in for the default sign-in and stay pinne
       createdMs: 1n,
     }),
   ];
-  expect(nativeDraftChoices([agyReady], [], goneHistory, [], undefined, {})).toMatchObject({
+  expect(nativeDraftChoices([agyReady], [], goneHistory, undefined, {})).toMatchObject({
     agent: "agy-acp",
     provider: "acct-gone",
     model: "",
@@ -125,7 +120,7 @@ test("local agent accounts never stand in for the default sign-in and stay pinne
     }),
   ];
   expect(
-    nativeDraftChoices([agyReady], [signedOutAcct], signedOutHistory, [], undefined, {}),
+    nativeDraftChoices([agyReady], [signedOutAcct], signedOutHistory, undefined, {}),
   ).toMatchObject({
     agent: "agy-acp",
     provider: "acct-out",

@@ -1,4 +1,14 @@
-import type { HourUsage, ModelUsage } from "@vandra/app";
+import {
+  type Agent,
+  AgentState,
+  type HourUsage,
+  type ModelUsage,
+  type Provider,
+  ProviderKind,
+  type ProviderLimits,
+} from "@vandra/app";
+import { accountLimits, type PlanLimits } from "../shared/planLimits.ts";
+import { agentNames, providerAddress, usersOf } from "../shared/providers.ts";
 export type Spent = {
   requests: number;
   input: number;
@@ -261,4 +271,57 @@ export function summarizeUsage(sources: readonly UsageInput[], now: number): Usa
     projects,
     nodes,
   };
+}
+
+export type QuotaRow = {
+  id: string;
+  name: string;
+  agent: string;
+  agentName: string;
+  localOnly: boolean;
+  reach: string;
+  signedOut: boolean;
+  address: string;
+  limits?: ProviderLimits;
+};
+
+export function quotaRows(input: {
+  agents?: readonly Agent[];
+  providers?: readonly Provider[];
+  limits?: PlanLimits;
+  nodeName?: string;
+  onlyOnLabel: string;
+  everywhereLabel: string;
+  localOnlyLabel: string;
+  signedOutLabel: string;
+}): QuotaRow[] {
+  const agents = [...(input.agents ?? [])];
+  const accounts = (input.providers ?? [])
+    .filter(
+      (provider) =>
+        provider.kind === ProviderKind.AGENT_ACCOUNT || provider.kind === ProviderKind.ACCOUNT,
+    )
+    .toSorted((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return accounts.map((provider) => {
+    const localOnly = provider.kind === ProviderKind.AGENT_ACCOUNT || provider.local;
+    const reach = localOnly
+      ? input.nodeName
+        ? input.onlyOnLabel.replace("{node}", input.nodeName)
+        : input.localOnlyLabel
+      : input.everywhereLabel;
+    const signedOut =
+      provider.kind === ProviderKind.AGENT_ACCOUNT && provider.state === AgentState.SIGNED_OUT;
+    const owners = agentNames(usersOf(provider, agents)) || provider.agent;
+    return {
+      id: provider.id,
+      name: provider.name || provider.id,
+      agent: provider.agent,
+      agentName: owners,
+      localOnly,
+      reach,
+      signedOut,
+      address: signedOut ? input.signedOutLabel : providerAddress(provider),
+      limits: input.limits ? accountLimits(input.limits, provider) : undefined,
+    };
+  });
 }

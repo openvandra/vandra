@@ -1,5 +1,6 @@
 import type { ComposerPart } from "agentui/native";
 import type { Attached } from "./files.ts";
+import { STORE_TIMEOUT_MS, within } from "./timeout.ts";
 
 export type Draft = { value: ComposerPart[]; files: ReadonlyMap<string, Attached> };
 export interface DraftStorage {
@@ -36,6 +37,7 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 export class Drafts {
   #held = new Map<string, Held>();
   #storedRecoveries = new Set<string>();
+  #loadFailed = false;
   #touched = new Set<string>();
   #version = 0;
   #timer?: ReturnType<typeof setTimeout>;
@@ -118,7 +120,20 @@ export class Drafts {
 
   // A removed Node's text can outlive a failed write or an interrupted outbox
   // cleanup. Merge it once and acknowledge only rows that fit and were stored.
-  async recover(key: string, texts: ReadonlyMap<string, string>, merge: (text: string) => void) {
+  async recover(
+    key: string,
+    texts: ReadonlyMap<string, string>,
+    merge: (text: string) => void,
+    current: () => boolean = () => true,
+    signal?: AbortSignal,
+  ) {
+    if (!texts.size) return true;
+    await within(this.loaded, { signal, ms: STORE_TIMEOUT_MS });
+    if (!current() || signal?.aborted) return false;
+    if (this.#loadFailed) {
+      await this.#load(current, signal);
+      if (this.#loadFailed || !current() || signal?.aborted) return false;
+    }
     const ids = [...texts.keys()];
     const held = new Set(this.#held.get(key)?.recovered);
     const fresh = ids.filter((id) => !held.has(id) && !this.#storedRecoveries.has(id));
@@ -133,10 +148,18 @@ export class Drafts {
     return !this.storage || ids.every((id) => this.#storedRecoveries.has(id));
   }
 
+  // A caller can stop waiting before committing a deletion, without queuing
+  // a late clear behind a blocked recovery write.
+  async settled(): Promise<void> {
+    await this.loaded;
+    await this.#tail;
+  }
+
   // clear forgets every draft. It fails when they could not be taken off the
   // device, and storing anything after that takes them off.
   async clear(): Promise<void> {
     await this.loaded;
+    this.#loadFailed = false;
     this.#held.clear();
     this.#dirty = true;
     await this.#store();
@@ -193,17 +216,25 @@ export class Drafts {
     return `[${rows.join(",")}]`;
   }
 
-  async #load() {
+  async #load(current?: () => boolean, signal?: AbortSignal) {
     let rows: Stored[] = [];
     try {
-      const raw = await this.storage?.read();
+      const raw =
+        current && this.storage
+          ? await within(this.storage.read(), { signal, ms: STORE_TIMEOUT_MS })
+          : await this.storage?.read();
+      // Another Node may have recovered the file, or the Network may have closed.
+      if (current && (!this.#loadFailed || !current() || signal?.aborted)) return;
       if (raw && bytes(raw) <= MAX_BYTES) {
         const parsed: unknown = JSON.parse(raw);
         if (Array.isArray(parsed)) rows = parsed.filter(validRow).slice(-MAX_DRAFTS);
       }
     } catch {
-      // An unreadable draft is not worth keeping the app from starting.
+      // Starting the UI is safe, merging into an unknown draft file is not.
+      if (!current) this.#loadFailed = true;
+      return;
     }
+    this.#loadFailed = false;
     // What was written while this loaded is newer.
     const newer = this.#held;
     this.#held = new Map();

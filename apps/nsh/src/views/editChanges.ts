@@ -1,6 +1,6 @@
 import { type FileChange, FileChangeKind } from "@vandra/app";
 import type { AgentTurnPart } from "agentui/native";
-import { unifiedDiff } from "../../../web/src/sessions/diff.ts";
+import { unifiedDiff } from "../shared/diff.ts";
 
 export type EditChange = {
   id: string;
@@ -18,9 +18,11 @@ function cachedDiff(change: FileChange) {
   return value;
 }
 
+export const editPartId = (id: string, index: number) => (index ? `${id}:${index}` : id);
+
 export function editChanges(id: string, changes: readonly FileChange[]): EditChange[] {
   return changes.map((change, index) => ({
-    id: index ? `${id}:${index}` : id,
+    id: editPartId(id, index),
     kind: change.kind === FileChangeKind.ADD ? "write" : "edit",
     path: change.movePath || change.path,
     ...(change.diff ? { diff: cachedDiff(change) } : {}),

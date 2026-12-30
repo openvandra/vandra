@@ -18,6 +18,7 @@ export type SidebarNode = {
   resource: string;
   name: string;
   sessions: Session[];
+  sessionsReady?: boolean;
   projects: Project[];
   requests: Request[];
 };
@@ -63,15 +64,15 @@ export class SidebarCatalog {
         this.#kept.set(owner.key, node.value);
         this.#emit();
       };
-      const apply = <T>(had: boolean, set: (list: T[]) => void) => {
+      const apply = <T>(had: boolean, set: (list: T[], synced: boolean) => void) => {
         // Hold a retained list until the mirror finishes syncing; stream into an empty one.
         let held = had;
         return (rows: DecodedRows<T>) => {
           if (rows.synced) {
             held = rows.entries.size > 0;
-            set(rows.list);
+            set(rows.list, true);
           } else if (!held && rows.entries.size) {
-            set(rows.list);
+            set(rows.list, false);
           }
         };
       };
@@ -80,7 +81,9 @@ export class SidebarCatalog {
           client,
           SESSIONS,
           decodeSession,
-          apply(Boolean(kept?.sessions.length), (sessions) => change({ sessions })),
+          apply(Boolean(kept?.sessions.length), (sessions, sessionsReady) =>
+            change({ sessions, sessionsReady }),
+          ),
         ),
         this.decoding.follow(
           client,

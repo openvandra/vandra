@@ -1,4 +1,4 @@
-import type { Route } from "../../../web/src/sessions/network.ts";
+import type { Route } from "../shared/network.ts";
 
 // How long a machine may take to answer before it counts as away.
 const PATIENCE_MS = 10_000;

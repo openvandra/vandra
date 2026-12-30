@@ -49,8 +49,8 @@ export function followLive(
         if (mine !== reading) return;
         live.reset();
         bytes = 0;
-        changed([]);
         syncing(true);
+        changed([]);
       },
       entries: (_offset, entries, synced) => {
         if (mine !== reading) return;

@@ -17,3 +17,15 @@ export function homeSessions(
       (session.title || "Untitled").toLowerCase().includes(text),
   );
 }
+
+// Keep ongoing rows under the same finger as their activity times change.
+// New rows take their ranked slots, removed rows disappear immediately.
+export function keepOrder(before: readonly string[], ranked: readonly string[]): readonly string[] {
+  if (!before.length || !ranked.length) return ranked;
+  const next = new Set(ranked);
+  const staying = before.filter((id) => next.has(id));
+  if (staying.length === before.length && before.length === ranked.length) return before;
+  const known = new Set(staying);
+  let i = 0;
+  return ranked.map((id) => (known.has(id) ? staying[i++]! : id));
+}

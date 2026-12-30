@@ -20,13 +20,8 @@ import {
   Text,
 } from "agentui/native";
 import { cleanup, signal, View } from "nsh";
-import { relayOrigin } from "../../../web/src/sessions/cloudflare.ts";
-import {
-  MAX_RELAYS,
-  moveUp,
-  relayDuration,
-  validateRelay,
-} from "../../../web/src/sessions/relays.ts";
+import { relayOrigin } from "../shared/cloudflare.ts";
+import { MAX_RELAYS, moveUp, relayDuration, validateRelay } from "../shared/relays.ts";
 import { sharedText } from "./messages.ts";
 
 export function RelayPage(props: {

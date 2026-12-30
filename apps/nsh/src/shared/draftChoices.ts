@@ -1,5 +1,5 @@
 import { type Agent, AgentState, type Provider, ProviderKind } from "@vandra/app";
-import type { MessageKey } from "../../../web/src/shared/messages.ts";
+import type { MessageKey } from "./messages.ts";
 import { hiddenOwnModelIds, modelsWith, providersFor } from "./providers.ts";
 
 export type DraftChoices = {
@@ -26,7 +26,8 @@ export function draftAccountIssue(
   providers: Provider[],
   providerId: string,
 ): "missing" | "signedOut" | undefined {
-  if (!agent?.agentAccounts || !providerId) return undefined;
+  if (!agent?.agentAccounts) return undefined;
+  if (!providerId) return agent.state === AgentState.SIGNED_OUT ? "signedOut" : undefined;
   const p = providersFor(providers, agent).find((x) => x.id === providerId);
   if (!p) return "missing";
   if (p.kind === ProviderKind.AGENT_ACCOUNT && p.state === AgentState.SIGNED_OUT)
@@ -77,8 +78,14 @@ export function draftChoices(
   // A model picked for the own configuration is not the stand-in's.
   const kept = provider && provider.id !== providerId ? {} : picked;
   const ownUnavailable = !provider && !missingLocalAccount && agent.ownOff;
+  const defaultAccountSignedOut =
+    !provider &&
+    !missingLocalAccount &&
+    agent.agentAccounts &&
+    agent.state === AgentState.SIGNED_OUT;
   const accountSignedOut =
-    provider?.kind === ProviderKind.AGENT_ACCOUNT && provider.state === AgentState.SIGNED_OUT;
+    defaultAccountSignedOut ||
+    (provider?.kind === ProviderKind.AGENT_ACCOUNT && provider.state === AgentState.SIGNED_OUT);
   const accountUnavailable = missingLocalAccount || accountSignedOut;
   const hidden = provider ? undefined : hiddenOwnModelIds(agent);
   const models =

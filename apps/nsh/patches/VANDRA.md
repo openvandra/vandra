@@ -1,4 +1,4 @@
-# nsh 0.8.1, with three fixes
+# nsh 0.8.1, with four fixes
 
 ## nsh-base, with one from 0.9.0
 
@@ -30,9 +30,9 @@ after the sidebar folded or the phone closed. `src/core/pace.rs` now sets such
 views aside, and `src/core/mod.rs` has them wait again when something is put
 back. `../ext/nsh-base-test/tests/waiting_views.rs` covers it.
 
-## nsh-platform-macos, with one of our own
+## nsh-platform-macos, with two of our own
 
-`nsh-platform-macos-0.8.1.patch` changes one file of the `nsh-platform-macos`
+`nsh-platform-macos-0.8.1.patch` changes two files of the `nsh-platform-macos`
 0.8.1 crate as published on crates.io (sha256
 `221e379a14774a9729ae5fb7488e91888d985d7a5eda9fa7441d904544df4284`), from the
 same commit and under the same licence.
@@ -42,6 +42,12 @@ focused button or row looked for the window's selection only in itself, found
 none and kept the key, so text selected in a conversation was not copied after
 any button had been pressed. In `src/view.rs` it now asks the window it is in,
 as the context menu's Copy does.
+
+Window capture can leave the progress input of a shader advancing while all
+three output surfaces are in use. In `src/shader.rs`, if a progress effect
+still needs a frame after 100 ms with no pending work and no available
+surface, it switches to the engine's asynchronous pixel path. Keep showing
+the previous frame until the next one arrives.
 
 ## How they are built in
 

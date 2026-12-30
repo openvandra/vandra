@@ -121,6 +121,9 @@ mount(() => {
   const mode = signal<string | null>(null);
   void Storage.getItem("mode").then((v) => mode.set(v || "agents"));
   const activeNode = signal<"node-a" | "node-b">("node-a");
+  const iconRenders = signal(0);
+  let rawIconRenders = 0;
+
   const scaleNodes = computed(() => (mode() === "scale" ? makeScaleNodes() : []));
   const sidebar = computed(() => {
     if (mode() === "scale") {
@@ -164,6 +167,7 @@ mount(() => {
                 projects={sidebarProjects()}
                 conversations={sidebar().loose}
                 renderIcon={({ id }) => {
+                  rawIconRenders++;
                   const agent = sidebarAgents().get(id) ?? "";
                   return (
                     <View testID={`sidebar-agent-mark:${id}:${agent}`}>
@@ -184,8 +188,19 @@ mount(() => {
                   >
                     Switch node
                   </Button>
+                  <Button
+                    testID="read-renders"
+                    size="sm"
+                    variant="outline"
+                    onPress={() => iconRenders.set(rawIconRenders)}
+                  >
+                    Read renders
+                  </Button>
                   <Text testID="active-node" size="xs">
                     {`node:${activeNode()}`}
+                  </Text>
+                  <Text testID="icon-renders" size="xs">
+                    {`iconRenders:${iconRenders()}`}
                   </Text>
                 </View>
               </If>

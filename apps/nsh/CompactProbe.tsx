@@ -51,6 +51,7 @@ mount(() => {
     const sessionState =
       (await Storage.getItem("state")) === "running" ? SessionState.RUNNING : SessionState.IDLE;
     const connected = (await Storage.getItem("connected")) !== "no";
+    const modelName = (await Storage.getItem("model-name")) ?? "Sample Model";
     const busy = (await Storage.getItem("busy")) === "yes";
     const result = (await Storage.getItem("result")) ?? "ok";
     holding.set(result === "hold" || result === "hold-reject");
@@ -75,7 +76,7 @@ mount(() => {
           name: "Synthetic agent",
           compact: allowCompact,
           fork: result === "uncertain",
-          models: [{ id: "sample-model", name: "Sample Model" }],
+          models: [{ id: "sample-model", name: modelName }],
           permissions: [{ id: "safe", label: "Ask before changes" }],
         }),
       ],

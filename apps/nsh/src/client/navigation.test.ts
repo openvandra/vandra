@@ -12,7 +12,8 @@ import {
 } from "@vandra/app";
 import { expect, test } from "nsh/test";
 import { navigation } from "./navigation.ts";
-import { sidebarNavigation } from "./sidebar-navigation.ts";
+import { sidebarNavigation, syncSidebarSeen } from "./sidebar-navigation.ts";
+import { SidebarSeenStore } from "./sidebar-seen.ts";
 
 test("worktrees share their project while scratch and unlisted sessions stay out", () => {
   const result = navigation(
@@ -175,10 +176,11 @@ test("3700 sessions build sidebar navigation with drawnIcon and agents map quick
   expect(ms).toBeLessThan(500);
 });
 
-test("completed flag derives strictly from Node session state, turn status, requests, retry and background tasks", () => {
+test("sidebar passes through the stop time and keeps pending work visible", () => {
   const cwd = "/synthetic/app";
   const done = create(SessionSchema, {
     id: "done",
+    stoppedMs: 456n,
     cwd,
     state: SessionState.IDLE,
     lastTurn: create(TurnOutcomeSchema, { status: TurnStatus.COMPLETED }),
@@ -235,15 +237,63 @@ test("completed flag derives strictly from Node session state, turn status, requ
     [create(RequestSchema, { id: "req-1", sessionId: "waiting" })],
   );
   const byId = new Map(nav.projects[0]!.conversations.map((r) => [r.id, r]));
-  expect(byId.get("done")?.completed).toBe(true);
-  expect(byId.get("no-turns")?.completed).toBe(false);
-  expect(byId.get("running")?.completed).toBe(false);
-  expect(byId.get("failed")?.completed).toBe(false);
-  expect(byId.get("cancelled")?.completed).toBe(false);
-  expect(byId.get("waiting")?.completed).toBe(false);
-  expect(byId.get("elsewhere")?.completed).toBe(false);
-  expect(byId.get("retrying")?.completed).toBe(false);
-  expect(byId.get("bg")?.completed).toBe(false);
+  expect(byId.get("done")?.stoppedMs).toBe(456);
+  expect(byId.get("no-turns")?.stoppedMs).toBe(0);
+  expect(byId.get("no-turns")?.keepVisible).toBe(true);
+  expect(byId.get("done")?.keepVisible).toBe(false);
+  expect(byId.get("cancelled")?.status).toBeUndefined();
+  expect(byId.get("failed")?.status).toBe("error");
+  expect(byId.get("waiting")?.status).toBe("waiting");
+  for (const id of ["running", "elsewhere", "retrying", "bg"]) {
+    expect(byId.get(id)?.status).toBe("running");
+  }
+  const watch = (attention: string) =>
+    create(SessionSchema, { id: "watch", watches: [{ attention, hold: true }] });
+  expect(navigation([watch("")], []).loose[0]!.status).toBe("running");
+  expect(navigation([watch("Review")], []).loose[0]!.status).toBe("waiting");
+});
+
+test("new replies are unread until opened, including across a request and a rebuild", () => {
+  const id = `${"a".repeat(24)}ba`;
+  const session = create(SessionSchema, { id, state: SessionState.RUNNING });
+  const node = {
+    key: "local",
+    resource: "",
+    name: "Example",
+    projects: [],
+    requests: [],
+    sessions: [session],
+  };
+  const store = new SidebarSeenStore();
+  const seen = { store, network: "net-1", activeWindow: true };
+  syncSidebarSeen([{ ...node }], node.key, undefined, seen);
+  let nav = sidebarNavigation([{ ...node }], node.key, undefined, undefined, seen);
+  const reply = create(SessionSchema, {
+    id,
+    stoppedMs: 123n,
+    state: SessionState.IDLE,
+    lastTurn: create(TurnOutcomeSchema, { status: TurnStatus.COMPLETED }),
+  });
+  node.sessions = [reply];
+  syncSidebarSeen([{ ...node }], node.key, undefined, seen);
+  nav = sidebarNavigation([{ ...node }], node.key, nav, undefined, seen);
+  expect(nav.loose[0]!.status).toBe("unread");
+  const withReq = [{ ...node, requests: [create(RequestSchema, { sessionId: reply.id })] }];
+  syncSidebarSeen(withReq, node.key, undefined, seen);
+  nav = sidebarNavigation(withReq, node.key, nav, undefined, seen);
+  expect(nav.loose[0]!.status).toBe("waiting");
+  syncSidebarSeen([{ ...node, projects: [] }], node.key, undefined, seen);
+  nav = sidebarNavigation([{ ...node, projects: [] }], node.key, nav, undefined, seen);
+  expect(nav.loose[0]!.status).toBe("unread");
+  syncSidebarSeen([node], node.key, undefined, seen);
+  nav = sidebarNavigation([node], node.key, nav, undefined, seen);
+  syncSidebarSeen([node], node.key, reply.id, seen);
+  nav = sidebarNavigation([node], node.key, nav, reply.id, seen);
+  expect(nav.loose[0]!.status).toBeUndefined();
+  syncSidebarSeen([node], node.key, undefined, seen);
+  expect(
+    sidebarNavigation([node], node.key, nav, undefined, seen).loose[0]!.status,
+  ).toBeUndefined();
 });
 
 test("updating 1 of 3700 sessions reuses the other 3699 cached navigation rows", () => {

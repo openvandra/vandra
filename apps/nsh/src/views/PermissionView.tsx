@@ -8,6 +8,7 @@ import {
   ToolCallData,
 } from "agentui/native";
 import { View } from "nsh";
+import { replyDocument } from "./AnswerMarkdown.tsx";
 import { GuestAttribution } from "./GuestAttribution.tsx";
 import { sharedText, t } from "./messages.ts";
 import { permissionOptions } from "./permissionDisplay.ts";
@@ -72,7 +73,13 @@ export function PermissionView(props: {
     >
       <If when={permission()} else={<Text tone="muted">{t("request.unsupported")}</Text>}>
         <View class="gap-2">
-          <Markdown links="report" chipsOnly linkProtocols={["vandra"]} chipUrls={[]}>
+          <Markdown
+            document={replyDocument(permission()?.detail ?? "")}
+            links="report"
+            chipsOnly
+            linkProtocols={["vandra"]}
+            chipUrls={[]}
+          >
             {permission()?.detail ?? ""}
           </Markdown>
           <If

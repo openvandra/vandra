@@ -12,7 +12,8 @@ import { batch, Clipboard, cleanup, effect, signal, View } from "nsh";
 import { frameSnapshot } from "../client/frame-snapshot.ts";
 import { liveText } from "../client/live-text.ts";
 import { type ReplyBlock, ReplyFlow } from "../client/reply-flow.ts";
-import { AnswerMarkdown } from "./AnswerMarkdown.tsx";
+import { AnswerMarkdown, replyDocument } from "./AnswerMarkdown.tsx";
+import { pendingRef } from "./replyRefs.ts";
 
 type RowGroup = { first: number; text: string };
 
@@ -111,15 +112,19 @@ function slot(index: number, block: ReplyBlock) {
   const held = signal<string | undefined>(undefined);
   const document = signal<ReplyBlock["document"]>(undefined);
   const runs = block.code ? codeRuns(block) : undefined;
-  const update = () => {
+  const update = (extra = "", prior = "") => {
     if (runs) runs.update();
     else {
-      source.set(block.markdown);
-      document.set(block.document);
+      const text = block.markdown + extra;
+      source.set(text);
+      const tagged = block.document && replyDocument(prior + text);
+      if (tagged && prior) tagged.blocks.shift();
+      if (tagged && !block.document?.footnotes?.length) tagged.footnotes = [];
+      document.set(tagged ?? block.document);
       // A pre-parsed footnote or an appended definition hides the live end
       // from Markdown. Hold only the pending URI, preserving the definitions.
       const tail = (block.document || block.suffix) && /`?vandra:[a-z0-9/-]*$/.exec(block.pending);
-      held.set(tail ? block.raw.slice(0, -tail[0].length) + block.suffix : undefined);
+      held.set(tail ? block.raw.slice(0, -tail[0].length) + block.suffix + extra : undefined);
     }
   };
   return { index, block, source, document, held, runs, update };
@@ -147,9 +152,41 @@ function mountedBlocks() {
         entries[i] = slot(i, part);
         changed = true;
       }
-      entries[i].update();
+      if (!part.document) entries[i].update();
     }
-    for (const i of flow.refreshed) if (i < from) entries[i]?.update();
+    // ReplyFlow numbers notes across paragraphs and emits them at the last
+    // reader. Supply the same ordered definitions when parsing tagged notes.
+    const readers: number[] = [];
+    for (const i of flow.refreshed) {
+      if (flow.blocks[i]?.document) readers.push(i);
+      else if (i < from) entries[i]?.update();
+    }
+    readers.sort((a, b) => a - b);
+    const notes = flow.blocks[readers.at(-1) ?? -1]?.document?.footnotes ?? [];
+    const defs = new Map<string, string>();
+    let prior = "";
+    if (
+      readers.length > 1 &&
+      notes.length &&
+      readers.some((i) => flow.blocks[i].markdown.includes("<vandra-"))
+    ) {
+      prior = notes.map((n) => "[^" + n.label + "]").join(" ") + "\n\n";
+      for (const block of flow.blocks) {
+        for (const [key, def] of block.definitions)
+          if (key.startsWith("^") && !defs.has(key)) defs.set(key, def);
+      }
+    }
+    for (const i of readers) {
+      const part = flow.blocks[i];
+      let extra = "";
+      if (prior)
+        for (const note of notes) {
+          const key = "^" + note.label.trim().replace(/\s+/g, " ").toLowerCase();
+          if (!part.labels.has(key) && !part.definitions.has(key) && defs.has(key))
+            extra += "\n\n" + defs.get(key);
+        }
+      entries[i].update(extra, prior);
+    }
     if (!changed) return;
     const count = Math.ceil(end / size);
     const resize = count !== groups.length;
@@ -160,10 +197,18 @@ function mountedBlocks() {
     }
     if (resize) visible.set(groups.slice());
   }
+  let pending = "";
+  function ready(text: string, live: boolean) {
+    pending = live ? pendingRef(text) : "";
+    return text.slice(0, text.length - pending.length);
+  }
   return {
     visible,
-    append: (suffix: string) => paint(flow.append(suffix)),
-    replace: (whole: string) => paint(flow.replace(whole)),
+    append(suffix: string, live: boolean) {
+      const text = ready(pending + suffix, live);
+      if (text) paint(flow.append(text));
+    },
+    replace: (whole: string, live: boolean) => paint(flow.replace(ready(whole, live))),
   };
 }
 
@@ -180,10 +225,11 @@ export function LiveBody(props: {
   effect(() => {
     stop?.();
     const buffer = liveText(props.source);
+    const live = !!props.live;
     if (!body) tail.set(buffer ? buffer.tail() : props.fallback);
     else {
       const text = buffer ? buffer.full() : props.fallback;
-      batch(() => body.replace(text));
+      batch(() => body.replace(text, live));
     }
     if (!buffer) return;
     let cursor = buffer.cursor;
@@ -192,7 +238,7 @@ export function LiveBody(props: {
       else {
         const suffix = buffer.since(cursor);
         cursor = buffer.cursor;
-        batch(() => body.append(suffix));
+        batch(() => body.append(suffix, live));
       }
     });
     const unsubscribe = buffer.subscribe(() => frames.update(buffer.cursor));

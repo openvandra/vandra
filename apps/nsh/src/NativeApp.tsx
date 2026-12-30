@@ -47,6 +47,7 @@ import {
   Keyboard,
   keyboardFrame,
   keymap,
+  lifecycle,
   platform,
   Storage,
   safeArea,
@@ -55,9 +56,9 @@ import {
   View,
 } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { currentWindow } from "nsh/desktop";
+import { BackHandler } from "nsh/mobile";
 import { LanDiscovery, QrScanner } from "vandra-mobile";
-import { compactAction } from "../../web/src/sessions/compact.ts";
-import { barMenu } from "../../web/src/shared/barMessage.ts";
 import { AddProject } from "./AddProject.tsx";
 import { type AreaSection, areaNavigation, areaRows } from "./area-navigation.ts";
 import { BridgeAccounts } from "./BridgeAccounts.tsx";
@@ -98,11 +99,14 @@ import { scanPairing } from "./client/scan-pairing.ts";
 import { archivable, fitsTitle, resumeCommand } from "./client/session-actions.ts";
 import type { SidebarNode } from "./client/sidebar-catalog.ts";
 import {
+  connectedSidebarNodes,
   sidebarNavigation,
   startSidebarDraft,
+  syncSidebarSeen,
   watchSidebarNodes,
 } from "./client/sidebar-navigation.ts";
 import { MISMATCH } from "./client/write-guard.ts";
+import { rememberDraftProject } from "./DraftProjects.tsx";
 import { ExitManagement } from "./ExitManagement.tsx";
 import { ForgetPairing } from "./ForgetPairing.tsx";
 import { JoiningManagement } from "./JoiningManagement.tsx";
@@ -113,6 +117,7 @@ import { NetworkSettings } from "./NetworkSettings.tsx";
 import { NetworkTitle } from "./NetworkTitle.tsx";
 import { NewDraft } from "./NewDraft.tsx";
 import { noticesTrouble, openMade, readerMoved, useNotifications } from "./notifications.ts";
+import { Plugins } from "./Plugins.tsx";
 import { ProjectComposer } from "./ProjectComposer.tsx";
 import { ProjectDetails } from "./ProjectDetails.tsx";
 import { pageMentions } from "./pageMentions.ts";
@@ -120,6 +125,8 @@ import { enterSends, pictureQuality, savePreferences, themePreference } from "./
 import { providerNavigation } from "./provider-navigation.ts";
 import { RelayPairing } from "./RelayPairing.tsx";
 import { ShareConversation, Sharing } from "./Sharing.tsx";
+import { barMenu } from "./shared/barMessage.ts";
+import { compactAction } from "./shared/compact.ts";
 import { relative } from "./shared/relativeTime.ts";
 import { snapshotView } from "./snapshot-view.ts";
 import { VoiceSettings } from "./VoiceSettings.tsx";
@@ -146,6 +153,7 @@ import { OpenTranscriptImage } from "./views/OpenTranscriptImage.ts";
 import { OwnConfigurations } from "./views/OwnConfigurations.tsx";
 import { projectDetail } from "./views/ProjectDetail.tsx";
 import { ProviderEditor } from "./views/ProviderEditor.tsx";
+import { pt } from "./views/pluginMessages.ts";
 import { SettingsPage } from "./views/SettingsPage.tsx";
 import type { SharingView } from "./views/SharingPage.tsx";
 import { UsagePage } from "./views/UsagePage.tsx";
@@ -164,6 +172,7 @@ const networkSectionOps: Record<NetworkSettingsPage, readonly string[]> = {
   password: ["admission.setPassword"],
   relays: ["relay.set"],
   pair: ["device.invite", "pairing.answer"],
+  updates: ["node.checkUpdate", "node.setUpdate", "node.installUpdate"],
   add: ["device.invite", "pairing.answer"],
 };
 
@@ -217,6 +226,7 @@ const settingPages = new Set<Page>([
   "usage",
   "sharing",
   "providers",
+  "plugins",
   "own-configuration",
   "devices",
   "defaults",
@@ -401,13 +411,16 @@ export function NativeApp(props: {
   });
   const scan = async () => {
     if (scanning()) return;
+    const client = props.client;
+    const finish = client.pauseRestore();
+    const current = () => !disposed && props.client === client;
     scanning.set(true);
     error.set("");
     try {
       const link = await scanPairing(QrScanner);
-      if (!disposed && link !== null && state().phase === "unpaired") invite.set(link);
+      if (current() && finish(link === null) && link !== null) invite.set(link);
     } catch (cause) {
-      if (!disposed) error.set(String(cause));
+      if (current() && finish(true)) error.set(String(cause));
     } finally {
       if (!disposed) scanning.set(false);
     }
@@ -417,13 +430,25 @@ export function NativeApp(props: {
   const search = signal<string | undefined>(undefined);
   // searchText is what the search of every message looks for.
   const searchText = signal("");
+  const pluginPage = signal<
+    { networkId: string; nodeId: string; plugin?: string; session?: string } | undefined
+  >(undefined);
+  const pluginSelection = () =>
+    pluginPage()?.networkId === state().networkId ? pluginPage() : undefined;
   const remember = () => {
     history.push({
       page: page(),
       networkId: props.client.snapshot.networkId,
-      nodeId: props.client.snapshot.nodeId,
-      session: props.client.snapshot.selected || undefined,
-      project: project(),
+      nodeId:
+        page() === "plugins"
+          ? (pluginSelection()?.nodeId ?? state().nodeId)
+          : props.client.snapshot.nodeId,
+      session:
+        page() === "plugins"
+          ? pluginSelection()?.session
+          : props.client.snapshot.selected || undefined,
+      project: projectOn(props.client.snapshot),
+      plugin: page() === "plugins" ? pluginSelection()?.plugin : undefined,
       networkPage: page() === "network-settings" ? networkSection() : undefined,
       search: page() === "search" ? searchText() : undefined,
     });
@@ -441,7 +466,7 @@ export function NativeApp(props: {
       wanted() &&
       (!next.networkId || next.networkId === props.client.snapshot.networkId);
     if (!current()) return;
-    if (next.nodeId && next.nodeId !== props.client.snapshot.nodeId) {
+    if (next.page !== "plugins" && next.nodeId && next.nodeId !== props.client.snapshot.nodeId) {
       if (
         !(await toNode(next.nodeId, current)) ||
         !current() ||
@@ -450,8 +475,15 @@ export function NativeApp(props: {
         return;
     }
     try {
-      props.client.open(next.session ?? "");
-      project.set(next.project);
+      if (next.page === "plugins") {
+        pluginPage.set({
+          networkId: state().networkId,
+          nodeId: next.nodeId ?? state().nodeId,
+          plugin: next.plugin,
+          session: next.session,
+        });
+      } else props.client.open(next.session ?? "");
+      setProject(next.project);
       networkSection.set(next.networkPage ?? "name");
       searchText.set(next.search ?? "");
       navigatePage(next.page);
@@ -462,6 +494,17 @@ export function NativeApp(props: {
   const browserOpen = signal(false);
   const terminalOpen = signal(false);
   const openedImage = signal<MediaItem | undefined>(undefined);
+  const openedImageGuest = signal(false);
+  const sharpImageStatus = signal<"idle" | "loading" | "loaded" | "failed">("idle");
+  let sharpImageAbort: AbortController | undefined;
+  const closeOpenedImage = () => {
+    sharpImageAbort?.abort();
+    sharpImageAbort = undefined;
+    openedImageGuest.set(false);
+    sharpImageStatus.set("idle");
+    openedImage.set(undefined);
+  };
+  cleanup(closeOpenedImage);
   const linkError = signal("");
   let imageSession = "";
   effect(() => {
@@ -469,24 +512,65 @@ export function NativeApp(props: {
     if (key !== imageSession) {
       imageSession = key;
       linkError.set("");
-      openedImage.set(undefined);
+      if (!openedImageGuest()) closeOpenedImage();
       terminalOpen.set(false);
     }
   });
-  const imageAvailable = (image: MediaItem, snapshot: Snapshot) =>
+  const imageAvailable = (image: MediaItem, snapshot: Snapshot, guest: boolean) =>
+    guest ||
     !snapshot.selected ||
     (!snapshot.sessionInvalidated &&
       (!image.id || image.id.startsWith("local:") || Object.hasOwn(snapshot.media, image.id)));
+  const loadSharpImage = (image: MediaItem) => {
+    if (
+      openedImageGuest() ||
+      !image.id ||
+      image.id.startsWith("local:") ||
+      typeof props.client.readSharpImage !== "function"
+    )
+      return;
+    sharpImageAbort?.abort();
+    const originNode = props.client.snapshot.nodeId;
+    const ac = new AbortController();
+    sharpImageAbort = ac;
+    sharpImageStatus.set("loading");
+    void props.client
+      .readSharpImage(image.id, originNode, ac.signal)
+      .then((sharpSrc) => {
+        if (ac.signal.aborted) return;
+        const current = openedImage();
+        if (!current || current.id !== image.id || openedImageGuest()) return;
+        if (!imageAvailable(current, props.client.snapshot, false)) return;
+        if (!sharpSrc) {
+          sharpImageStatus.set("idle");
+          return;
+        }
+        openedImage.set({ ...current, src: sharpSrc });
+        sharpImageStatus.set("loaded");
+      })
+      .catch(() => {
+        if (ac.signal.aborted) return;
+        const current = openedImage();
+        if (current?.id !== image.id || openedImageGuest()) return;
+        sharpImageStatus.set("failed");
+      });
+  };
   const openImage = (image: MediaItem | undefined) => {
     if (!image) {
-      openedImage.set(undefined);
+      closeOpenedImage();
       return;
     }
+    const guest = page() === "sharing";
     // A tile can still be mounted until the next frame after access was lost.
-    if (!imageAvailable(image, props.client.snapshot)) return;
+    if (!imageAvailable(image, props.client.snapshot, guest)) return;
+    sharpImageAbort?.abort();
+    sharpImageAbort = undefined;
+    sharpImageStatus.set("idle");
     terminalOpen.set(false);
     browserOpen.set(false);
+    openedImageGuest.set(guest);
     openedImage.set(image);
+    if (!guest) loadSharpImage(image);
   };
   const page = signal<Page>("conversations");
   const usageNow = signal(Date.now());
@@ -522,9 +606,12 @@ export function NativeApp(props: {
     if (next !== page()) {
       // Release the old page's mirrors before the next component subscribes.
       // Reactive sibling disposal may otherwise run after its construction.
-      if (page() === "sharing") props.client.sharing.select(false);
+      if (page() === "sharing") {
+        if (openedImageGuest()) closeOpenedImage();
+        props.client.sharing.select(false);
+      }
       if (page() === "project") props.client.projectSettings.select(false);
-      if (page() === "network-settings" || page() === "pair-device")
+      if (page() === "network-settings" || page() === "pair-device" || page() === "plugins")
         props.client.networkSettings.select(undefined);
       props.client.watchUsage(false);
       if (next === "usage") usageNow.set(Date.now());
@@ -611,7 +698,7 @@ export function NativeApp(props: {
   const listDocked = signal(true);
   const panelOpen = () => browserOpen() || !!openedImage() || terminalOpen();
   const closePanel = () => {
-    openedImage.set(undefined);
+    closeOpenedImage();
     browserOpen.set(false);
     terminalOpen.set(false);
   };
@@ -633,9 +720,16 @@ export function NativeApp(props: {
             ...historyState(),
             scheme: themePreference(),
             names: barButtonNames(sharedText),
-            menu: barMenu({ scheme: themePreference(), sends: enterSends() })
-              .filter((line) => line.id !== "update")
-              .map((line) => ({ ...line, label: sharedText(barLabels[line.id]) })),
+            menu: barMenu({
+              scheme: themePreference(),
+              sends: enterSends(),
+              update: false,
+            }).flatMap((line) => {
+              const entry = { ...line, label: sharedText(barLabels[line.id]) };
+              return line.id === "providers"
+                ? [entry, { id: "plugins", label: pt("plugins.title") }]
+                : [entry];
+            }),
           },
     {
       onTap: (button) => {
@@ -656,6 +750,10 @@ export function NativeApp(props: {
       },
       onMenu: (id) => {
         listSheet.set(false);
+        if (id === "plugins") {
+          pluginPage.set(undefined);
+          return showPage("plugins");
+        }
         if (id === "providers" || id === "sharing") return showPage(id);
         const scheme = (["system", "light", "dark"] as const).find((s) => id === `scheme.${s}`);
         if (!scheme && id !== "enterSends") return;
@@ -863,7 +961,8 @@ export function NativeApp(props: {
     const projects = isPhone() ? props.client.starts.of(networkId, NEW_DRAFT).projects : undefined;
     // The mounted phone draft restores this Node's choice on the next frame.
     if (path !== undefined) projects?.set(nodeId, path);
-    project.set(path ?? projects?.get(nodeId));
+    if (path && !isPhone()) rememberDraftProject(props.client.snapshot, path);
+    setProject(path ?? projects?.get(nodeId));
     navigatePage("new");
     error.set("");
     remember();
@@ -892,10 +991,32 @@ export function NativeApp(props: {
     destination.set(undefined);
     error.set("");
     props.client.open("");
-    project.set(path);
+    setProject(path);
     navigatePage(next);
     remember();
   };
+  if (platform.os === "android") {
+    // The system handles the IME and native sheets before this listener.
+    cleanup(
+      BackHandler.on("press", () => {
+        if (state().phase !== "paired") {
+          if (!relaying()) return false;
+          relaying.set(false);
+        } else if (listSheet()) listSheet.set(false);
+        else if (panelOpen()) closePanel();
+        else if (history.back) void move(-1);
+        else if (state().selected || page() !== "conversations") {
+          showPage("conversations");
+          history.clear();
+          historyState.set({ back: false, forward: false });
+        } else return false;
+        return true;
+      }),
+    );
+    effect(() => {
+      if (lifecycle() === "background" && state().phase === "unpaired") Keyboard.dismiss();
+    });
+  }
   if (isPhone())
     cleanup(
       UrlScheme.on("open", ({ url }) => {
@@ -936,7 +1057,21 @@ export function NativeApp(props: {
     measured("uiPublish", () => latest.set(next));
     profileFrame();
   });
-  const project = signal<string | undefined>(undefined);
+  // A Node change can come from the roster as well as navigation. The live
+  // client can already be there while the view still paints the previous Node.
+  const selectedProject = signal<{ networkId: string; nodeId: string; path: string } | undefined>(
+    undefined,
+  );
+  const setProject = (path: string | undefined) => {
+    const { networkId, nodeId } = props.client.snapshot;
+    selectedProject.set(path ? { networkId, nodeId, path } : undefined);
+  };
+  const projectOn = (state: Snapshot) => {
+    const at = selectedProject();
+    if (!at || at.networkId !== state.networkId || at.nodeId !== state.nodeId) return undefined;
+    return at.path;
+  };
+  const project = () => projectOn(view);
   // Once a pairing is gone, so are the pages opened with it: the next one
   // starts at home.
   let paired = false;
@@ -945,17 +1080,30 @@ export function NativeApp(props: {
     if (phase === "paired" || phase === "unpaired") paired = phase === "paired";
     if (!ended) return;
     destination.set(undefined);
-    project.set(undefined);
+    setProject(undefined);
     history.clear();
     historyState.set({ back: false, forward: false });
     navigatePage("conversations");
   };
   cleanup(
     props.client.watch((next) => {
+      if (selectedProject() && !projectOn(next)) {
+        setProject(undefined);
+        if (page() === "project") navigatePage("conversations");
+      }
+      // Native input can arrive before the next frame unmounts the old panel.
+      if (
+        terminalOpen() &&
+        (next.networkId !== state().networkId ||
+          next.nodeId !== state().nodeId ||
+          next.selected !== state().selected)
+      ) {
+        terminalOpen.set(false);
+      }
       // Invalidation can keep the selected ID. Local uploads have no entry
       // in the media index, but their viewer belongs to the same session.
       const image = openedImage();
-      if (image && !imageAvailable(image, next)) openedImage.set(undefined);
+      if (image && !imageAvailable(image, next, openedImageGuest())) closeOpenedImage();
       frames.update(next);
       leaveEnded(next.phase);
     }),
@@ -1013,7 +1161,19 @@ export function NativeApp(props: {
     return view.nodeId;
   });
 
-  const sidebar = computed((previous: ReturnType<typeof sidebarNavigation> | undefined) => {
+  const sidebarIdFor = (nodeId: string, itemId: string | undefined) => {
+    if (!itemId) return itemId;
+    const primary = sidebarPrimaryKey();
+    return !nodeId || nodeId === primary ? itemId : `${nodeId}:${itemId}`;
+  };
+  // Every sidebar row follows what is current: a new object only when it is.
+  const sidebarCurrent = computed(() => ({
+    conversation: sidebarIdFor(view.nodeId, view.selected) ?? "",
+    project: sidebarIdFor(view.nodeId, project()),
+  }));
+  // Selection may clear an unread badge. It must never sample a different
+  // slice of a mirror while the sidebar's next frame is still pending.
+  const sidebarInput = computed(() => {
     const net = networkStore();
     if (net && net.nodeKeys.length > 0) {
       sidebarTick();
@@ -1021,20 +1181,21 @@ export function NativeApp(props: {
       for (const key of net.nodeKeys) {
         const node = net.node(key);
         if (!node) continue;
-        const proj = node.projects.list;
+        const proj = node.projects.completeList;
         all.push({
           key: node.key,
           resource: node.connection.resourceId,
           name: node.connection.name || "Node",
-          sessions: node.sessions.list,
+          sessions: node.sessions.completeList,
+          sessionsReady: node.sessions.completeReady,
           projects: proj,
-          requests: node.requests.list,
+          requests: node.requests.completeList,
         });
       }
-      return sidebarNavigation(all, net.nodeKeys[0]!, previous);
+      return { nodes: all, primary: net.nodeKeys[0]!, source: net };
     }
-    return sidebarNavigation(
-      [
+    return {
+      nodes: [
         {
           key: view.nodeId,
           resource: view.nodeResourceId,
@@ -1045,9 +1206,40 @@ export function NativeApp(props: {
         },
         ...view.sidebarNodes,
       ],
-      view.nodeId,
-      previous,
-    );
+      primary: view.nodeId,
+      source: undefined,
+    };
+  });
+  // Only advance local read watermarks while the app and window are in use.
+  const hereWindow = isPhone() ? undefined : currentWindow();
+  const windowActive = computed(() => {
+    if (lifecycle() !== "active") return false;
+    const current = hereWindow?.state();
+    return current ? current.visible && current.focused : true;
+  });
+  const seenRevision = signal(0);
+  cleanup(props.client.sidebarSeen.watch(() => seenRevision.set(props.client.sidebarSeen.version)));
+  // Pure read-only derivation; per-machine read state updates run in the effect below.
+  const sidebar = computed((previous: ReturnType<typeof sidebarNavigation> | undefined) => {
+    seenRevision();
+    const { nodes, primary } = sidebarInput();
+    const selected = sidebarCurrent().conversation || undefined;
+    return sidebarNavigation(nodes, primary, previous, selected, {
+      store: props.client.sidebarSeen,
+      network: state().networkId,
+      activeWindow: windowActive(),
+    });
+  });
+  effect(() => {
+    const { nodes, primary, source } = sidebarInput();
+    if (!source || source !== props.client.network) return;
+    const network = state().networkId;
+    const selected = sidebarCurrent().conversation || undefined;
+    syncSidebarSeen(connectedSidebarNodes(source, network, nodes), primary, selected, {
+      store: props.client.sidebarSeen,
+      network,
+      activeWindow: windowActive(),
+    });
   });
   // The picker needs paths and dates only. Conversation titles live in the sidebar.
   const pickerCatalog = computed(
@@ -1104,16 +1296,6 @@ export function NativeApp(props: {
     lastProjects = projects;
     return next;
   });
-  const sidebarIdFor = (nodeId: string, itemId: string | undefined) => {
-    if (!itemId) return itemId;
-    const primary = sidebarPrimaryKey();
-    return !nodeId || nodeId === primary ? itemId : `${nodeId}:${itemId}`;
-  };
-  // Every sidebar row follows what is current: a new object only when it is.
-  const sidebarCurrent = computed(() => ({
-    conversation: sidebarIdFor(view.nodeId, view.selected) ?? "",
-    project: sidebarIdFor(view.nodeId, project()),
-  }));
   // Web's phone home has the menu alone above the machine's page.
   // A Node's home has no title, as web's; on phone the menu is alone there.
   const atHome = () => !state().selected && page() === "conversations";
@@ -1139,7 +1321,7 @@ export function NativeApp(props: {
     if (disposed || !wanted()) return;
     destination.set(undefined);
     error.set("");
-    project.set(undefined);
+    setProject(undefined);
     navigatePage("conversations");
     search.set(undefined);
     remember();
@@ -1168,7 +1350,7 @@ export function NativeApp(props: {
     if (target.node === props.client.snapshot.nodeId && !props.client.resumed()) {
       try {
         if (kind === "session") {
-          project.set(undefined);
+          setProject(undefined);
           openSession(target.id);
         } else showPage("project", target.id);
       } catch (cause) {
@@ -1190,7 +1372,7 @@ export function NativeApp(props: {
     if (!(await toNode(target.node, wanted))) return;
     try {
       if (kind === "session") {
-        project.set(undefined);
+        setProject(undefined);
         openSession(target.id);
       } else showPage("project", target.id);
     } catch (cause) {
@@ -1205,6 +1387,8 @@ export function NativeApp(props: {
     try {
       await then(wanted);
     } catch (cause) {
+      if (disposed || !wanted()) return;
+      if (page() === "project" && !projectOn(props.client.snapshot)) showPage("conversations");
       error.set(commandMessage(cause));
     }
   };
@@ -1218,7 +1402,7 @@ export function NativeApp(props: {
       }
       if (!(await toNode(node, wanted))) return;
       try {
-        project.set(undefined);
+        setProject(undefined);
         showSession(session);
       } catch (cause) {
         error.set(String(cause));
@@ -1322,9 +1506,10 @@ export function NativeApp(props: {
       client={props.client}
       state={state()}
       project={project()}
-      onProject={project.set}
+      onProject={setProject}
       toNode={switchNode}
-      projects={pickerProjects()}
+      projects={isPhone() ? pickerProjects() : []}
+      readBranches={readBranches}
       onProjects={(open) => void refreshPicker(open)}
       onSession={openSession}
     />
@@ -1453,6 +1638,7 @@ export function NativeApp(props: {
   );
   const pair = async () => {
     if (probing()) return;
+    props.client.cancelRestore();
     // What went wrong is told below the field, where the on-screen keyboard is:
     // left up, it covers that, and then the field too as the page grows.
     const covered = keyboard() > 0;
@@ -1471,7 +1657,8 @@ export function NativeApp(props: {
     }
   };
   const connectLocal = async (node: LocalNode) => {
-    if (probing() || state().phase !== "unpaired") return;
+    if (pairingBusy()) return;
+    props.client.cancelRestore();
     const covered = keyboard() > 0;
     if (covered) Keyboard.dismiss();
     probing.set(true);
@@ -1504,6 +1691,7 @@ export function NativeApp(props: {
       state().phase !== "unpaired"
     )
       return;
+    const name = networkName();
     let found = local();
     checkIssue.set(undefined);
     if (!found && !sawLocalForCreate() && props.network.waitForLocalProbe) {
@@ -1511,7 +1699,7 @@ export function NativeApp(props: {
       checkingLocalBeforeStart.set(true);
       try {
         const result = await props.network.waitForLocalProbe();
-        if (disposed || check !== startCheck) return;
+        if (disposed || check !== startCheck || name !== networkName()) return;
         if (typeof result === "string") checkIssue.set(result);
         else found = result;
       } finally {
@@ -1532,7 +1720,7 @@ export function NativeApp(props: {
       confirmingNewNetwork.set(true);
       return;
     }
-    void props.network.start(networkName());
+    void props.network.start(name);
   };
   const submitRename = () => {
     const originNode = renamingNode();
@@ -1594,11 +1782,18 @@ export function NativeApp(props: {
         <View
           class="flex-1 bg-background text-foreground"
           onLayout={(event) => firstWidth.set(event.bounds.size.width)}
-          // Clear of what an iPhone's system has at its sides, as AgentApp is.
+          // Keep pairing actions above the keyboard and clear of system bars.
           style={
             platform.os === "ios"
               ? { paddingLeft: safeArea().left, paddingRight: safeArea().right }
-              : {}
+              : platform.os === "android"
+                ? {
+                    paddingTop: safeArea().top,
+                    paddingBottom: Math.max(safeArea().bottom, keyboard()),
+                    paddingLeft: safeArea().left,
+                    paddingRight: safeArea().right,
+                  }
+                : {}
           }
         >
           <ScrollArea class="flex-1">
@@ -1673,7 +1868,7 @@ export function NativeApp(props: {
                         >
                           {(node) => (
                             <BaseButton
-                              class="w-36 items-center gap-2 rounded-lg"
+                              class="w-36 items-center gap-2 rounded-lg cursor-pointer disabled:cursor-default"
                               disabled={pairingBusy()}
                               onPress={() =>
                                 void props.client
@@ -1700,6 +1895,8 @@ export function NativeApp(props: {
                       </InputGroupAddon>
                       <InputGroupInput
                         testID="pair-link"
+                        // Android paints even a zero-width ring. Only the group owns the outline.
+                        style={platform.os === "android" ? { boxShadow: "none" } : undefined}
                         accessibilityLabel="Pairing link or address"
                         value={invite()}
                         onValueChange={(event) => {
@@ -1819,8 +2016,8 @@ export function NativeApp(props: {
                     </DropdownMenu>
                     <If
                       when={
-                        (mode().kind === "fresh" || props.network?.recovering?.()) &&
-                        !!props.network?.refreshLocal
+                        !!props.network?.refreshLocal &&
+                        (!props.network.exists() || props.network.recovering?.())
                       }
                     >
                       <QuietLink
@@ -2029,7 +2226,7 @@ export function NativeApp(props: {
             minTouchMainWidth={bar.present() ? 368 : undefined}
             open={bar.present() ? listDocked() : undefined}
             onOpenChange={({ open }) => listDocked.set(open)}
-            sheetOpen={bar.present() ? listSheet() : undefined}
+            sheetOpen={bar.present() || platform.os === "android" ? listSheet() : undefined}
             onSheetOpenChange={({ open }) => listSheet.set(open)}
             onSidebarSheetChange={({ sheet }) => listOver.set(sheet)}
             onBack={() => void move(-1)}
@@ -2061,6 +2258,16 @@ export function NativeApp(props: {
                   label="Providers"
                   current={page() === "providers" || page() === "own-configuration"}
                   onPress={() => showPage("providers")}
+                />
+                <AgentAppRailItem
+                  testID="plugins-page"
+                  icon="GridView"
+                  label={pt("plugins.title")}
+                  current={page() === "plugins"}
+                  onPress={() => {
+                    pluginPage.set(undefined);
+                    showPage("plugins");
+                  }}
                 />
                 <AgentAppRailItem
                   testID="network-page"
@@ -2163,9 +2370,21 @@ export function NativeApp(props: {
                   <AgentAppSidebar
                     labels={{
                       projects: sharedText("projects.title"),
-                      completedChildren: t("chats.completedChildren"),
+                      moreConversations: sharedText("chats.moreConversations"),
+                      status: {
+                        running: sharedText("projects.running"),
+                        waiting: sharedText("projects.waiting"),
+                        error: sharedText("projects.error"),
+                        unread: sharedText("chats.unread"),
+                      },
+                      subconversationStatus: {
+                        running: sharedText("chats.subconversationRunning"),
+                        waiting: sharedText("chats.subconversationWaiting"),
+                        error: sharedText("chats.subconversationError"),
+                        unread: sharedText("chats.subconversationUnread"),
+                      },
                     }}
-                    collapseCompletedChildren
+                    compactChildren
                     onSearch={() => {
                       search.set("");
                     }}
@@ -2412,24 +2631,54 @@ export function NativeApp(props: {
                     >
                       <WorkspaceTerminal
                         client={props.client}
+                        inputEnabled={terminalOpen}
                         session={state().selected}
                         connected={state().connected}
                       />
                     </If>
                   }
                 >
-                  <MediaViewer
-                    title={String(openedImage()?.title || openedImage()?.alt || "Image")}
-                    src={openedImage()?.src ?? undefined}
-                    width={openedImage()?.width}
-                    height={openedImage()?.height}
-                    details={[
-                      ...(openedImage()?.width && openedImage()?.height
-                        ? [`${openedImage()!.width} × ${openedImage()!.height}`]
-                        : []),
-                      ...(openedImage()?.description ? [String(openedImage()!.description)] : []),
-                    ]}
-                  />
+                  <View class="flex-1 min-h-0">
+                    <If when={sharpImageStatus() === "failed"}>
+                      <View
+                        testID="sharp-image-error"
+                        class="flex-row flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-3 py-2"
+                      >
+                        <Text size="xs" tone="muted">
+                          {t("image.sharpFailed")}
+                        </Text>
+                        <Button
+                          testID="retry-sharp-image"
+                          size="sm"
+                          variant="outline"
+                          onPress={() => {
+                            const current = openedImage();
+                            if (current) loadSharpImage(current);
+                          }}
+                        >
+                          {t("dialog.retry")}
+                        </Button>
+                      </View>
+                    </If>
+                    <View class="flex-1 min-h-0">
+                      <MediaViewer
+                        name={String(openedImage()?.title || openedImage()?.alt || "Image")}
+                        alt={String(openedImage()?.alt || openedImage()?.title || "Image")}
+                        title={String(openedImage()?.title || openedImage()?.alt || "Image")}
+                        src={openedImage()?.src ?? undefined}
+                        width={openedImage()?.width}
+                        height={openedImage()?.height}
+                        details={[
+                          ...(openedImage()?.width && openedImage()?.height
+                            ? [`${openedImage()!.width} × ${openedImage()!.height}`]
+                            : []),
+                          ...(openedImage()?.description
+                            ? [String(openedImage()!.description)]
+                            : []),
+                        ]}
+                      />
+                    </View>
+                  </View>
                 </If>
               )}
             >
@@ -2468,7 +2717,7 @@ export function NativeApp(props: {
                         testID="terminal-panel"
                         disabled={!state().connected}
                         onPress={() => {
-                          openedImage.set(undefined);
+                          closeOpenedImage();
                           browserOpen.set(false);
                           terminalOpen.set(!terminalOpen());
                         }}
@@ -2487,7 +2736,7 @@ export function NativeApp(props: {
                           <DropdownMenuItem
                             disabled={!state().connected}
                             onPress={() => {
-                              openedImage.set(undefined);
+                              closeOpenedImage();
                               browserOpen.set(false);
                               terminalOpen.set(true);
                             }}
@@ -2627,6 +2876,7 @@ export function NativeApp(props: {
                   "devices",
                   "defaults",
                   "providers",
+                  "plugins",
                   "own-configuration",
                   "sharing",
                   "project",
@@ -2850,6 +3100,7 @@ export function NativeApp(props: {
                           }
                           provider={state().providers.find((p) => p.id === id().id)}
                           agents={state().agents}
+                          limits={state().limits}
                           nodeName={state().nodeName}
                           available={state().connected}
                           commands={state().providerCommands}
@@ -2871,6 +3122,25 @@ export function NativeApp(props: {
                       )}
                     </Each>
                   </If>
+                </If>
+                <If when={page() === "plugins"}>
+                  <Plugins
+                    client={props.client}
+                    state={state()}
+                    selectedMachine={pluginSelection()?.nodeId}
+                    selectedPlugin={pluginSelection()?.plugin}
+                    selectedSession={pluginSelection()?.session}
+                    onSelect={(nodeId, plugin, session) => {
+                      pluginPage.set({ networkId: state().networkId, nodeId, plugin, session });
+                      remember();
+                    }}
+                    onOpenUpdates={() => showNetwork("updates")}
+                    onOpenProviders={() => showPage("providers")}
+                    onOpenOwnConfig={() => showPage("own-configuration")}
+                    onOpenChildDefaults={() => showPage("defaults")}
+                    onOpenJoining={() => showNetwork("joining")}
+                    onOpenMachine={() => showPage("machine")}
+                  />
                 </If>
                 <If when={page() === "settings"}>
                   <SettingsPage
@@ -2948,6 +3218,10 @@ export function NativeApp(props: {
                     sources={usageSources()}
                     now={usageNow()}
                     prices={state().prices}
+                    agents={state().agents}
+                    providers={state().providers}
+                    limits={state().connected ? state().limits : undefined}
+                    nodeName={state().nodeName}
                     status={state().hoursStatus}
                     syncing={state().hoursSyncing}
                     error={!state().connected && state().hours ? "" : state().hoursError}
@@ -2993,7 +3267,7 @@ export function NativeApp(props: {
                           .projects.filter((p) => !p.hidden)
                           .map((p) => ({ value: p.path, label: p.path })),
                       ]}
-                      onValueChange={(path) => project.set(path || undefined)}
+                      onValueChange={(path) => setProject(path || undefined)}
                     />
                   </View>
                   <Each of={[project() ?? ""]} key={(path) => path}>
@@ -3034,7 +3308,7 @@ function QuietLink(props: {
     <BaseButton
       testID={props.testID}
       accessibilityLabel={props.label}
-      class="group rounded-md px-1 py-1 disabled:opacity-50"
+      class="group rounded-md px-1 py-1 disabled:opacity-50 cursor-pointer disabled:cursor-default"
       disabled={props.disabled}
       onPress={props.onPress}
     >

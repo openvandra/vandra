@@ -1,6 +1,6 @@
 import { Button, FieldError, Input } from "agentui/native";
 import { cleanup, signal, View } from "nsh";
-import { shareValue } from "../../../web/src/sessions/shareAddress.ts";
+import { shareValue } from "../shared/shareAddress.ts";
 import { sharedText } from "./messages.ts";
 
 export function PasteShare(props: { pending?: boolean; onOpen?: (value: string) => void }) {

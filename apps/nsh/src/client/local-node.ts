@@ -310,8 +310,8 @@ export class LocalNodeMonitor {
     return this.#initialPromise;
   }
 
-  async refresh(): Promise<LocalProbeResult> {
-    if (this.#stopped || !this.#shouldPoll()) return this.#current;
+  refresh(): Promise<LocalProbeResult> {
+    if (this.#stopped || !this.#shouldPoll()) return Promise.resolve(this.#current);
     if (this.#inFlight) return this.#inFlight;
     const controller = new AbortController();
     this.#abort = controller;

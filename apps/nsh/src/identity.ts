@@ -1,6 +1,10 @@
 import { platform } from "nsh";
 import { IdentityFile } from "vandra-keychain";
-import { type IdentityStore, identityDeviceStore } from "./client/identity-store.ts";
+import {
+  type IdentityStore,
+  identityDeviceStore,
+  type PairingStore,
+} from "./client/identity-store.ts";
 import { keychainIdentityStore } from "./client/keychain-store.ts";
 
 /** directory names a test's own; the app's records are in its private one. */
@@ -28,12 +32,20 @@ export async function shellRecordStore(account: string): Promise<IdentityStore> 
   return fileIdentityStore(account);
 }
 
-export function shellIdentityStore(account = "primary") {
-  const store = shellRecordStore(account).then(identityDeviceStore);
+export function shellIdentityStore(account = "primary"): PairingStore {
+  // Cache only a successful backend choice. A failed or stalled lookup
+  // must not poison subsequent attempts, and writers share one lock.
+  let ready: PairingStore | undefined;
+  const store = async () => {
+    if (ready) return ready;
+    const identity = await shellRecordStore(account);
+    ready ??= identityDeviceStore(identity);
+    return ready;
+  };
   return {
-    load: async () => (await store).load(),
-    save: async (...args: Parameters<Awaited<typeof store>["save"]>) => (await store).save(...args),
-    saveRecords: async (records: Uint8Array[]) => (await store).saveRecords(records),
-    clear: async () => (await store).clear(),
+    load: async () => (await store()).load(),
+    save: async (...args) => (await store()).save(...args),
+    saveRecords: async (records: Uint8Array[]) => (await store()).saveRecords(records),
+    clear: async (ownKey?: string) => (await store()).clear(ownKey),
   };
 }

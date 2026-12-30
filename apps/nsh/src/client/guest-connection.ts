@@ -24,7 +24,7 @@ import {
   type SharedSession,
   SharedSessionSchema,
 } from "@vandra/app";
-import { guestPaths, sameKey, shareId } from "../../../web/src/sessions/guestModel.ts";
+import { guestPaths, sameKey, shareId } from "../shared/guestModel.ts";
 
 const APP = "vandra";
 

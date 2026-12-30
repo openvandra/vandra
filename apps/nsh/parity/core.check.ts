@@ -165,6 +165,9 @@ test("parity core", async () => {
       await app.press(`role:button[${label}]`);
       await shot(name!);
     }
+    await app.press("label:Settings");
+    await app.press("role:button[Updates]");
+    await shot("updates");
     await app.press("id:network-page");
     await app.press("role:button[Add a machine]");
     await shot("add-machine");

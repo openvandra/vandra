@@ -26,7 +26,7 @@ import {
   ShareLinkSchema,
   shareInvite,
 } from "@vandra/app";
-import { sharePage } from "../../../web/src/sessions/shareAddress.ts";
+import { sharePage } from "../shared/shareAddress.ts";
 import { inviteScope, type ShareScope, shareValidation } from "../views/shareValidation.ts";
 import {
   CommandTracker,

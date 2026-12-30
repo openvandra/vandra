@@ -3,6 +3,7 @@ import fixture from "./node.json";
 
 test("a closed window is only hidden, and the Dock shows it again", async () => {
   // The identity is kept here, not in the home of whoever runs this.
+  let claimed = false;
   let identity: string | null = null;
   const app = await open("../App.tsx", {
     network: "live",
@@ -19,7 +20,10 @@ test("a closed window is only hidden, and the Dock shows it again", async () => 
         "IdentityFile.remove": () => {
           identity = null;
         },
-        "ManagedNode.claim": () => true,
+        "ManagedNode.claim": () => {
+          claimed = true;
+          return true;
+        },
         "ManagedNode.exists": () => false,
         "ManagedNode.stop": () => null,
       },
@@ -27,6 +31,7 @@ test("a closed window is only hidden, and the Dock shows it again", async () => 
     },
   });
   await app.waitFor("id:pair-link");
+  expect(claimed).toBe(true);
   await app.type("id:pair-link", fixture.invite);
   await app.press("id:pair");
   await app.waitFor("role:button[New conversation] >> nth=0", { timeout: 15000 });

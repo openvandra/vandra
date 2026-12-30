@@ -1,7 +1,7 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { ItemSchema, TurnSchema } from "@vandra/app";
 import { expect, test } from "nsh/test";
-import { Transcript } from "./transcript.ts";
+import { LiveHandoff, Transcript } from "./transcript.ts";
 
 const item = (id: string, text = id) =>
   create(ItemSchema, { id, kind: { case: "agent", value: { text } } });
@@ -19,6 +19,63 @@ test("committed messages replace live snapshots and reset drops previous history
   expect(history.liveIds([item("two")])).toEqual([]);
   history.reset();
   expect(history.items([])).toEqual([]);
+});
+
+function replay(
+  live: LiveHandoff,
+  previous: LiveHandoff["incoming"],
+  historyPending: boolean,
+  livePending: boolean,
+) {
+  live.historyPending = historyPending;
+  live.livePending = livePending;
+  return live.visible(previous);
+}
+
+test("an unfinished live replay cannot erase a reply after history catches up", () => {
+  const history = new Transcript();
+  const live = new LiveHandoff();
+  const previous = [item("reply", "reading"), item("obsolete")];
+  live.incoming = [item("reply", "partial")];
+  expect(replay(live, previous, true, true)).toEqual(previous);
+  history.append(0n, [bytes("reply", "complete")]);
+  const held = replay(live, previous, false, true);
+  expect(history.items(held)).toEqual([item("reply", "complete"), item("obsolete")]);
+  expect(history.liveIds(held)).toEqual(["obsolete"]);
+  live.incoming = [];
+  expect(replay(live, held, false, false)).toEqual([]);
+  expect(history.items([])).toEqual([item("reply", "complete")]);
+});
+
+test("a synced live reply replaces its held copy while history is pending", () => {
+  const live = new LiveHandoff();
+  live.incoming = [item("reply", "new"), item("next")];
+  const held = replay(live, [item("first"), item("reply", "old")], true, false);
+  expect(held).toEqual([item("first"), ...live.incoming]);
+  expect(replay(live, held, false, false)).toEqual(live.incoming);
+});
+
+test("repeated live resets preserve the latest visible versions in reading order", () => {
+  const live = new LiveHandoff();
+  const old = [item("first"), item("reply", "before")];
+  live.incoming = [item("reply", "complete"), item("next")];
+  const shown = replay(live, old, true, false);
+  expect(shown).toEqual([old[0], ...live.incoming]);
+  live.incoming = [];
+  const retained = replay(live, shown, true, false);
+  expect(retained).toEqual(shown);
+  live.incoming = [item("first", "updated")];
+  expect(replay(live, retained, true, false)).toEqual([live.incoming[0], ...shown.slice(1)]);
+  live.incoming = [];
+  expect(replay(live, retained, false, false)).toEqual([]);
+});
+
+test("the first visible live batch survives a second reset before history arrives", () => {
+  const live = new LiveHandoff();
+  live.incoming = [item("reply", "complete")];
+  const shown = replay(live, [], true, false);
+  live.incoming = [];
+  expect(replay(live, shown, true, true)).toEqual(shown);
 });
 
 test("history evicts old rows by count and bytes and rejects oversized messages", () => {

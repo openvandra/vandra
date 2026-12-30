@@ -1,4 +1,10 @@
-import type { Agent, CatalogProvider, Provider } from "@vandra/app";
+import {
+  type Agent,
+  AgentState,
+  type CatalogProvider,
+  type Provider,
+  ProviderKind,
+} from "@vandra/app";
 import {
   AgentAppPage,
   AgentAppProjectSection,
@@ -10,18 +16,46 @@ import {
   ItemTitle,
   Text,
 } from "agentui/native";
-import { sharedText } from "./messages.ts";
+import { accountLimits, type PlanLimits, tightestWindow } from "../shared/planLimits.ts";
+import { agentNames, providerAddress, usersOf } from "../shared/providers.ts";
+import { sharedText, t } from "./messages.ts";
+import { LimitPercentage } from "./PlanLimits.tsx";
 import { providerPresets, providerSections } from "./providerSections.ts";
+
+function modelCount(provider: Provider): number {
+  return provider.kind === ProviderKind.AGENT_ACCOUNT
+    ? provider.accountModels.filter((model) => model.id !== "").length
+    : new Set(Object.values(provider.models).flatMap((model) => model.ids)).size;
+}
 
 export function ProvidersPage(props: {
   providers: readonly Provider[];
   agents?: readonly Agent[];
   catalog?: readonly CatalogProvider[];
+  limits?: PlanLimits;
+  nodeName?: string;
   onSelect: (id: string) => void;
   onAdd?: () => void;
   onAddPreset?: (id: string) => void;
   onOwnConfiguration?: () => void;
 }) {
+  const localReach = () =>
+    props.nodeName
+      ? sharedText("providers.onlyOn").replace("{node}", props.nodeName)
+      : t("account.localOnly");
+  const description = (provider: Provider) => {
+    if (provider.kind === ProviderKind.AGENT_ACCOUNT) {
+      const owners = agentNames(usersOf(provider, [...(props.agents ?? [])]));
+      const status =
+        provider.state === AgentState.SIGNED_OUT
+          ? t("account.signedOutHint")
+          : providerAddress(provider);
+      return [localReach(), owners, status].filter(Boolean).join(" · ");
+    }
+    return provider.dialects.join(", ");
+  };
+  const limitWindow = (provider: Provider) =>
+    props.limits ? tightestWindow(accountLimits(props.limits, provider)) : undefined;
   return (
     <AgentAppPage title={sharedText("providers.title")}>
       <Each
@@ -36,23 +70,39 @@ export function ProvidersPage(props: {
                   <Item pressable size="compact" onPress={() => props.onSelect(provider().id)}>
                     <ItemContent>
                       <ItemTitle text={provider().name || provider().id} />
-                      <If when={provider().dialects.length}>
-                        <ItemDescription>{provider().dialects.join(", ")}</ItemDescription>
+                      <If when={description(provider())}>
+                        <ItemDescription>{description(provider())}</ItemDescription>
                       </If>
                     </ItemContent>
                     <ItemMeta>
-                      <Text size="xs" tone="muted">
-                        {provider().keyHint}
-                      </Text>
+                      <If
+                        when={
+                          provider().kind === ProviderKind.AGENT_ACCOUNT &&
+                          provider().state === AgentState.SIGNED_OUT
+                        }
+                        else={
+                          <If
+                            when={limitWindow(provider())}
+                            else={
+                              <Text size="xs" tone="muted">
+                                {provider().keyHint}
+                              </Text>
+                            }
+                          >
+                            <LimitPercentage window={limitWindow(provider())!} />
+                          </If>
+                        }
+                      >
+                        <Text size="xs" tone="warning">
+                          {t("account.signedOutBadge")}
+                        </Text>
+                      </If>
                     </ItemMeta>
                     <ItemMeta>
                       <Text size="xs" tone="muted">
                         {sharedText("providers.models.count").replace(
                           "{n}",
-                          String(
-                            new Set(Object.values(provider().models).flatMap((model) => model.ids))
-                              .size,
-                          ),
+                          String(modelCount(provider())),
                         )}
                       </Text>
                     </ItemMeta>

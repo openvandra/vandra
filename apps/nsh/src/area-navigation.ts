@@ -37,7 +37,9 @@ export function areaNavigation(props: {
   onPage: (page: Exclude<Page, "new">) => void;
   onNetwork: (page: NetworkPage) => void;
 }): { title: string; sections: AreaSection[] } | undefined {
-  const settings = ["settings", "voice", "defaults", "exits"].includes(props.page);
+  const settings =
+    ["settings", "voice", "defaults", "exits"].includes(props.page) ||
+    (props.page === "network-settings" && props.networkPage === "updates");
   if (settings)
     return {
       title: "Settings",
@@ -51,6 +53,13 @@ export function areaNavigation(props: {
               icon: "SlidersHorizontal",
               current: props.page === "settings",
               onSelect: () => props.onPage("settings"),
+            },
+            {
+              id: "updates",
+              label: "Updates",
+              icon: "Refresh",
+              current: props.page === "network-settings",
+              onSelect: () => props.onNetwork("updates"),
             },
           ],
         },

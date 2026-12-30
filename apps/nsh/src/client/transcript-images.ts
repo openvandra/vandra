@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { type Attachment, type Image, ImageSchema, type Item } from "@vandra/app";
-import { isShownFilesTool, shownFiles } from "../views/shownFiles.ts";
+import { isShownFilesCall, shownFiles } from "../views/shownFiles.ts";
 
 type CachedShownImages = {
   tool: string;
@@ -37,8 +37,8 @@ export function collectTranscriptImages(
 ): Image[] {
   const shownToolsByCall = new Map<string, string>();
   for (const item of items) {
-    if (item.kind.case === "toolCall" && isShownFilesTool(item.kind.value.tool)) {
-      shownToolsByCall.set(item.kind.value.callId, item.kind.value.tool);
+    if (item.kind.case === "toolCall" && isShownFilesCall(item.kind.value)) {
+      shownToolsByCall.set(item.kind.value.callId, "file_show");
     }
   }
 

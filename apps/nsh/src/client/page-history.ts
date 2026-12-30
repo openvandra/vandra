@@ -14,6 +14,7 @@ export type Page =
   | "project"
   | "sharing"
   | "providers"
+  | "plugins"
   | "own-configuration"
   | "usage"
   | "devices"
@@ -25,6 +26,7 @@ export type Destination = {
   nodeId?: string;
   session?: string;
   project?: string;
+  plugin?: string;
   networkPage?: NetworkPage;
   // search is what the search page looks for.
   search?: string;

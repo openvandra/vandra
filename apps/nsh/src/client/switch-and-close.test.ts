@@ -566,20 +566,20 @@ test("forget() blocks writes via #lockNode, forbids new outboxes, stops Outbox.#
   const w1Started = new Promise<void>((resolve) => {
     w1Entered = resolve;
   });
-  let r49Writes = 0;
-  let r49Stored = "";
+  let queuedWrites = 0;
+  let queuedSnapshot = "";
   const outbox3 = new Outbox(
     slowRemote,
     {
       read: async () => null,
       write: async (val) => {
-        r49Writes++;
-        r49Stored = val;
-        if (r49Writes === 1) {
+        queuedWrites++;
+        queuedSnapshot = val;
+        if (queuedWrites === 1) {
           await new Promise<void>((resolve) => {
             releaseW0 = resolve;
           });
-        } else if (r49Writes === 2) {
+        } else if (queuedWrites === 2) {
           w1Entered();
           await new Promise<void>((resolve) => {
             releaseW1 = resolve;
@@ -593,7 +593,7 @@ test("forget() blocks writes via #lockNode, forbids new outboxes, stops Outbox.#
   await outbox3.start();
   const sendM0 = outbox3.send("sess-1", "M0", [], false);
   await new Promise((r) => setTimeout(r, 10));
-  expect(r49Writes).toBe(1);
+  expect(queuedWrites).toBe(1);
 
   const sendM1 = outbox3.send("sess-1", "M1", [], false);
   const sendM2 = outbox3.send("sess-1", "M2", [], false);
@@ -605,8 +605,8 @@ test("forget() blocks writes via #lockNode, forbids new outboxes, stops Outbox.#
   await sendM0;
   await sendM1;
   await sendM2;
-  expect(r49Writes).toBe(2);
-  const savedRows = JSON.parse(r49Stored) as { payload: string }[];
+  expect(queuedWrites).toBe(2);
+  const savedRows = JSON.parse(queuedSnapshot) as { payload: string }[];
   expect(savedRows.length).toBe(3);
   expect(outbox3.list().filter((m) => m.text === "M2").length).toBe(1);
   await outbox3.drain();

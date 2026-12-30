@@ -221,6 +221,7 @@ export function install(machines: Machine[]) {
   });
   return {
     connections,
+    device,
     /** Has the next connections fail there, until told undefined. */
     fail(where: "open" | "roster" | undefined) {
       failing = where;

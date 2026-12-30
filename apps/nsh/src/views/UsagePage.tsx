@@ -1,4 +1,4 @@
-import type { HourUsage, Prices } from "@vandra/app";
+import type { Agent, HourUsage, Prices, Provider } from "@vandra/app";
 import {
   AgentAppPage,
   AgentAppProjectSection,
@@ -8,6 +8,12 @@ import {
   ChartContainer,
   ChartGrid,
   ChartPlot,
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMeta,
+  ItemTitle,
   MessageError,
   Progress,
   ProgressLabel,
@@ -19,10 +25,12 @@ import {
   Text,
 } from "agentui/native";
 import { computed, signal, View } from "nsh";
-import { modelLabel } from "../../../web/src/sessions/modelLabel.ts";
-import { t } from "./messages.ts";
+import { modelLabel } from "../shared/modelLabel.ts";
+import { displayableWindow, type PlanLimits } from "../shared/planLimits.ts";
+import { sharedText, t } from "./messages.ts";
+import { LimitUnknown, PlanLimitsHeader } from "./PlanLimits.tsx";
 import { PriceSource } from "./PriceSource.tsx";
-import { axisMoney, money, type Spent, summarizeUsage, tokens } from "./usage.ts";
+import { axisMoney, money, quotaRows, type Spent, summarizeUsage, tokens } from "./usage.ts";
 
 export type UsageSource = { key: string; name: string; hours?: HourUsage[]; loose: Set<string> };
 
@@ -36,6 +44,10 @@ export function UsagePage(props: {
   sources: UsageSource[];
   now: number;
   prices?: Prices;
+  agents?: readonly Agent[];
+  providers?: readonly Provider[];
+  limits?: PlanLimits;
+  nodeName?: string;
   status?: "idle" | "loading" | "ready" | "error";
   syncing?: boolean;
   error?: string;
@@ -43,6 +55,18 @@ export function UsagePage(props: {
   onRetry?: () => void;
   onPriceSourceChange?: (source: string) => Promise<void>;
 }) {
+  const quotas = computed(() =>
+    quotaRows({
+      agents: props.agents,
+      providers: props.providers,
+      limits: props.limits,
+      nodeName: props.nodeName,
+      onlyOnLabel: sharedText("providers.onlyOn"),
+      everywhereLabel: sharedText("providers.everywhere"),
+      localOnlyLabel: t("account.localOnly"),
+      signedOutLabel: t("account.signedOutHint"),
+    }),
+  );
   const summary = computed(() => summarizeUsage(props.sources, props.now));
   const effectiveStatus = computed(() => {
     if (props.status && props.status !== "idle") return props.status;
@@ -97,6 +121,56 @@ export function UsagePage(props: {
         </If>
       }
     >
+      <If when={quotas().length > 0}>
+        <AgentAppProjectSection title={sharedText("quota.title")}>
+          <ItemGroup>
+            <Each of={quotas()} key={(row) => row.id}>
+              {(row) => (
+                <View class="gap-1">
+                  <Item size="compact">
+                    <ItemContent>
+                      <ItemTitle text={row().name} />
+                      <ItemDescription>
+                        {[row().reach, row().agentName, row().address].filter(Boolean).join(" · ")}
+                      </ItemDescription>
+                    </ItemContent>
+                    <ItemMeta>
+                      <If
+                        when={row().signedOut}
+                        else={
+                          <If
+                            when={
+                              !row().limits?.windows.some((window) =>
+                                displayableWindow(window, props.now),
+                              )
+                            }
+                          >
+                            <LimitUnknown />
+                          </If>
+                        }
+                      >
+                        <Text size="xs" tone="warning">
+                          {t("account.signedOutBadge")}
+                        </Text>
+                      </If>
+                    </ItemMeta>
+                  </Item>
+                  <If
+                    when={
+                      !row().signedOut &&
+                      row().limits?.windows.some((window) => displayableWindow(window, props.now))
+                    }
+                  >
+                    <View class="px-3 pb-2">
+                      <PlanLimitsHeader row={row().limits!} now={props.now} />
+                    </View>
+                  </If>
+                </View>
+              )}
+            </Each>
+          </ItemGroup>
+        </AgentAppProjectSection>
+      </If>
       <If
         when={effectiveStatus() !== "error" || summary().hasHours}
         else={

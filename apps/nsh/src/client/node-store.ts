@@ -68,95 +68,22 @@ import { isPhone } from "./device-os.ts";
 import { NodeHomeIndex } from "./node-home.ts";
 import { NodeConnectionState } from "./node-state.ts";
 import { Outbox, type Unsent } from "./outbox.ts";
-import { beingStored, STORING, storeLast, within } from "./outbox-storing.ts";
+import { beingStored, STORING, storeLast } from "./outbox-storing.ts";
+import {
+  outboxStorageKey,
+  type RecoverRemoved,
+  RemovalWriteError,
+  readOutbox,
+} from "./removed-messages.ts";
+import { STORE_TIMEOUT_MS, within } from "./timeout.ts";
 import { guardWrites, type WriteGuard } from "./write-guard.ts";
+
+export { clearOutboxStorage, outboxStorageKey } from "./removed-messages.ts";
 
 // Keep active-only collections resident on desktop for 60 s after switching away.
 export const DESKTOP_ACTIVE_GRACE_MS = 60_000;
 
 const baseCollections = ["sessions", "projects", "requests", "connections"] as const;
-
-export const outboxStorageKey = (ownKey: string, nodeKey: string) => `outbox:${ownKey}:${nodeKey}`;
-
-type RecoverRemoved = (texts: ReadonlyMap<string, string>) => Promise<boolean>;
-// A failed marker write must still fence this process. Keep only text, never files or commands.
-const removals = new Map<string, "discard" | Map<string, string>>();
-
-async function readOutbox(key: string, save?: RecoverRemoved) {
-  const marker = `removed:${key}`;
-  const mode = await Storage.getItem(marker);
-  const held = removals.get(key);
-  if (mode === null && !held) return Storage.getItem(key);
-  if (mode !== null && mode !== "1" && mode !== "discard")
-    throw new Error("Invalid outbox removal marker.");
-
-  const pending = mode === "discard" ? "discard" : (held ?? new Map<string, string>());
-  removals.set(key, pending);
-  const intent = pending === "discard" ? "discard" : "1";
-  if (mode !== intent) await Storage.setItem(marker, intent).catch(() => {});
-
-  if (pending !== "discard") {
-    const texts = new Map<string, string>();
-    for (const row of Outbox.saved(await Storage.getItem(key))) {
-      const id = row.sentId ?? row.id;
-      if (row.status === "accepted") pending.delete(id);
-      else if (row.text) texts.set(id, row.text);
-    }
-    for (const [id, text] of pending) {
-      if (text) texts.set(id, text);
-      else texts.delete(id);
-    }
-    if (texts.size && !(await save?.(texts)))
-      throw new Error("Earlier messages could not be saved to drafts.");
-  }
-  try {
-    await Storage.removeItem(key);
-    if (pending !== "discard") pending.clear();
-    await Storage.removeItem(marker);
-    removals.delete(key);
-  } catch {
-    throw new Error("Earlier messages could not be cleared.");
-  }
-  return null;
-}
-
-/** Nodes already gone from the roster whose messages are still being recovered. */
-export const unclearedNodes = (ownKey: string) => {
-  const prefix = outboxStorageKey(ownKey, "");
-  return [...removals.keys()]
-    .filter((key) => key.startsWith(prefix))
-    .map((key) => key.slice(prefix.length));
-};
-
-export async function clearOutboxStorage(
-  ownKey: string,
-  nodeKey: string,
-  recover?: { queued: { id: string; text: string }[]; save: RecoverRemoved },
-): Promise<void> {
-  if (!ownKey || !nodeKey) return;
-  const key = outboxStorageKey(ownKey, nodeKey);
-  // Listed before waiting for the old writer, or forgetting meanwhile would miss it.
-  if (!removals.has(key)) removals.set(key, recover ? new Map() : "discard");
-  const remove = async () => {
-    const last = await beingStored(key);
-    const pending = removals.get(key) ?? new Map<string, string>();
-    if (!recover || pending === "discard") removals.set(key, "discard");
-    else {
-      for (const { id, text } of recover.queued) pending.set(id, text);
-      // A later acceptance supersedes a pending copy on disk or in the local queue.
-      for (const row of last ?? [])
-        pending.set(row.sentId ?? row.id, row.status === "accepted" ? "" : row.text);
-      removals.set(key, pending);
-    }
-    try {
-      await readOutbox(key, recover?.save);
-    } catch {
-      console.warn("The removed Node's messages will be handled when it next opens.");
-    }
-  };
-  // Register behind the old writer and ahead of any readmission.
-  await storeLast(key, remove(), () => []);
-}
 
 export type TerminalChannel = Awaited<ReturnType<typeof openWorkspaceTerminal>>;
 
@@ -218,7 +145,7 @@ export interface NodeStoreOptions {
     kind: "sessions" | "projects" | "requests" | "connections",
   ) => void;
   onOutboxChange?: (node: NodeStore) => void;
-  recoverRemoved?: { save: RecoverRemoved; stored: () => Promise<ReadonlySet<string>> };
+  recoverRemoved?: RecoverRemoved & { stored: () => Promise<ReadonlySet<string>> };
   onOutboxError?: (node: NodeStore, error: unknown) => void;
 }
 
@@ -264,7 +191,9 @@ export class NodeStore {
   // Read from storage or about to be: not to be sent from yet.
   #outboxOpening?: Outbox;
   #outboxForbidden = false;
-  /** Why this Node's messages are not read yet, while earlier ones are stored. */
+  #stopRead?: () => void;
+  #readAttempts = 0;
+  /** Why this Node's messages have not been read yet. */
   outboxLate = "";
   /** Once closed, settles when nothing of its outbox is being written. */
   stored: Promise<unknown> = Promise.resolve();
@@ -275,6 +204,7 @@ export class NodeStore {
   get uploading() {
     return this.uploads.size > 0;
   }
+  readonly terminalAccess = new AbortController();
   terminalOpening = 0;
   readonly terminalChannels = new Set<TerminalChannel>();
   #stillAskedStops = new Set<() => void>();
@@ -416,7 +346,10 @@ export class NodeStore {
       } finally {
         this.#checkingAccess = false;
       }
-      if (store.closed) this.#onBaseData?.(this, kind);
+      if (store.closed) {
+        if (kind === "sessions") this.closeTerminals();
+        this.#onBaseData?.(this, kind);
+      }
     }
     const active = this.#activeCollections;
     if (!active) return;
@@ -567,19 +500,18 @@ export class NodeStore {
     }
     this.#homeIndex?.ensureUsageBound();
     this.#decoding.recheckErrors();
-    void this.ensureOutbox().catch((error) => this.#onOutboxError?.(this, error));
+    void this.ensureOutbox().catch(() => {});
   }
 
   /**
    * Marks this Node as inactive when focus switches to another Node.
-   * View-exclusive terminals close immediately; active collections stay warm
+   * Open terminals belong to their callers. Active collections stay warm
    * for activeGraceMs on desktop (60s) and release immediately on phone (0ms).
    * Base collections and in-flight outbox/writes remain alive.
    */
   deactivate(): void {
     if (this.#closed) return;
     this.#active = false;
-    this.closeTerminals();
     this.#decoding.recheckErrors();
     if (!this.#activeCollections) return;
     if (this.#activeGraceMs <= 0) {
@@ -599,15 +531,23 @@ export class NodeStore {
   /** Prevents any new Outbox from starting on this Node (used during forget). */
   forbidOutbox(): void {
     this.#outboxForbidden = true;
+    this.#stopRead?.();
     this.#outboxOpening?.close();
   }
 
   /** Resolves with this Node's Outbox if one is started or currently starting. */
   async settleOutbox(): Promise<Outbox | undefined> {
     this.#outboxForbidden = true;
+    this.#stopRead?.();
     if (this.#outbox) return this.#outbox;
     if (!this.#outboxStarting) return undefined;
     return this.#outboxStarting.catch(() => undefined);
+  }
+
+  #retryRead() {
+    const delay = Math.min(500 * 2 ** this.#readAttempts++, 30_000);
+    const timer = setTimeout(() => void this.ensureOutbox().catch(() => {}), delay);
+    this.#stopRead = () => clearTimeout(timer);
   }
 
   /** Ensures this Node's own Outbox is started and returns it. */
@@ -616,11 +556,14 @@ export class NodeStore {
       return Promise.reject(new Error("The Node is closed."));
     if (this.#outbox) return Promise.resolve(this.#outbox);
     if (this.#outboxStarting) return this.#outboxStarting;
+    this.#stopRead?.();
+    const read = new AbortController();
+    this.#stopRead = () => read.abort();
     const namespace = outboxStorageKey(this.#ownKey, this.key);
     const outbox = new Outbox(
       this.remote,
       {
-        read: () => readOutbox(namespace, this.#recoverRemoved?.save),
+        read: () => readOutbox(this.#ownKey, this.key, this.#recoverRemoved, read.signal),
         write: (value) => Storage.setItem(namespace, value),
       },
       this.#ownKey,
@@ -629,9 +572,14 @@ export class NodeStore {
     this.#outboxOpening = outbox;
     const before = beingStored(namespace);
     let late = false;
-    const read = async () => {
+    const start = async () => {
       if (before) {
-        const unsent = await within(before, STORING).catch((error) => {
+        this.outboxLate = STORING;
+        const unsent = await within(before, {
+          signal: read.signal,
+          message: STORING,
+          ms: STORE_TIMEOUT_MS,
+        }).catch((error) => {
           late = true;
           throw error;
         });
@@ -639,14 +587,22 @@ export class NodeStore {
         if (this.#closed || this.#outboxForbidden) throw new Error("The Node is closed.");
       }
       // A new removal must wait for any cleanup already in progress.
-      const opening = outbox.start(this.#recoverRemoved?.stored);
+      const recovery = this.#recoverRemoved;
+      const opening = outbox.start(
+        recovery && (() => within(recovery.stored(), { signal: read.signal, ms: 0 })),
+      );
       void storeLast(
         namespace,
         opening.catch(() => {}),
       );
-      await opening;
+      // Detach the caller, never the key's writer. A retry must still wait for it.
+      await within(opening, {
+        signal: read.signal,
+        ms: Math.min(10_000 * 2 ** this.#readAttempts, 60_000),
+        message: "Saved messages could not be read in time. Retrying.",
+      });
     };
-    const starting = read()
+    const starting = start()
       .then(async () => {
         if (this.#closed || this.#outboxForbidden) {
           outbox.close();
@@ -657,17 +613,23 @@ export class NodeStore {
         this.#heldUnsent = [];
         this.#outboxOpening = undefined;
         this.#outboxStarting = undefined;
+        this.#stopRead = undefined;
+        if (this.outboxLate) this.#onOutboxError?.(this, "");
+        this.outboxLate = "";
         this.#onOutboxChange?.(this);
         return outbox;
       })
-      .catch(async (error) => {
+      .catch((error) => {
+        read.abort();
         outbox.close();
-        await outbox.drain();
         this.#outboxOpening = undefined;
         this.#outboxStarting = undefined;
-        if (before && late && !this.outboxLate) {
+        if (!this.#closed && !this.#outboxForbidden) {
+          if (before && late) {
+            void before.then((unsent) => this.#readLate(unsent));
+          } else if (!(error instanceof RemovalWriteError)) this.#retryRead();
           this.outboxLate = String(error);
-          void before.then((unsent) => this.#readLate(unsent));
+          this.#onOutboxError?.(this, error);
         }
         throw error;
       });
@@ -682,18 +644,14 @@ export class NodeStore {
   }
 
   #readLate(unsent: Unsent[] | undefined): void {
-    if (this.#closed || this.#outboxForbidden) return;
-    this.outboxLate = "";
-    this.#onOutboxError?.(this, "");
-    if (this.#outbox) return;
+    if (this.#closed || this.#outboxForbidden || this.#outbox) return;
     this.#holdUnsent(unsent);
-    this.ensureOutbox().catch((error) => {
-      if (!this.#closed && !this.#outboxForbidden) this.#onOutboxError?.(this, error);
-    });
+    void this.ensureOutbox().catch(() => {});
   }
 
-  /** Closes all active terminal views on this Node. */
+  /** Session access ends permanently for this NodeStore, including pending opens. */
   closeTerminals(): void {
+    this.terminalAccess.abort();
     for (const channel of this.terminalChannels) channel.end();
     this.terminalChannels.clear();
   }
@@ -870,6 +828,7 @@ export class NodeStore {
     this.#stillAskedStops.clear();
     this.#heldUnsent = keepRows ? this.unsent : [];
     const outbox = this.#outbox;
+    this.#stopRead?.();
     const last = outbox ?? this.#outboxOpening;
     last?.close();
     this.stored = storeLast(

@@ -20,3 +20,51 @@
                  crate::text::select_all(&surface);
              }
          }
+--- a/src/shader.rs
++++ b/src/shader.rs
+@@ -222,6 +222,8 @@
+     layer: Retained<CALayer>,
+     /// It is in [`Shaders::views`].
+     ticking: bool,
++    /// Since when a progress effect could not acquire an output surface.
++    blocked_since: Option<Instant>,
+     /// Out of sight with a frame to render ([`shown`]).
+     hidden: bool,
+     /// What the layer draws ([`ShaderRole::Fill`]: under the children, as
+@@ -254,6 +256,7 @@
+             view: surface_view(),
+             layer: fill_layer(),
+             ticking: false,
++            blocked_since: None,
+             hidden: false,
+             role: ShaderRole::Fill,
+             stale: false,
+@@ -1772,6 +1775,28 @@
+         });
+     }
+     let showed = shader.view.render(renderer, now);
++    // CHANGED by Vandra: window capture can keep all three IOSurfaces in
++    // use. The progress slot still updates, but no frame can be submitted,
++    // even the final one that replaces the animated label. Keep the fast
++    // path for normal GPU latency and use the engine's asynchronous pixel
++    // path only for a stalled progress effect. The previous layer contents
++    // remain on screen until its replacement is ready.
++    if !showed
++        && role == ShaderRole::Effect
++        && shader.view.due()
++        && !shader.view.pending()
++        && !shader.view.compiling()
++        && shader.view.surface().is_some()
++        && shader.view.layer().is_some_and(|l| l.progress_slot().is_some())
++    {
++        let since = *shader.blocked_since.get_or_insert(now);
++        if now.duration_since(since) >= std::time::Duration::from_millis(100) {
++            shader.view.show_on_surfaces(false);
++            shader.blocked_since = None;
++        }
++    } else {
++        shader.blocked_since = None;
++    }
+     if showed {
+         display_frame(&shader.layer, &shader.view);
+     }

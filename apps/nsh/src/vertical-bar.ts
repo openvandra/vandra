@@ -1,12 +1,11 @@
 import { cleanup, effect, platform, signal } from "nsh";
 import { ShellBar } from "vandra-mobile";
-import type { en } from "../../web/src/shared/locales/en.ts";
 import type { Page } from "./client/page-history.ts";
-import { t } from "./views/messages.ts";
+import type { en } from "./shared/locales/en.ts";
 
 /** What the vertical bar's buttons show: BarShows.swift reads it. */
 export interface BarShows {
-  area: "projects" | "settings" | "usage" | "devices" | "providers" | "sharing";
+  area: "projects" | "settings" | "usage" | "devices" | "providers" | "plugins" | "sharing";
   /** The projects' list shows: the projects button is lit. */
   projects: boolean;
   /** The side panel's button: none where the page has no panel. */
@@ -24,6 +23,7 @@ export function barArea(page: Page, area: string | undefined): BarShows["area"] 
   if (area === "Settings") return "settings";
   if (area === "Network") return "devices";
   if (area === "Providers") return "providers";
+  if (page === "plugins") return "plugins";
   if (area === "Sharing") return "sharing";
   return page === "usage" ? "usage" : "projects";
 }
@@ -53,7 +53,7 @@ export function barButtonNames(text: (key: keyof typeof en) => string): BarShows
     settings: text("settings.title"),
     usage: text("usage.title"),
     network: text("network.title"),
-    panel: t("bar.panel"),
+    panel: text("bar.panel"),
     back: text("app.back"),
     forward: text("app.forward"),
     projects: text("projects.title"),

@@ -1,9 +1,24 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { Failure, type Remote } from "@openvandra/keywire/state";
-import { AddWorktreeSchema, ListWorktreesSchema, WorktreesSchema } from "@vandra/app";
+import { Failure, type Remote, Uncertain } from "@openvandra/keywire/state";
+import {
+  AddWorktreeSchema,
+  CheckoutSchema,
+  ListWorktreesSchema,
+  WorktreesSchema,
+} from "@vandra/app";
 import { expect, test } from "nsh/test";
 import { answering } from "../fixture-remote.ts";
-import { type WorktreeAttempt, WorktreeClient } from "./worktrees.ts";
+import { containingCheckout, type WorktreeAttempt, WorktreeClient } from "./worktrees.ts";
+
+test("a subdirectory belongs to its closest checkout on a directory boundary", () => {
+  const checkouts = ["/repo", "/repo/work", "D:\\repo\\work\\"].map((path) =>
+    create(CheckoutSchema, { path }),
+  );
+  expect(containingCheckout("/repo/work/src", checkouts)).toBe(checkouts[1]);
+  expect(containingCheckout("/repo/workshop", checkouts)).toBe(checkouts[0]);
+  expect(containingCheckout("D:\\repo\\work\\src", checkouts)).toBe(checkouts[2]);
+  expect(containingCheckout("/repos/work", checkouts)).toBeUndefined();
+});
 
 function node(branch: string) {
   const waiting = new Map<string, () => void>();
@@ -62,27 +77,30 @@ test("a reconnection keeps the checkouts in sight, and another Node's never do",
 });
 
 // losing is a Node that adds worktrees and whose answers to that are lost.
-function losing(options: { partial?: boolean; unlisted?: number } = {}) {
+function losing(options: { partial?: boolean; unlisted?: number; incomplete?: number } = {}) {
   const made: string[] = [];
   let added = 0;
   let unlisted = options.unlisted ?? 0;
+  let incomplete = options.incomplete ?? 0;
   const remote = {
     ...answering(async (name, args) => {
       if (name !== "worktree.list") {
         added++;
         made.push(fromBinary(AddWorktreeSchema, args).branch);
-        throw new Error("Synthetic lost link");
+        throw new Uncertain(new Uint8Array(16), "Synthetic lost link");
       }
       if (added && unlisted-- > 0) throw new Error("Synthetic lost link");
+      const missing = added > 0 && incomplete-- > 0;
       return toBinary(
         WorktreesSchema,
         create(WorktreesSchema, {
           checkouts: [
             { path: "/app", branch: "open" },
-            ...made.map((branch) => ({ path: `/new/${branch}`, branch })),
+            ...(missing ? [] : made).map((branch) => ({ path: `/new/${branch}`, branch })),
           ],
+          branches: missing && incomplete > 0 ? made : [],
           main: "main",
-          partial: options.partial,
+          partial: missing || options.partial,
         }),
       );
     }),
@@ -97,6 +115,32 @@ const failure = (work: Promise<unknown>) =>
     (cause) => String(cause),
   );
 
+test("a rejected command cannot claim a competing checkout on this send or the next", async () => {
+  const client = new WorktreeClient();
+  const attempt: WorktreeAttempt = { branch: "synthetic-topic" };
+  let listings = 0;
+  let commands = 0;
+  const remote = answering(async (name) => {
+    if (name === "worktree.list") {
+      listings++;
+      const other = { path: "/synthetic/other", branch: attempt.branch };
+      const list = create(WorktreesSchema, { checkouts: commands ? [other] : [] });
+      return toBinary(WorktreesSchema, list);
+    }
+    commands++;
+    throw new Failure("invalid", "Synthetic branch conflict");
+  });
+  client.attach(remote as unknown as Remote, "synthetic-node");
+  const make = () => client.make("/synthetic/project", attempt, "synthetic-base", true);
+  expect(await failure(make())).toContain("Synthetic branch conflict");
+  expect(listings).toBe(1);
+  expect(attempt.before).toBeUndefined();
+  expect(await failure(make())).toContain("already exists");
+  expect(commands).toBe(1);
+  expect(attempt.path).toBeUndefined();
+  expect(attempt.unproven).toBeUndefined();
+});
+
 test("a worktree whose answer was lost is looked for, not made again", async () => {
   const { client, added } = losing({ unlisted: 1 });
   const attempt: WorktreeAttempt = { branch: "mine" };
@@ -104,6 +148,18 @@ test("a worktree whose answer was lost is looked for, not made again", async () 
   expect(lost.includes("did not say")).toBe(true);
   expect(await client.make("/app", attempt, "main", true)).toBe("/new/mine");
   expect(attempt.unproven).toBe(true);
+  expect(added()).toBe(1);
+});
+
+test("partial checks with and without the branch keep the same generated attempt", async () => {
+  const { client, added } = losing({ incomplete: 2 });
+  const attempt: WorktreeAttempt = { branch: "generated" };
+  const make = () => client.make("/app", attempt, "main", false);
+  expect(await failure(make())).toContain("incomplete");
+  const before = attempt.before;
+  expect(await failure(make())).toContain("incomplete");
+  expect(attempt.before).toBe(before);
+  expect(await make()).toBe("/new/generated");
   expect(added()).toBe(1);
 });
 

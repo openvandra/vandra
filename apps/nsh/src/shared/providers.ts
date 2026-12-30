@@ -8,8 +8,8 @@ import {
   type Provider,
   ProviderKind,
 } from "@vandra/app";
-import { t } from "../../../web/src/shared/messages.ts";
 import { maskText, placeholder } from "./maskText.ts";
+import { t } from "./messages.ts";
 
 type ProviderAccess = Pick<Provider, "kind" | "dialects"> & Partial<Pick<Provider, "agent">>;
 

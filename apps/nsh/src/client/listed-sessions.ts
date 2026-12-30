@@ -16,6 +16,10 @@ const same = (a: Session, b: Session) =>
   a.home === b.home &&
   a.parent === b.parent &&
   a.elsewhere?.busy === b.elsewhere?.busy &&
+  Boolean(a.retry) === Boolean(b.retry) &&
+  a.background.length === b.background.length &&
+  a.watches.some((w) => w.attention) === b.watches.some((w) => w.attention) &&
+  a.watches.some((w) => w.hold) === b.watches.some((w) => w.hold) &&
   a.lastTurn?.status === b.lastTurn?.status;
 
 /**

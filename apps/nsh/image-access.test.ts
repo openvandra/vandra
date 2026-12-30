@@ -56,3 +56,24 @@ for (const event of ["revoke", "back"]) {
     }
   }, 60000);
 }
+
+test("sharp image failure keeps the existing preview visible and recovers on retry", async () => {
+  const app = await open("./ImageAccessProbe.tsx", {
+    platform: "macos",
+    width: 1560,
+    height: 920,
+  });
+  await app.waitFor("id:attachment-image");
+  await app.press("id:sharp-fail-once");
+  await app.press("role:button[Image]");
+  await app.waitFor(viewer);
+  await app.waitFor("id:sharp-image-error");
+  // Preview remains open in MediaViewer while showing the retry bar.
+  expect(app.count(viewer)).toBe(1);
+  expect(app.count("id:retry-sharp-image")).toBe(1);
+
+  await app.press("id:retry-sharp-image");
+  await app.waitUntil(() => app.storage()["sharp-attempts"] === "2");
+  await app.waitUntil(() => app.count("id:sharp-image-error") === 0);
+  expect(app.count(viewer)).toBe(1);
+}, 60000);

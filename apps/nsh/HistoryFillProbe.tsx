@@ -7,6 +7,8 @@ import {
   AgentSchema,
   type Item,
   ItemSchema,
+  LiveEntrySchema,
+  liveLog,
   SESSIONS,
   SessionSchema,
   SessionState,
@@ -21,13 +23,13 @@ import {
 import { Button, Text } from "agentui/native";
 import { cleanup, mount, Storage, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { shareId } from "../web/src/sessions/guestModel.ts";
 import { Conversation } from "./src/Conversation.tsx";
 import { NativeClient, type Snapshot } from "./src/client/client.ts";
 import { NativeGuest } from "./src/client/guest.ts";
 import { hex } from "./src/client/outbox.ts";
 import { Guest } from "./src/Guest.tsx";
 import { languagePreference } from "./src/language.ts";
+import { shareId } from "./src/shared/guestModel.ts";
 import { snapshotView } from "./src/snapshot-view.ts";
 
 const userItem = (id: string, text: string) =>
@@ -137,7 +139,6 @@ function makeScrollAnchorEntries(): Uint8Array[] {
 mount(() => {
   languagePreference.set("en");
   const ready = signal(false);
-  const mode = signal("");
   const snap = signal<Snapshot>(new NativeClient().snapshot);
   const guestRef = signal<NativeGuest | undefined>(undefined);
   const clientRef = signal<NativeClient | undefined>(undefined);
@@ -160,8 +161,21 @@ mount(() => {
 
   const init = async () => {
     const scenario = (await Storage.getItem("scenario")) ?? "tool-tail";
-    mode.set(scenario);
-    showControls.set(scenario === "switch-mid-load" || scenario === "read-failure");
+    const reused = scenario === "guest-reconnect" || scenario === "main-reconnect";
+    const growth = scenario === "main-growth" || scenario === "guest-growth";
+    const handoff = growth || reused || scenario === "guest-handoff" || scenario === "main-handoff";
+    showControls.set(
+      handoff || ["switch-mid-load", "read-failure", "guest-reset"].includes(scenario),
+    );
+    const prompt = encode(userItem("handoff-prompt", "What did you find?"));
+    const answer = agentItem(
+      "reading-live",
+      Array.from({ length: 68 }, (_, i) => `Answer sentence ${i}.`).join("\n\n"),
+    );
+    const initial = growth ? agentItem(answer.id, "Starting") : answer;
+    const whole = (value: Item) =>
+      toBinary(LiveEntrySchema, create(LiveEntrySchema, { change: { case: "whole", value } }));
+    let replaceLive: ((item?: Item) => void) | undefined;
 
     const epoch1 = new Uint8Array([1]);
     const epoch2 = new Uint8Array([2]);
@@ -220,13 +234,20 @@ mount(() => {
       void Storage.setItem("history-fill-stats", JSON.stringify(payload));
     };
 
+    let state = "connected";
+    const watchers = new Set<(state: string) => void>();
+    const setState = (next: string) => {
+      state = next;
+      for (const fn of watchers) fn(state);
+    };
     const remote = {
       get state() {
-        return "connected";
+        return state;
       },
       watch(fn: (s: string) => void) {
-        fn("connected");
-        return () => {};
+        watchers.add(fn);
+        fn(state);
+        return () => watchers.delete(fn);
       },
       watchPending() {
         return () => {};
@@ -241,6 +262,14 @@ mount(() => {
         const rows = new Map(collections.get(collection) ?? []);
         let synced = false;
         let closed = false;
+        if (handoff && collection.endsWith("/live")) {
+          replaceLive = (item) => {
+            rows.clear();
+            if (item)
+              rows.set(item.id, { id: item.id, version: 2n, deleted: false, data: encode(item) });
+            onChange?.({ upserted: [...rows.values()], removed: item ? [] : [answer.id] });
+          };
+        }
         const mirror = {
           get synced() {
             return synced;
@@ -287,6 +316,44 @@ mount(() => {
             handler.reset?.(0n, epoch1);
             handler.entries(0n, [], true);
             return;
+          }
+          if (handoff && name === liveLog("s1")) {
+            replaceLive = (item) => {
+              handler.reset?.(0n, epoch1);
+              handler.entries(0n, item ? [whole(item)] : [], true);
+            };
+          }
+          if (handoff && (name === transcriptLog("s1") || name.endsWith("/transcript"))) {
+            releaseHold = () => {
+              if (reused) {
+                setState("waiting");
+                releaseHold = () => {
+                  setState("connected");
+                  replaceLive?.();
+                  releaseHold = () => {
+                    handler.reset?.(0n, epoch1);
+                    handler.entries(0n, [prompt, encode(answer)], true);
+                  };
+                };
+                return;
+              }
+              handler.reset?.(0n, epoch1);
+              handler.entries(0n, [prompt], false);
+              const drop = () => {
+                replaceLive?.();
+                releaseHold = () => handler.entries(1n, [encode(answer)], true);
+              };
+              if (growth) {
+                replaceLive?.(answer);
+                releaseHold = drop;
+              } else drop();
+            };
+          }
+          if (scenario === "guest-reset" && name.endsWith("/transcript")) {
+            releaseHold = () => {
+              handler.reset?.(0n, epoch1);
+              handler.entries(0n, makeEarlierTurns("replacement", 35), true);
+            };
           }
           const tail = opts?.tail ?? 100;
           const start = Math.max(0, entry.entries.length - tail);
@@ -346,7 +413,13 @@ mount(() => {
       close() {},
     } as unknown as Remote;
 
-    if (scenario === "guest-tool-tail") {
+    if (
+      scenario === "guest-tool-tail" ||
+      scenario === "guest-reset" ||
+      scenario === "guest-handoff" ||
+      scenario === "guest-reconnect" ||
+      scenario === "guest-growth"
+    ) {
       const shared = create(SharedSchema, {
         id: new Uint8Array([9, 8, 7, 6]),
         share: new Uint8Array([1]),
@@ -367,6 +440,16 @@ mount(() => {
           "Guest build reply: every check succeeded.",
         ),
       });
+      if (handoff) {
+        logs.set(`share/${sid}/transcript`, { epoch: epoch1, entries: [prompt] });
+        put(`share/${sid}/live`, answer.id, encode(initial));
+      }
+      if (scenario === "guest-reset") {
+        logs.set(`share/${sid}/transcript`, {
+          epoch: epoch1,
+          entries: makeEarlierTurns("initial", 30),
+        });
+      }
       put(
         `share/${sid}`,
         "session",
@@ -476,6 +559,11 @@ mount(() => {
       });
     }
 
+    if (handoff) {
+      logs.set(transcriptLog("s1"), { epoch: epoch1, entries: [prompt] });
+      logs.set(liveLog("s1"), { epoch: epoch1, entries: [whole(initial)] });
+    }
+
     const key = new Uint8Array(32).fill(5);
     const keyHex = hex(key);
     const nodeId = new Uint8Array(32).fill(6);
@@ -579,10 +667,10 @@ mount(() => {
           </View>
         </If>
         <View class="flex-1 min-h-0">
-          <If when={ready() && mode() === "guest-tool-tail" && guestRef()}>
+          <If when={ready() && guestRef()}>
             <Guest guest={guestRef()!} onBack={() => {}} />
           </If>
-          <If when={ready() && mode() !== "guest-tool-tail" && clientRef() && view.selected}>
+          <If when={ready() && clientRef() && view.selected}>
             <Each of={[view.selected]} key={(id) => id}>
               {() => <Conversation client={clientRef()!} snapshot={view} />}
             </Each>

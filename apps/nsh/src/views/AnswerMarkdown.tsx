@@ -1,8 +1,14 @@
 import type { Session } from "@vandra/app";
-import { CopyButton, Icon, Markdown, MessageMention, MessageMentionLabel } from "agentui/native";
+import {
+  CopyButton,
+  Icon,
+  Markdown,
+  MessageMention,
+  MessageMentionLabel,
+  parseTaggedMarkdown,
+} from "agentui/native";
 import { computed, context, effect, signal, View } from "nsh";
 import type { TextView } from "nsh/base";
-import { localLinkPath, localPathKind } from "../../../web/src/sessions/localLinkPath.ts";
 import type { Snapshot } from "../client/client.ts";
 import {
   replyNode,
@@ -11,8 +17,10 @@ import {
   type SessionDestination,
 } from "../client/native-links.ts";
 import type { NetworkStore } from "../client/network-store.ts";
+import { localLinkPath, localPathKind } from "../shared/localLinkPath.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { sharedText } from "./messages.ts";
+import { replyTags } from "./replyRefs.ts";
 
 type ReplyNavigation = {
   state: Snapshot;
@@ -72,6 +80,12 @@ function chipUrls(text: string, paths: boolean) {
   return Array.from(urls);
 }
 
+export function replyDocument(text: string, streaming = false) {
+  if (!text.includes("<vandra-")) return;
+  const tags = replyTags(text);
+  if (tags.length) return parseTaggedMarkdown(text, linkProtocols, tags, streaming);
+}
+
 export function AnswerMarkdown(props: {
   text: string;
   document?: ReturnType<typeof TextView.parse>;
@@ -80,6 +94,7 @@ export function AnswerMarkdown(props: {
   onShowLocalPath?: (path: string) => void;
 }) {
   const links = ReplyLinks();
+  const document = computed(() => props.document ?? replyDocument(props.text, props.streaming));
   // A mention can change its name without changing any URLs in this block.
   let cached: { text: string; paths: boolean; urls: string[] } | undefined;
   const urls = computed(() => {
@@ -92,20 +107,20 @@ export function AnswerMarkdown(props: {
   return (
     <Markdown
       continuous
-      document={props.document}
+      document={document()}
       streaming={props.streaming}
       links="report"
       chipsOnly
       linkProtocols={linkProtocols}
       chipUrls={urls()}
-      renderLink={({ url, text }) => {
+      renderLink={({ url, text, literal }) => {
         const target = replySession(url);
         if (target)
           return (
             <ConversationLink
               links={links}
               target={target}
-              text={text === url ? "" : text.trim()}
+              text={literal ? text : text.trim() === url ? "" : text.trim()}
             />
           );
         const path = localLinkPath(url);

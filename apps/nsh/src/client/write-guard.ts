@@ -223,6 +223,17 @@ export const SETTING_OPS: ReadonlyMap<string, SettingDependency> = new Map([
   op(API.browserDownload, { overwrite: false, surfaces: [browserCollection], queries: [] }),
   op(API.routerSave, { overwrite: true, surfaces: [ROUTERS, ROUTER_SETTINGS], queries: [] }),
   op(API.requestAnswer, { overwrite: false, surfaces: [START_SETTINGS], queries: [] }),
+  op(API.pluginConfigure, {
+    overwrite: false,
+    surfaces: [],
+    queries: [nameOf(API.pluginList), nameOf(API.pluginInfo)],
+  }),
+  op(API.pluginEnable, { overwrite: false, surfaces: [], queries: [] }),
+  op(API.pluginDisable, { overwrite: false, surfaces: [], queries: [] }),
+  op(API.pluginRevoke, { overwrite: false, surfaces: [], queries: [] }),
+  op(API.pluginRestart, { overwrite: false, surfaces: [], queries: [] }),
+  op(API.pluginRetry, { overwrite: false, surfaces: [], queries: [] }),
+  op(API.pluginOp, { overwrite: false, surfaces: [], queries: [] }),
 ]);
 
 // Explicit read-direction allowlist: fields missing on older published Nodes
@@ -256,21 +267,21 @@ export const UNUSED_READS: readonly UnusedReadEntry[] = [
       dependency: UPDATE,
       field: ".vandra.app.v1.Update.last_failure",
       property: "lastFailure",
-      why: "The native client does not read Update.lastFailure.",
+      why: "nsh UpdatesPage does not read Update.lastFailure.",
     },
     {
       operation: nameOf(m),
       dependency: UPDATE,
       field: ".vandra.app.v1.Update.available_refused",
       property: "availableRefused",
-      why: "The native client does not read Update.availableRefused.",
+      why: "nsh UpdatesPage does not read Update.availableRefused.",
     },
     {
       operation: nameOf(m),
       dependency: UPDATE,
       field: ".vandra.app.v1.Update.available_sha256",
       property: "availableSha256",
-      why: "The native client does not read Update.availableSha256.",
+      why: "nsh UpdatesPage does not read Update.availableSha256.",
     },
   ]),
 ];
@@ -283,6 +294,47 @@ function unusedFor(operation: string, dependency?: string): ReadonlySet<string> 
   ).map((entry) => entry.field);
   return fields.length > 0 ? new Set(fields) : undefined;
 }
+
+// Local agent account fields default cleanly on older Nodes that lack them;
+// nsh never writes AGENT_ACCOUNT providers, so existing setting writes stay safe.
+const OPTIONAL_SURFACE_READS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [
+    AGENTS,
+    new Set([".vandra.app.v1.Agent.agent_accounts", ".vandra.app.v1.Agent.agent_account_switch"]),
+  ],
+  [
+    PROVIDERS,
+    new Set([
+      ".vandra.app.v1.Provider.agent",
+      ".vandra.app.v1.Provider.account",
+      ".vandra.app.v1.Provider.state",
+      ".vandra.app.v1.Provider.restrictions",
+      ".vandra.app.v1.Provider.account_models",
+    ]),
+  ],
+]);
+
+const OPTIONAL_SURFACE_ENUMS: ReadonlyMap<
+  string,
+  ReadonlyMap<string, ReadonlySet<string>>
+> = new Map([
+  [PROVIDERS, new Map([[".vandra.app.v1.ProviderKind", new Set(["PROVIDER_KIND_AGENT_ACCOUNT"])]])],
+]);
+
+// EngineProvider.kind inside bridge.engines / exit.hostEngines uses ProviderKind;
+// older Nodes never return PROVIDER_KIND_AGENT_ACCOUNT, so reading them stays safe.
+const OPTIONAL_QUERY_ENUMS: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>> = new Map(
+  [
+    [
+      nameOf(API.bridgeEngines),
+      new Map([[".vandra.app.v1.ProviderKind", new Set(["PROVIDER_KIND_AGENT_ACCOUNT"])]]),
+    ],
+    [
+      nameOf(API.exitHostEngines),
+      new Map([[".vandra.app.v1.ProviderKind", new Set(["PROVIDER_KIND_AGENT_ACCOUNT"])]]),
+    ],
+  ],
+);
 
 function isOpenCommand(name: string, payload?: Uint8Array): boolean {
   if (OPEN.has(name)) return true;
@@ -305,11 +357,24 @@ function allowedOn(served: ServedInterface, name: string, payload?: Uint8Array):
   if (!served.takes(name, { overwrite: dep.overwrite, payload, unusedReads: unusedFor(name) }))
     return false;
   for (const surface of dep.surfaces) {
-    if (!served.shows(surface, { overwrite: dep.overwrite, unusedReads: unusedFor(name, surface) }))
+    if (
+      !served.shows(surface, {
+        overwrite: dep.overwrite,
+        unusedReads: unusedFor(name, surface),
+        optionalReads: OPTIONAL_SURFACE_READS.get(surface),
+        optionalReadEnums: OPTIONAL_SURFACE_ENUMS.get(surface),
+      })
+    )
       return false;
   }
   for (const q of dep.queries) {
-    if (!served.takes(q, { overwrite: dep.overwrite, unusedReads: unusedFor(name, q) }))
+    if (
+      !served.takes(q, {
+        overwrite: dep.overwrite,
+        unusedReads: unusedFor(name, q),
+        optionalReadEnums: OPTIONAL_QUERY_ENUMS.get(q),
+      })
+    )
       return false;
   }
   return true;

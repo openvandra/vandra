@@ -4,10 +4,10 @@ import { SendMessageSchema, SharedSchema, SharedSessionSchema, ShareLevel } from
 import { Button } from "agentui/native";
 import { cleanup, mount, Picker, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { shareId } from "../web/src/sessions/guestModel.ts";
 import { createBlackholeRemote } from "./src/client/blackhole-remote.ts";
 import { NativeGuest } from "./src/client/guest.ts";
 import { Guest } from "./src/Guest.tsx";
+import { shareId } from "./src/shared/guestModel.ts";
 
 mount(() => {
   const shared = create(SharedSchema, {

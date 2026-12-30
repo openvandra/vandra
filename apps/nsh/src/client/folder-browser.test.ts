@@ -50,7 +50,7 @@ test("a typed path goes there, with ~ for home, and half of one changes nothing"
   await browser.navigate("/work/sam/ap");
   expect(browser.state.folder.id).toBe("/work/sam");
   expect(browser.state.error).toBe("");
-  await browser.navigate("~/app");
+  await browser.navigate("  ~/app  ");
   expect(browser.state.folder.id).toBe("/work/sam/app");
 });
 

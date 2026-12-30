@@ -270,6 +270,13 @@ test("same project path on a different Node starts with its own search", async (
   expect(app.value("id:project-search")).toBe("private search");
   await app.press("id:switch-node");
   await app.waitFor("text:Second machine");
+  await app.waitUntil(() => app.count("id:project-search") === 0);
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:workspace-search");
+  await app.type("label:Search projects and conversations, or type a path", "project");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:project-search");
+  await app.waitFor("text:Second machine");
   expect(app.value("id:project-search")).toBe("");
 });
 

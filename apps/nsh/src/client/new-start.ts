@@ -1,4 +1,5 @@
 import { signal } from "nsh";
+import type { DraftChoices } from "../shared/draftChoices.ts";
 import type { WorktreeAttempt } from "./worktrees.ts";
 
 // NEW_DRAFT is the box of the one message written for a new conversation,
@@ -22,7 +23,41 @@ export type Created = {
   node: string;
   path: string;
   worktree?: string;
+  agent?: string;
+  provider?: string;
+  model?: string;
 };
+
+export type DraftTarget = Pick<DraftChoices, "agent" | "provider" | "model">;
+
+/** Whether an existing prepared session still matches the draft's target. */
+export function sessionMatchesDraft(session: DraftTarget, draft: DraftTarget): boolean {
+  return (
+    session.agent === draft.agent &&
+    session.provider === draft.provider &&
+    session.model === draft.model
+  );
+}
+
+/**
+ * Binds the composer's displayed choice to a prepared session's actual target
+ * so the picker never shows another account while retrying the first message.
+ */
+export function boundDraftChoices(
+  choices: DraftChoices,
+  made: Created | undefined,
+  listed?: DraftTarget,
+): DraftChoices {
+  if (!made) return choices;
+  const target = listed ?? (made.agent !== undefined ? made : undefined);
+  if (!target?.agent) return choices;
+  return {
+    ...choices,
+    agent: target.agent,
+    provider: target.provider ?? "",
+    model: target.model ?? "",
+  };
+}
 const MAX_CHOICES = 8;
 const MAX_STARTS = 16;
 
@@ -48,8 +83,26 @@ export class NewStart {
   pending?: Created;
   // The project last chosen on each machine, for coming back to it.
   readonly projects = new Map<string, string>();
+  // The draft agent/account/model choices last picked on each machine.
+  readonly #draftPicks = signal<ReadonlyMap<string, Partial<DraftChoices>>>(new Map());
   readonly #attempts = new Map<string, WorktreeAttempt>();
   readonly #dropped = signal(0);
+
+  picked(node: string): Partial<DraftChoices> {
+    return this.#draftPicks().get(node) ?? {};
+  }
+  pick(node: string, choices: Partial<DraftChoices>) {
+    const next = new Map(this.#draftPicks());
+    next.delete(node);
+    if (Object.keys(choices).length > 0) {
+      next.set(node, choices);
+      while (next.size > MAX_CHOICES) {
+        const oldest = next.keys().next().value;
+        if (oldest !== undefined) next.delete(oldest);
+      }
+    }
+    this.#draftPicks.set(next);
+  }
 
   // attempt is the worktree for target, named once: what was asked for before
   // is found again under its name.
@@ -72,9 +125,53 @@ export class NewStart {
     );
     this.choices.set([...others, next].slice(-MAX_CHOICES));
   }
+  // A history folder can be a symlink. A worktree and its conversation
+  // move together, and a creation already at the real path wins.
+  resolveProject(node: string, path: string, project: string) {
+    const choice = this.choices().find((entry) => entry.node === node && entry.project === path);
+    if (choice) {
+      this.choices.set(this.choices().filter((entry) => entry !== choice));
+      this.choose({ ...choice, project });
+    }
+    // placeOf and worktreeKey both start with the Node and project.
+    const resolve = (key: string) => {
+      const [machine, folder, ...rest] = JSON.parse(key) as string[];
+      return machine === node && folder === path ? JSON.stringify([node, project, ...rest]) : key;
+    };
+    const occupied = new Set(this.created().map((entry) => entry.worktree ?? entry.place));
+    for (const [key, attempt] of this.#attempts) {
+      if (attempt.before) occupied.add(key);
+    }
+    for (const [key, attempt] of [...this.#attempts]) {
+      const next = resolve(key);
+      if (next === key) continue;
+      this.#attempts.delete(key);
+      if (!occupied.has(next)) this.#attempts.set(next, attempt);
+    }
+    const move = (entry: Created) => {
+      const place = resolve(entry.place);
+      if (place === entry.place) return entry;
+      const worktree = entry.worktree && resolve(entry.worktree);
+      if (occupied.has(worktree ?? place)) return undefined;
+      return worktree ? { ...entry, place, worktree } : { ...entry, place };
+    };
+    for (const entry of this.created()) {
+      const next = move(entry);
+      if (next === entry) continue;
+      this.created.set(this.created().filter((old) => old !== entry));
+      if (next) this.keep(next);
+    }
+    if (this.pending) this.pending = move(this.pending);
+  }
   // made is the conversation there already is for the message at place.
   made(place: string) {
     return this.created().find((entry) => entry.place === place);
+  }
+  // A conversation never changes directory, so what was asked for is enough:
+  // the cwd its Node tells can be another name of the same folder.
+  matches(made: Created, worktree: string | undefined) {
+    if (made.worktree !== worktree) return false;
+    return !worktree || this.#attempts.get(worktree)?.path === made.path;
   }
   keep(made: Created) {
     const others = this.created().filter((entry) => entry.place !== made.place);
@@ -118,6 +215,7 @@ export class NewStart {
     this.created.set([]);
     this.pending = undefined;
     this.projects.clear();
+    this.#draftPicks.set(new Map());
     this.#attempts.clear();
   }
 }

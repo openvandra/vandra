@@ -172,11 +172,15 @@ export interface IdentityStore {
   delete(expected?: string): Promise<void>;
 }
 
-export function identityDeviceStore(identity: IdentityStore): DeviceStore {
+export type PairingStore = DeviceStore & { clear(ownKey?: string): Promise<void> };
+
+export function identityDeviceStore(identity: IdentityStore): PairingStore {
   let busy = false;
+  let revision = 0;
   const run = async <T>(operation: () => Promise<T>): Promise<T> => {
     if (busy) throw new Error("Identity store is busy");
     busy = true;
+    revision++;
     try {
       return await operation();
     } finally {
@@ -187,9 +191,18 @@ export function identityDeviceStore(identity: IdentityStore): DeviceStore {
   // as the mutation. An empty string means that no record existed.
   let observed: string | undefined;
   const load = async () => {
+    if (busy) throw new Error("Identity store is busy");
+    const reading = ++revision;
     const value = await identity.load();
-    observed = value ?? "";
-    return value === null ? undefined : decode(value);
+    if (reading !== revision) throw new Error("Identity changed while reading");
+    try {
+      const saved = value === null ? undefined : await decode(value);
+      if (reading !== revision) throw new Error("Identity changed while reading");
+      return saved;
+    } finally {
+      // A corrupt record can still be cleared if it has not been replaced.
+      if (reading === revision) observed = value ?? "";
+    }
   };
   const save = async (device: StoredDevice | undefined, records: Uint8Array[]) => {
     let data = device && header(device);
@@ -205,11 +218,16 @@ export function identityDeviceStore(identity: IdentityStore): DeviceStore {
     observed = value;
   };
   return {
-    load: () => run(load),
+    load,
     save: (device, records) => run(() => save(device, records)),
     saveRecords: (records) => run(() => save(undefined, records)),
-    clear: () =>
+    clear: (ownKey?: string) =>
       run(async () => {
+        if (ownKey) {
+          const saved = observed && (await decode(observed, false));
+          if (!saved || hex(saved.device.sealed.publicKey) !== ownKey)
+            throw new Error("The saved pairing changed. The Network was not forgotten.");
+        }
         await identity.delete(observed ?? "");
         observed = "";
       }),

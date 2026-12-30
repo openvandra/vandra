@@ -3,10 +3,10 @@
   "packages": [
     {
       "name": "agentui-nsh",
-      "version": "0.1.42",
-      "source": "git+https://github.com/openvandra/agentui-nsh?tag=0.1.42",
-      "commit": "365284f56be8201bacc85ed5b810626bef097304",
-      "dir": "github.com/openvandra/agentui-nsh/0.1.42",
+      "version": "0.1.43",
+      "source": "git+https://github.com/openvandra/agentui-nsh?tag=0.1.43",
+      "commit": "cbe3c42f67530d84827b7020fd2090e47f00a639",
+      "dir": "github.com/openvandra/agentui-nsh/0.1.43",
       "module": "agentui/native"
     },
     {

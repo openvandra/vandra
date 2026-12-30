@@ -18,6 +18,7 @@
   },
   "menu": [
     { "id": "providers", "label": "Providers" },
+    { "id": "plugins", "label": "Plugins" },
     { "id": "sharing", "label": "Sharing" },
     { "id": "scheme.system", "group": "scheme", "checked": true, "label": "System" },
     { "id": "scheme.light", "group": "scheme", "checked": false, "label": "Light" },

@@ -495,3 +495,69 @@ test("reconnecting and switching with 40-row batches keeps a large peer's retain
     Object.assign(KeptDevice, { open: openKept });
   }
 });
+
+test("initial fallback roster keeps pending account switches on other machines until the real roster arrives", async () => {
+  const openState = State.open;
+  const openKept = KeptDevice.open;
+  const network = new SyntheticNetwork([
+    { sessions: 1, projects: 1, running: 0 },
+    { sessions: 1, projects: 1, running: 0 },
+  ]);
+  network.install(State, KeptDevice);
+  const installedOpen = KeptDevice.open;
+  let ownersReady = false;
+  let emitRoster: (() => void) | undefined;
+  let networkId = "";
+  let switchScope = "";
+  let finishSwitch: ((error?: string) => void) | undefined;
+  const client = new NativeClient();
+  const secondKey = network.nodes[1]!.key;
+  const toHex = (bytes: Uint8Array) =>
+    Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  Object.assign(KeptDevice, {
+    open: async (...args: Parameters<typeof KeptDevice.open>) => {
+      const device = await installedOpen(...args);
+      if (!device) return undefined;
+      networkId = toHex(device.network);
+      switchScope = `${networkId}/${secondKey}/session-1`;
+      finishSwitch = client.accountSwitches.begin(switchScope, "Work");
+      const baseOwners = device.roster.owners.bind(device.roster);
+      const baseWatch = device.watchRoster.bind(device);
+      Object.assign(device.roster, {
+        owners: () => (ownersReady ? baseOwners() : []),
+      });
+      Object.assign(device, {
+        watchRoster: (fn: () => void) => {
+          emitRoster = fn;
+          const stop = baseWatch(fn);
+          return () => {
+            if (emitRoster === fn) emitRoster = undefined;
+            stop();
+          };
+        },
+      });
+      return device;
+    },
+  });
+  try {
+    await client.restore();
+    expect(client.snapshot.networkId).toBe(networkId);
+    expect(client.snapshot.nodeId).toBe(network.nodes[0]!.key);
+    expect(client.accountSwitches.target(switchScope)).toBe("Work");
+
+    ownersReady = true;
+    emitRoster?.();
+    expect(client.accountSwitches.target(switchScope)).toBe("Work");
+
+    const goneScope = `${networkId}/missing-node/session-2`;
+    client.accountSwitches.begin(goneScope, "Personal");
+    emitRoster?.();
+    expect(client.accountSwitches.target(goneScope)).toBeUndefined();
+    expect(client.accountSwitches.target(switchScope)).toBe("Work");
+    finishSwitch?.();
+  } finally {
+    await client.close();
+    Object.assign(State, { open: openState });
+    Object.assign(KeptDevice, { open: openKept });
+  }
+});

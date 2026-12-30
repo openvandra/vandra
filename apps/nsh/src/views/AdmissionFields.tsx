@@ -21,7 +21,7 @@ import {
   type ConfigValue,
   configDefaults,
   removeConfigRow,
-} from "../../../web/src/sessions/admissionForm.ts";
+} from "../shared/admissionForm.ts";
 import { sharedText } from "./messages.ts";
 
 export function AdmissionFields(props: {

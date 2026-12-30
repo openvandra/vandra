@@ -1,6 +1,6 @@
 import type { Remote } from "@openvandra/keywire/state";
 import { CONNECTIONS, type Connection, decodeConnection } from "@vandra/app";
-import type { Route } from "../../../web/src/sessions/network.ts";
+import type { Route } from "../shared/network.ts";
 import { type DecodedRows, type Decoder, Decoding } from "./decoding.ts";
 
 export type TopologyMachine = {

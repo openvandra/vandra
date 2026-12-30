@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { KeptDevice } from "@openvandra/keywire/nodekit";
 import { State } from "@openvandra/keywire/state";
-import { SharedSchema } from "@vandra/app";
+import { DOMAIN, SharedSchema } from "@vandra/app";
 import { expect, test } from "nsh/test";
 import { fileIdentityStore } from "../identity.ts";
 import { SyntheticNetwork } from "../synthetic-network.ts";
@@ -22,6 +22,20 @@ const appKey = JSON.stringify({
   url: "http://127.0.0.1:17979/",
   records: ["AQID"],
 });
+
+const pairingAddress = async () =>
+  new Response(
+    JSON.stringify({
+      vandra: "node",
+      node: {
+        network: "09".repeat(32),
+        key: "0a".repeat(32),
+        name: "Synthetic",
+        networkName: "Test",
+        password: false,
+      },
+    }),
+  );
 
 function sharedFiles() {
   const suffix = crypto.getRandomValues(new Uint32Array(4)).join("-");
@@ -81,19 +95,7 @@ for (const [source, replace, writing] of [
       drafts,
     );
     const fetch = globalThis.fetch;
-    globalThis.fetch = async () =>
-      new Response(
-        JSON.stringify({
-          vandra: "node",
-          node: {
-            network: "09".repeat(32),
-            key: "0a".repeat(32),
-            name: "Synthetic",
-            networkName: "Test",
-            password: false,
-          },
-        }),
-      );
+    globalThis.fetch = pairingAddress;
     try {
       await first.save(device, []);
       await client.restore();
@@ -299,6 +301,143 @@ for (const operation of ["forget", "saveRecords"]) {
       State.open = openState;
       await client.close();
       await open().delete();
+    }
+  });
+}
+
+test("a refused forget while opening a paired device releases the pairing screen", async () => {
+  const client = new NativeClient();
+  const saved = parseAppKey(appKey);
+  client.store.load = async () => saved;
+  const verify = KeptDevice.of;
+  const open = State.open;
+  const fetch = globalThis.fetch;
+  let opening!: () => void;
+  const started = new Promise<void>((resolve) => {
+    opening = resolve;
+  });
+  globalThis.fetch = pairingAddress;
+  KeptDevice.of = async () =>
+    ({
+      ...saved.device,
+      roster: { networkName: () => "Synthetic" },
+    }) as unknown as KeptDevice;
+  State.open = async () => {
+    opening();
+    return new Promise<never>(() => {});
+  };
+  try {
+    const pairing = client.pair("https://node.example.test");
+    await started;
+    await expect(client.forget()).rejects.toThrow("not forgotten");
+    await pairing;
+    expect(client.snapshot.phase).toBe("unpaired");
+    expect(client.snapshot.error).toContain("not forgotten");
+    await client.ensureClearForOwned(true);
+  } finally {
+    globalThis.fetch = fetch;
+    KeptDevice.of = verify;
+    State.open = open;
+    await client.close();
+  }
+});
+
+test("a failed resume cannot retarget confirmation to another admitted device", async () => {
+  const { first, second, raw, cleanup } = sharedFiles();
+  const { device, records } = parseAppKey(appKey);
+  const client = new NativeClient(first);
+  const openState = State.open;
+  const openDevice = KeptDevice.open;
+  try {
+    const network = new SyntheticNetwork([{ sessions: 1, projects: 1, running: 0 }]);
+    network.install(State, KeptDevice);
+    const attached = await KeptDevice.open(first, Date.now(), DOMAIN);
+    device.sealed.publicKey.set(attached!.keypair.publicKey);
+    await first.save(device, records);
+    await client.restore();
+    const version = client.snapshot.pairingVersion;
+    expect(client.snapshot.phase).toBe("paired");
+    await second.load();
+    await second.save({ ...device, sealed: await generateIdentity() }, records);
+    const replacement = await raw();
+    State.open = async () => {
+      throw new Error("Cannot open state");
+    };
+    await client.resume();
+    expect(client.snapshot.error).toContain("Cannot open state");
+    expect(client.snapshot.pairingVersion === version).toBe(false);
+    await expect(client.forget(version)).rejects.toThrow("changed");
+    client.suspend();
+    await expect(first.clear(client.snapshot.ownKey)).rejects.toThrow("changed");
+    client.store.clear = async () => {
+      throw new Error("Invalid confirmation reached storage");
+    };
+    await expect(client.forget()).rejects.toThrow("not forgotten");
+    expect(await raw()).toBe(replacement);
+  } finally {
+    KeptDevice.open = openDevice;
+    State.open = openState;
+    await client.close();
+    await cleanup();
+  }
+});
+
+for (const stage of ["cancel", "timeout", "recheck", "forget", "owned"] as const) {
+  test(`identity read at ${stage} cannot lock the next attempt or clear a late result`, async () => {
+    const client = new NativeClient();
+    const { device } = parseAppKey(appKey);
+    const pending = { device, records: [] };
+    let cleared = 0;
+    client.store.clear = async () => {
+      cleared++;
+    };
+    client.store.load = async () => pending;
+    if (stage === "forget") await client.restore();
+    const fetch = globalThis.fetch;
+    globalThis.fetch = pairingAddress;
+    let reading!: () => void;
+    const started = new Promise<void>((resolve) => {
+      reading = resolve;
+    });
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    client.store.load = async () => {
+      calls++;
+      if (stage === "recheck" && calls === 1) throw new Error("First load failed");
+      if (calls === (stage === "recheck" ? 2 : 1)) {
+        reading();
+        await blocked;
+      }
+      return pending;
+    };
+    const clock = installFakeClock();
+    try {
+      const attempt =
+        stage === "forget"
+          ? client.forgetPendingPairing(client.snapshot.pairingVersion)
+          : stage === "owned"
+            ? expect(client.ensureClearForOwned(false)).rejects.toThrow("timed out")
+            : client.pair("https://node.example.test");
+      await started;
+      if (stage === "cancel") client.cancelPairing();
+      else await clock.advance(STORE_TIMEOUT_MS);
+      await attempt;
+      await clock.advance(0);
+      expect(client.snapshot.phase).toBe("unpaired");
+      client.store.load = async () => undefined;
+      await client.ensureClearForOwned(false);
+      release();
+      await clock.advance(0);
+      expect(client.snapshot.pendingPairing).toBe(false);
+      expect(cleared).toBe(0);
+    } finally {
+      release();
+      clock.restore();
+      globalThis.fetch = fetch;
+      await client.close();
     }
   });
 }
