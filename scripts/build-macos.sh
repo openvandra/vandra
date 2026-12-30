@@ -78,9 +78,12 @@ fi
 codesign --verify --deep --strict "$app"
 if [ "${VANDRA_AUTOMATION:-}" != 1 ]; then
   if [ -d bin/Vandra.app ]; then
-    previous_team=$(codesign -dv bin/Vandra.app 2>&1 | sed -n 's/^TeamIdentifier=//p')
-    if [ "$identity" = - ] || [ -z "$previous_team" ] || [ "$previous_team" = 'not set' ]; then
-      echo 'If Vandra is running, quit and reopen bin/Vandra.app after this build. Ad hoc builds cannot relaunch automatically.' >&2
+    signing_team() {
+      codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=\([A-Z0-9]\{10\}\)$/\1/p'
+    }
+    previous_team=$(signing_team bin/Vandra.app)
+    if [ -z "$previous_team" ] || [ "$previous_team" != "$(signing_team "$app")" ]; then
+      echo 'If Vandra is running, quit and reopen bin/Vandra.app after this build. Automatic relaunch requires matching signing teams.' >&2
     fi
   fi
   # Publish the verified bundle in one operation, even while the old app watches it.
