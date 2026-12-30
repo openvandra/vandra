@@ -264,6 +264,13 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
         config.home.join("Library/Logs/Vandra NSH")
     };
     fs::create_dir_all(&logs).map_err(|_| "Cannot create the native log directory")?;
+    if config.desktop_dir.is_some() && ATTACHED_PORT.load(Ordering::Relaxed) == 0 {
+        if let Ok(key) = app_key(config) {
+            if let Some(port) = attached_port(&key) {
+                ATTACHED_PORT.store(port, Ordering::Relaxed);
+            }
+        }
+    }
     let port = match ATTACHED_PORT.load(Ordering::Relaxed) {
         0 => config.port,
         previous if config.desktop_dir.is_some() => previous,

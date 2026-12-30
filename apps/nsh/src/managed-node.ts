@@ -150,7 +150,7 @@ export function managedNode(
     }
     updateTimer = setTimeout(() => void checkUpgrade(), 3000);
   };
-  if (options.resumeLocal) updateTimer = setTimeout(() => void checkUpgrade(), 3000);
+  updateTimer = setTimeout(() => void checkUpgrade(), 3000);
 
   const recoverDiscovery = async () => {
     if (closed) return;
