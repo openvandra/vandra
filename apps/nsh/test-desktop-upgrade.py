@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import plistlib
 import socket
@@ -29,7 +30,26 @@ def exercise(home, app, helper):
         return subprocess.run([helper, "app-key", "--dir", state], env=env, timeout=5,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
+    def wait_connected(desktop, since):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            assert desktop.poll() is None, "Desktop exited before authentication"
+            try:
+                with socket.socket(socket.AF_UNIX) as control:
+                    control.settimeout(2)
+                    control.connect(str(state / "control.sock"))
+                    control.sendall(b"devices\n")
+                    with control.makefile("rb") as stream:
+                        devices = json.loads(stream.readline(65536))
+                if any(d.get("app") and d.get("last_seen_ms", 0) >= since for d in devices):
+                    return
+            except (FileNotFoundError, ConnectionError, TimeoutError):
+                pass
+            time.sleep(0.2)
+        raise RuntimeError("Node did not authenticate the desktop app device")
+
     def launch(expected, stop_external=False):
+        since = time.time_ns() // 1_000_000
         desktop = subprocess.Popen([app / "Contents/MacOS/Vandra"], env=env,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -41,13 +61,16 @@ def exercise(home, app, helper):
                 time.sleep(0.2)
             else:
                 raise RuntimeError("Desktop did not restore the local Network")
+            wait_connected(desktop, since)
             if stop_external:
                 server.communicate(b"stop\n", timeout=15)
+                since = time.time_ns() // 1_000_000
                 deadline = time.monotonic() + 25
                 while not ready():
                     if desktop.poll() is not None or time.monotonic() > deadline:
                         raise RuntimeError("Desktop did not recover after the external Node exited")
                     time.sleep(0.2)
+                wait_connected(desktop, since)
             assert fingerprint(state) == expected, "Node or app device changed"
             assert not (storage.parent / "identity/primary.json").exists()
             assert not (storage.parent / "node").exists()

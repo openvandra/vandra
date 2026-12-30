@@ -63,16 +63,35 @@ export function managedNode(
     return monitor.refresh();
   };
 
+  const quit = async () => {
+    if (closed) return;
+    closed = true;
+    monitor.stop();
+    if (timer !== undefined) clearTimeout(timer);
+    try {
+      await current?.close();
+    } finally {
+      try {
+        await manager.stop();
+      } finally {
+        Application.quit();
+      }
+    }
+  };
+  let restartDelay = 1000;
   const poll = async () => {
     if (closed || !owned()) return;
     try {
       const status = await manager.status();
       if (closed || !owned()) return;
-      if (status === "external") {
-        timer = setTimeout(() => void poll(), 5000);
+      if (status === "relaunch") return quit();
+      if (status === "external" || status === "running") {
+        restartDelay = 1000;
+        error.set("");
+        timer = setTimeout(() => void poll(), status === "external" ? 5000 : 1000);
         return;
       }
-      if (status === "external-stopped") {
+      if (options.resumeLocal || status === "external-stopped") {
         // The existing authenticated transport reconnects to the same Node.
         await manager.stop();
         if (closed) return;
@@ -81,19 +100,20 @@ export function managedNode(
         else timer = setTimeout(() => void poll(), 1000);
         return;
       }
-      if (status !== "running") {
-        error.set(
-          status === "stopped"
-            ? "Native Node stopped. Restart the app and choose Start saved Network."
-            : status,
-        );
-        return;
-      }
+      error.set(
+        status === "stopped"
+          ? "Native Node stopped. Restart the app and choose Start saved Network."
+          : status,
+      );
     } catch (cause) {
-      if (!closed && owned()) error.set(String(cause));
-      return;
+      if (!closed && owned()) {
+        error.set(String(cause));
+        if (options.resumeLocal) {
+          timer = setTimeout(() => void poll(), restartDelay);
+          restartDelay = Math.min(30000, restartDelay * 2);
+        }
+      }
     }
-    if (!closed) timer = setTimeout(() => void poll(), 1000);
   };
   const recoverDiscovery = async () => {
     if (closed) return;
@@ -184,25 +204,7 @@ export function managedNode(
     }
   })();
   Application.setQuitRequestOptions({ system: true });
-  cleanup(
-    Application.on("quitRequest", () => {
-      if (closed) return;
-      closed = true;
-      monitor.stop();
-      if (timer !== undefined) clearTimeout(timer);
-      void (async () => {
-        try {
-          await current?.close();
-        } finally {
-          try {
-            await manager.stop();
-          } finally {
-            Application.quit();
-          }
-        }
-      })();
-    }),
-  );
+  cleanup(Application.on("quitRequest", () => void quit()));
   cleanup(() => {
     closed = true;
     monitor.stop();

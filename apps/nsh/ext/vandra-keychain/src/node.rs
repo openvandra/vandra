@@ -35,6 +35,8 @@ pub fn claim_directory() -> Result<bool, String> {
     let Some(lock) = try_directory(Path::new(&home))? else {
         return Ok(false);
     };
+    #[cfg(target_os = "macos")]
+    crate::upgrade::remember();
     let _ = OWNER.set(lock);
     Ok(true)
 }
@@ -352,9 +354,8 @@ fn app_key(config: &Config) -> Result<String, String> {
 }
 
 fn stop_child(child: &mut Child) {
-    if let Some(mut input) = child.stdin.take() {
-        let _ = input.write_all(b"stop\n");
-    }
+    // EOF detaches the Node and preserves running agent turns for reattachment.
+    drop(child.stdin.take());
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {
         match child.try_wait() {
@@ -379,6 +380,19 @@ pub fn stop() -> Result<(), String> {
 
 pub fn status() -> Result<String, String> {
     let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
+    #[cfg(target_os = "macos")]
+    if slot.is_some() && crate::upgrade::schedule_relaunch()? {
+        if let Some(Running::Child(child)) = slot.as_mut()
+            && let Some(input) = child.stdin.as_mut()
+            && input.write_all(b"drain\n").is_ok()
+        {
+            let deadline = Instant::now() + Duration::from_secs(195);
+            while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+        return Ok("relaunch".into());
+    }
     let child = match slot.as_mut() {
         None => return Ok("stopped".into()),
         Some(Running::External(dir)) => {

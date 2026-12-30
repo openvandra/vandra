@@ -56,7 +56,8 @@ shutil.copy2(root.parents[1] / vectors, stage.parents[1] / vectors)
 manifest = json.loads((root / "nsh.json").read_text())
 # The desktop bundle transition must not create a new mobile sandbox.
 manifest.pop("dataDir", None)
-manifest["id"] = "org.openvandra.preview"
+if manifest["id"] == "org.openvandra.vandra":
+    manifest["id"] = "org.openvandra.preview"
 manifest["name"] = "Vandra NSH"
 manifest["version"] = "0.0.0"
 manifest["build"] = 1

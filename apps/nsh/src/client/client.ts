@@ -2284,6 +2284,7 @@ export class NativeClient {
       if (!this.#suspended) void this.resume();
       throw cause;
     }
+    this.#localStore = undefined;
     this.#forgetting = false;
     this.#restoring = false;
     this.#clearPairing();

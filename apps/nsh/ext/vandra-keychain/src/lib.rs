@@ -6,6 +6,8 @@ mod file;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod node;
 mod store;
+#[cfg(target_os = "macos")]
+mod upgrade;
 
 /// A bounded identity record in this native client's dedicated Keychain service.
 #[module]
