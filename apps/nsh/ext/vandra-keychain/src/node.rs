@@ -495,7 +495,10 @@ mod tests {
 
     #[test]
     fn attached_endpoint_must_be_local_and_unprivileged() {
-        assert_eq!(attached_port(r#"{"url": "http://127.0.0.1:7878"}"#), Some(7878));
+        assert_eq!(
+            attached_port(r#"{"url": "http://127.0.0.1:7878"}"#),
+            Some(7878)
+        );
         assert_eq!(
             attached_port(r#"{"url":"http://127.0.0.1:17777/"}"#),
             Some(17777)
