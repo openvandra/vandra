@@ -63,8 +63,8 @@ def exercise(home, app, helper):
                 raise RuntimeError("Desktop did not restore the local Network")
             wait_connected(desktop, since)
             if stop_external:
-                server.communicate(b"stop\n", timeout=15)
                 since = time.time_ns() // 1_000_000
+                server.communicate(b"stop\n", timeout=15)
                 deadline = time.monotonic() + 25
                 while not ready():
                     if desktop.poll() is not None or time.monotonic() > deadline:

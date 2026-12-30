@@ -40,20 +40,18 @@ pub fn remember() {
 
 // The updater exchanges whole bundles. Require a stable, signed replacement
 // before asking the tethered Node to finish work for other Networks.
-pub fn schedule_relaunch() -> Result<bool, String> {
-    let Some(original) = ORIGINAL.get() else {
-        return Ok(false);
-    };
+fn replacement(settle: bool) -> Option<&'static Path> {
+    let original = ORIGINAL.get()?;
     let path = &original.path;
-    let Some(files) = identity(path) else {
-        return Ok(false);
-    };
+    let files = identity(path)?;
     if original.files == files {
-        return Ok(false);
+        return None;
     }
-    thread::sleep(Duration::from_secs(3));
+    if settle {
+        thread::sleep(Duration::from_secs(3));
+    }
     if identity(path) != Some(files) {
-        return Ok(false);
+        return None;
     }
     let valid = Command::new("/usr/bin/codesign")
         .args([
@@ -66,8 +64,19 @@ pub fn schedule_relaunch() -> Result<bool, String> {
         .status()
         .is_ok_and(|status| status.success());
     if !valid || identity(path) != Some(files) {
-        return Ok(false);
+        return None;
     }
+    Some(path)
+}
+
+pub fn ready() -> bool {
+    replacement(true).is_some()
+}
+
+pub fn schedule_relaunch() -> Result<bool, String> {
+    let Some(path) = replacement(false) else {
+        return Ok(false);
+    };
     let mut command = Command::new("/bin/sh");
     command
         .env_clear()

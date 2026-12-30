@@ -1,6 +1,7 @@
 import { cleanup, signal } from "nsh";
 import { Application } from "nsh/desktop";
 import { ManagedNode } from "vandra-keychain";
+import { parseAppKey } from "./client/app-key.ts";
 import type { NativeClient } from "./client/client.ts";
 import {
   LOCAL_PROBE_POLL_MS,
@@ -10,6 +11,8 @@ import {
   probeLocalNode,
 } from "./client/local-node.ts";
 import { networkNameError } from "./client/network-name.ts";
+import { hex } from "./client/outbox.ts";
+import { STORE_TIMEOUT_MS, within } from "./client/timeout.ts";
 
 export interface ManagedNodeOptions {
   probe?: (signal: AbortSignal) => Promise<LocalProbeResult>;
@@ -24,6 +27,7 @@ export function managedNode(
 ) {
   let current = client;
   let appKey = "";
+  let restorePairing = false;
   const busy = signal(true);
   const owned = signal(false);
   const exists = signal(false);
@@ -34,6 +38,10 @@ export function managedNode(
   const canDiscover = () => !closed && !owned() && (!exists() || recovering());
   let closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  let updateTimer: ReturnType<typeof setTimeout> | undefined;
+  let upgrading = false;
+  let generation = 0;
 
   const makeMonitor = () =>
     new LocalNodeMonitor({
@@ -66,6 +74,7 @@ export function managedNode(
   const quit = async () => {
     if (closed) return;
     closed = true;
+    if (updateTimer !== undefined) clearTimeout(updateTimer);
     monitor.stop();
     if (timer !== undefined) clearTimeout(timer);
     try {
@@ -80,11 +89,12 @@ export function managedNode(
   };
   let restartDelay = 1000;
   const poll = async () => {
-    if (closed || !owned()) return;
+    const version = generation;
+    const active = () => !closed && !upgrading && owned() && version === generation;
+    if (!active()) return;
     try {
       const status = await manager.status();
-      if (closed || !owned()) return;
-      if (status === "relaunch") return quit();
+      if (!active()) return;
       if (status === "external" || status === "running") {
         restartDelay = 1000;
         error.set("");
@@ -94,10 +104,14 @@ export function managedNode(
       if (options.resumeLocal || status === "external-stopped") {
         // The existing authenticated transport reconnects to the same Node.
         await manager.stop();
-        if (closed) return;
-        appKey = await manager.start("");
-        if (closed) await manager.stop();
-        else timer = setTimeout(() => void poll(), 1000);
+        if (!active()) return;
+        const key = await manager.start("");
+        if (!active()) {
+          if (!owned() || closed) await manager.stop();
+          return;
+        }
+        appKey = key;
+        timer = setTimeout(() => void poll(), 1000);
         return;
       }
       error.set(
@@ -106,7 +120,7 @@ export function managedNode(
           : status,
       );
     } catch (cause) {
-      if (!closed && owned()) {
+      if (active()) {
         error.set(String(cause));
         if (options.resumeLocal) {
           timer = setTimeout(() => void poll(), restartDelay);
@@ -115,6 +129,29 @@ export function managedNode(
       }
     }
   };
+  // Client-only desktops and onboarding also follow a signed bundle swap.
+  const checkUpgrade = async () => {
+    if (closed) return;
+    try {
+      if ((await ManagedNode.upgradeReady()) && !closed) {
+        upgrading = true;
+        if (timer !== undefined) clearTimeout(timer);
+        await ManagedNode.drainForUpgrade();
+        if (closed) return;
+        if (await ManagedNode.relaunchAfterDrain()) return quit();
+      }
+    } catch (cause) {
+      if (!closed) error.set(String(cause));
+    }
+    if (closed) return;
+    if (upgrading) {
+      upgrading = false;
+      void poll();
+    }
+    updateTimer = setTimeout(() => void checkUpgrade(), 3000);
+  };
+  if (options.resumeLocal) updateTimer = setTimeout(() => void checkUpgrade(), 3000);
+
   const recoverDiscovery = async () => {
     if (closed) return;
     try {
@@ -130,6 +167,7 @@ export function managedNode(
     void monitor.refresh();
   };
   const rollback = async (cause: unknown) => {
+    generation++;
     appKey = "";
     if (timer !== undefined) clearTimeout(timer);
     if (owned()) monitor = makeMonitor();
@@ -142,7 +180,7 @@ export function managedNode(
     }
     await recoverDiscovery();
   };
-  const start = async (name: string) => {
+  const start = async (name: string, previous?: { network: Uint8Array; node: Uint8Array }) => {
     error.set("");
     busy.set(true);
     const owner = current;
@@ -161,9 +199,22 @@ export function managedNode(
       stage = "starting";
       const key = await manager.start(name);
       stage = "started";
-      if (!closed && current === owner) await owner?.connectOwned(key, options.resumeLocal);
+      if (previous && !closed && current === owner) {
+        const { device } = parseAppKey(key, true);
+        if (
+          hex(previous.network) !== hex(device.network) ||
+          hex(previous.node) !== hex(device.node)
+        ) {
+          await manager.stop();
+          if (!closed && current === owner) await owner?.restore();
+          return;
+        }
+        // A manually paired device can belong to this Node without being its app device.
+        await owner?.restore();
+      } else if (!closed && current === owner) await owner?.connectOwned(key, options.resumeLocal);
       if (closed || current !== owner) throw new Error("Network selection changed during startup.");
       // Publish ownership only after the client accepts the helper's identity.
+      restorePairing = !!previous;
       appKey = key;
       exists.set(true);
       owned.set(true);
@@ -177,7 +228,10 @@ export function managedNode(
         error.set(String(cause));
         // A rejected start has already reaped the helper, but it may
         // have persisted the Node before it could return an app key.
-        if (stage === "starting") await recoverDiscovery();
+        if (stage === "starting") {
+          if (previous && !closed && current === owner) await owner?.restore();
+          else await recoverDiscovery();
+        }
       }
     } finally {
       busy.set(false);
@@ -185,10 +239,15 @@ export function managedNode(
   };
   const restore = async (client: NativeClient) => {
     if (options.resumeLocal && exists() && !owned()) {
-      const saved = await client.store.load();
+      const saved = await within(() => client.store.load(), {
+        ms: STORE_TIMEOUT_MS,
+        message: "Reading the saved pairing timed out. Try again.",
+      });
       if (closed || current !== client) return;
-      if (saved) await client.restore();
-      else await start("");
+      if (!saved) await start("");
+      else if (saved.records.length && saved.device.url.startsWith("ws://127.0.0.1:"))
+        await start("", saved.device);
+      else await client.restore();
     } else await client.restore({ pendingOnly: exists() });
   };
   void (async () => {
@@ -207,6 +266,7 @@ export function managedNode(
   cleanup(Application.on("quitRequest", () => void quit()));
   cleanup(() => {
     closed = true;
+    if (updateTimer !== undefined) clearTimeout(updateTimer);
     monitor.stop();
     if (timer !== undefined) clearTimeout(timer);
     void current?.close();
@@ -221,7 +281,8 @@ export function managedNode(
       if (owned() && appKey) {
         busy.set(true);
         try {
-          await next.connectOwned(appKey, options.resumeLocal);
+          if (restorePairing) await next.restore();
+          else await next.connectOwned(appKey, options.resumeLocal);
         } catch (cause) {
           await rollback(cause);
         } finally {
@@ -242,7 +303,7 @@ export function managedNode(
     probingLocal,
     recovering,
     start: async (name: string) => {
-      if (closed || busy() || owned()) return;
+      if (closed || upgrading || busy() || owned()) return;
       const validation = exists() ? undefined : networkNameError(name.trim());
       if (validation) {
         error.set(validation);

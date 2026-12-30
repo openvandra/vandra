@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{Read, Write},
+    io::Read,
     net::TcpListener,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
@@ -378,21 +378,39 @@ pub fn stop() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+pub fn drain_for_upgrade() -> Result<(), String> {
+    use std::io::Write;
+    let pid = {
+        let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
+        let Some(Running::Child(child)) = slot.as_mut() else {
+            return Ok(());
+        };
+        let Some(input) = child.stdin.as_mut() else {
+            return Ok(());
+        };
+        if input.write_all(b"drain\n").is_err() {
+            return Ok(());
+        }
+        child.id()
+    };
+    // Release the process lock between probes so a manual quit can detach.
+    let deadline = Instant::now() + Duration::from_secs(195);
+    while Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+        let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
+        let Some(Running::Child(child)) = slot.as_mut() else {
+            break;
+        };
+        if child.id() != pid || !matches!(child.try_wait(), Ok(None)) {
+            break;
+        }
+    }
+    Ok(())
+}
+
 pub fn status() -> Result<String, String> {
     let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
-    #[cfg(target_os = "macos")]
-    if slot.is_some() && crate::upgrade::schedule_relaunch()? {
-        if let Some(Running::Child(child)) = slot.as_mut()
-            && let Some(input) = child.stdin.as_mut()
-            && input.write_all(b"drain\n").is_ok()
-        {
-            let deadline = Instant::now() + Duration::from_secs(195);
-            while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
-                thread::sleep(Duration::from_millis(100));
-            }
-        }
-        return Ok("relaunch".into());
-    }
     let child = match slot.as_mut() {
         None => return Ok("stopped".into()),
         Some(Running::External(dir)) => {
@@ -422,6 +440,31 @@ pub fn status() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn quit_detaches_during_upgrade_drain() {
+        use std::io::BufRead;
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", r#"read request; echo "$request"; cat"#])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+        *NODE.lock().unwrap() = Some(Running::Child(child));
+        let drain = thread::spawn(drain_for_upgrade);
+        let mut request = String::new();
+        output.read_line(&mut request).unwrap();
+        assert_eq!(request, "drain\n");
+        let before = Instant::now();
+        stop().unwrap();
+        drain.join().unwrap().unwrap();
+        assert!(before.elapsed() < Duration::from_secs(5));
+        let mut extra = String::new();
+        output.read_to_string(&mut extra).unwrap();
+        assert!(extra.is_empty());
+    }
+
     #[test]
     fn desktop_storage_matches_the_runtime() {
         let home = Path::new("/synthetic");

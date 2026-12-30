@@ -123,6 +123,33 @@ impl ManagedNode {
             .map_err(|_| "Node task failed".to_string())?
     }
 
+    pub async fn upgrade_ready() -> Result<bool, String> {
+        #[cfg(target_os = "macos")]
+        return blocking(upgrade::ready)
+            .await
+            .map_err(|_| "Update check failed".to_string());
+        #[cfg(not(target_os = "macos"))]
+        Ok(false)
+    }
+
+    pub async fn drain_for_upgrade() -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        return blocking(node::drain_for_upgrade)
+            .await
+            .map_err(|_| "Drain task failed".to_string())?;
+        #[cfg(not(target_os = "macos"))]
+        Ok(())
+    }
+
+    pub async fn relaunch_after_drain() -> Result<bool, String> {
+        #[cfg(target_os = "macos")]
+        return blocking(upgrade::schedule_relaunch)
+            .await
+            .map_err(|_| "Relaunch task failed".to_string())?;
+        #[cfg(not(target_os = "macos"))]
+        Ok(false)
+    }
+
     /// Whether this app has already created its own Node identity.
     pub async fn exists() -> Result<bool, String> {
         blocking(|| node::Config::installed()?.exists())
@@ -156,6 +183,15 @@ impl ManagedNode {
 #[cfg(any(target_os = "ios", target_os = "android"))]
 #[module]
 impl ManagedNode {
+    pub async fn upgrade_ready() -> Result<bool, String> {
+        Ok(false)
+    }
+    pub async fn drain_for_upgrade() -> Result<(), String> {
+        Ok(())
+    }
+    pub async fn relaunch_after_drain() -> Result<bool, String> {
+        Ok(false)
+    }
     pub async fn resume_local() -> Result<bool, String> {
         Ok(false)
     }

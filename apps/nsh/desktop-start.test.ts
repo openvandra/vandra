@@ -17,6 +17,7 @@ test("a second desktop copy waits for the directory before opening its Network",
           return !locked;
         },
         "ManagedNode.resumeLocal": () => true,
+        "ManagedNode.upgradeReady": () => false,
         "ManagedNode.exists": () => {
           managers++;
           return false;
