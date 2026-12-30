@@ -11,6 +11,7 @@ use std::{
 struct Bundle {
     path: PathBuf,
     files: (u64, u64),
+    requirement: String,
 }
 
 static ORIGINAL: OnceLock<Bundle> = OnceLock::new();
@@ -30,17 +31,42 @@ pub fn remember() {
     let Some(path) = exe.ancestors().nth(3) else {
         return;
     };
+    let Ok(signature) = Command::new("/usr/bin/codesign")
+        .args(["--display", "--verbose=2"])
+        .arg(path)
+        .output()
+    else {
+        return;
+    };
+    if !signature.status.success() {
+        return;
+    }
+    let description = String::from_utf8_lossy(&signature.stderr);
+    let Some(team) = description
+        .lines()
+        .find_map(|line| line.strip_prefix("TeamIdentifier="))
+    else {
+        return;
+    };
+    if team.len() != 10
+        || !team
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+    {
+        return;
+    }
     if let Some(files) = identity(path) {
         let _ = ORIGINAL.set(Bundle {
             path: path.to_owned(),
             files,
+            requirement: format!(r#"=identifier org.openvandra.vandra and anchor apple generic and certificate leaf[subject.OU] = "{team}""#),
         });
     }
 }
 
 // The updater exchanges whole bundles. Require a stable, signed replacement
 // before asking the tethered Node to finish work for other Networks.
-fn replacement(settle: bool) -> Option<&'static Path> {
+fn replacement(settle: bool) -> Option<&'static Bundle> {
     let original = ORIGINAL.get()?;
     let path = &original.path;
     let files = identity(path)?;
@@ -58,7 +84,8 @@ fn replacement(settle: bool) -> Option<&'static Path> {
             "--verify",
             "--strict",
             "--deep",
-            "-R=identifier org.openvandra.vandra",
+            "-R",
+            &original.requirement,
         ])
         .arg(path)
         .status()
@@ -66,7 +93,7 @@ fn replacement(settle: bool) -> Option<&'static Path> {
     if !valid || identity(path) != Some(files) {
         return None;
     }
-    Some(path)
+    Some(original)
 }
 
 pub fn ready() -> bool {
@@ -74,25 +101,29 @@ pub fn ready() -> bool {
 }
 
 pub fn schedule_relaunch() -> Result<bool, String> {
-    let Some(path) = replacement(false) else {
+    let Some(original) = replacement(false) else {
         return Ok(false);
     };
+    let path = &original.path;
     let mut command = Command::new("/bin/sh");
     command
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .args([
             "-c",
-            r#"pid=$1; shift
+            r#"pid=$1; requirement=$2; bundle=$3; shift 3
         while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
         for i in 1 2 3 4 5 6 7 8 9 10; do
+            /usr/bin/codesign --verify --strict --deep -R "$requirement" "$bundle" || exit 1
             /usr/bin/open -g "$@" && exit 0
             sleep 1
         done
         exit 1"#,
             "sh",
         ])
-        .arg(std::process::id().to_string());
+        .arg(std::process::id().to_string())
+        .arg(&original.requirement)
+        .arg(path);
     for key in [
         "VANDRA_DIR",
         "VANDRA_LISTEN",

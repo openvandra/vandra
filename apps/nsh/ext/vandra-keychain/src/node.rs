@@ -5,7 +5,10 @@ use std::{
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Mutex, OnceLock},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU16, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -15,6 +18,9 @@ enum Running {
     External(PathBuf),
 }
 static NODE: Mutex<Option<Running>> = Mutex::new(None);
+// One desktop process owns one directory. Its existing client keeps dialing
+// the endpoint it received, even when the configured port differs.
+static ATTACHED_PORT: AtomicU16 = AtomicU16::new(0);
 const KEY_LIMIT: u64 = super::store::MAX_BYTES as u64;
 
 // Keep the directory and its process lock stable across bundle renames.
@@ -146,10 +152,26 @@ fn listen_port(value: Option<&str>) -> Result<u16, String> {
     Ok(port)
 }
 
-fn available_port(port: u16) -> Result<(), String> {
+fn attached_port(key: &str) -> Option<u16> {
+    let data = serde_json::from_str::<serde_json::Value>(key).ok()?;
+    data.get("url")?
+        .as_str()?
+        .trim_end_matches('/')
+        .strip_prefix("http://127.0.0.1:")?
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port > 1024)
+}
+
+fn available_port(port: u16, desktop: bool) -> Result<(), String> {
+    let setting = if desktop {
+        "VANDRA_LISTEN"
+    } else {
+        "VANDRA_NATIVE_LISTEN"
+    };
     TcpListener::bind(("127.0.0.1", port)).map(|_| ()).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AddrInUse {
-            format!("Port {port} is already in use on 127.0.0.1. Stop the other process or set VANDRA_NATIVE_LISTEN to another isolated loopback port.")
+            format!("Port {port} is already in use on 127.0.0.1. Stop the other process or set {setting} to another isolated loopback port.")
         } else {
             format!("Cannot listen on 127.0.0.1:{port}: {error}")
         }
@@ -214,6 +236,8 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
         let deadline = Instant::now() + Duration::from_secs(10);
         while directory_owned(&dir)? {
             if let Ok(key) = app_key(config) {
+                let port = attached_port(&key).ok_or("Invalid local Node endpoint")?;
+                ATTACHED_PORT.store(port, Ordering::Relaxed);
                 *slot = Some(Running::External(dir));
                 return Ok(key);
             }
@@ -240,7 +264,11 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
         config.home.join("Library/Logs/Vandra NSH")
     };
     fs::create_dir_all(&logs).map_err(|_| "Cannot create the native log directory")?;
-    let port = config.port;
+    let port = match ATTACHED_PORT.load(Ordering::Relaxed) {
+        0 => config.port,
+        previous if config.desktop_dir.is_some() => previous,
+        _ => config.port,
+    };
     let mut command = config.command();
     if !config.synthetic {
         if let Some(path) = crate::environment::login_path() {
@@ -274,7 +302,7 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
     if !name.is_empty() {
         command.arg("--network-name").arg(name);
     }
-    available_port(port)?;
+    available_port(port, config.desktop_dir.is_some())?;
     let mut child = command
         .spawn()
         .map_err(|_| "Cannot start the native Node helper")?;
@@ -463,6 +491,19 @@ mod tests {
         let mut extra = String::new();
         output.read_to_string(&mut extra).unwrap();
         assert!(extra.is_empty());
+    }
+
+    #[test]
+    fn attached_endpoint_must_be_local_and_unprivileged() {
+        assert_eq!(
+            attached_port(r#"{"url":"http://127.0.0.1:17777/"}"#),
+            Some(17777)
+        );
+        assert_eq!(attached_port(r#"{"url":"http://127.0.0.1:443"}"#), None);
+        assert_eq!(
+            attached_port(r#"{"url":"http://example.invalid:17777"}"#),
+            None
+        );
     }
 
     #[test]

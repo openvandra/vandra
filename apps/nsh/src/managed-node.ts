@@ -309,7 +309,16 @@ export function managedNode(
         error.set(validation);
         return;
       }
-      await start(name.trim());
+      if (options.resumeLocal && exists() && current) {
+        busy.set(true);
+        try {
+          await restore(current);
+        } catch (cause) {
+          error.set(String(cause));
+        } finally {
+          busy.set(false);
+        }
+      } else await start(name.trim());
     },
   };
 }

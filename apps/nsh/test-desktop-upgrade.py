@@ -20,11 +20,13 @@ def exercise(home, app, helper):
     support = home / "Library/Application Support"
     state = support / "vandra"
     storage = support / "org.openvandra.vandra/storage.json"
-    with socket.socket() as listener:
+    with socket.socket() as listener, socket.socket() as other:
         listener.bind(("127.0.0.1", 0))
         address = f"127.0.0.1:{listener.getsockname()[1]}"
+        other.bind(("127.0.0.1", 0))
+        configured = f"127.0.0.1:{other.getsockname()[1]}"
     env = dict(HOME=str(home), TMPDIR=str(home), PATH="/usr/bin:/bin", SHELL="/bin/sh",
-               VANDRA_LISTEN=address, VANDRA_AGENTS="fake", VANDRA_SCRATCH=str(home / "scratch"))
+               VANDRA_LISTEN=configured, VANDRA_AGENTS="fake", VANDRA_SCRATCH=str(home / "scratch"))
 
     def ready():
         return subprocess.run([helper, "app-key", "--dir", state], env=env, timeout=5,
@@ -71,6 +73,8 @@ def exercise(home, app, helper):
                         raise RuntimeError("Desktop did not recover after the external Node exited")
                     time.sleep(0.2)
                 wait_connected(desktop, since)
+                with socket.create_connection(("127.0.0.1", int(address.split(":")[1])), timeout=2):
+                    pass
             assert fingerprint(state) == expected, "Node or app device changed"
             assert not (storage.parent / "identity/primary.json").exists()
             assert not (storage.parent / "node").exists()

@@ -123,6 +123,7 @@ impl ManagedNode {
             .map_err(|_| "Node task failed".to_string())?
     }
 
+    /// Checks for a stable, signed replacement of the installed app.
     pub async fn upgrade_ready() -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         return blocking(upgrade::ready)
@@ -132,6 +133,7 @@ impl ManagedNode {
         Ok(false)
     }
 
+    /// Waits for the tethered Node to finish serving other Networks.
     pub async fn drain_for_upgrade() -> Result<(), String> {
         #[cfg(target_os = "macos")]
         return blocking(node::drain_for_upgrade)
@@ -141,6 +143,7 @@ impl ManagedNode {
         Ok(())
     }
 
+    /// Rechecks the replacement and schedules launch after exit.
     pub async fn relaunch_after_drain() -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         return blocking(upgrade::schedule_relaunch)
@@ -183,12 +186,15 @@ impl ManagedNode {
 #[cfg(any(target_os = "ios", target_os = "android"))]
 #[module]
 impl ManagedNode {
+    /// Checks for a stable, signed replacement of the installed app.
     pub async fn upgrade_ready() -> Result<bool, String> {
         Ok(false)
     }
+    /// Waits for the tethered Node to finish serving other Networks.
     pub async fn drain_for_upgrade() -> Result<(), String> {
         Ok(())
     }
+    /// Rechecks the replacement and schedules launch after exit.
     pub async fn relaunch_after_drain() -> Result<bool, String> {
         Ok(false)
     }
