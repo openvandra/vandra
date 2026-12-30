@@ -1,3 +1,4 @@
+import type { StoredDevice } from "@openvandra/keywire/nodekit";
 import { cleanup, signal } from "nsh";
 import { Application } from "nsh/desktop";
 import { ManagedNode } from "vandra-keychain";
@@ -180,7 +181,7 @@ export function managedNode(
     }
     await recoverDiscovery();
   };
-  const start = async (name: string, previous?: { network: Uint8Array; node: Uint8Array }) => {
+  const start = async (name: string, previous?: StoredDevice) => {
     error.set("");
     busy.set(true);
     const owner = current;
@@ -199,7 +200,7 @@ export function managedNode(
       stage = "starting";
       const key = await manager.start(name);
       stage = "started";
-      if (previous && !closed && current === owner) {
+      if (previous && owner && !closed && current === owner) {
         const { device } = parseAppKey(key, true);
         if (
           hex(previous.network) !== hex(device.network) ||
@@ -210,7 +211,21 @@ export function managedNode(
           return;
         }
         // A manually paired device can belong to this Node without being its app device.
-        await owner?.restore();
+        if (previous.url !== device.url) {
+          const saved = await within(() => owner.store.load(), { ms: STORE_TIMEOUT_MS });
+          if (
+            closed ||
+            current !== owner ||
+            !saved?.records.length ||
+            saved.device.url !== previous.url ||
+            hex(saved.device.network) !== hex(previous.network) ||
+            hex(saved.device.node) !== hex(previous.node) ||
+            hex(saved.device.sealed.publicKey) !== hex(previous.sealed.publicKey)
+          )
+            throw new Error("The saved pairing changed during startup. Try again.");
+          await owner.store.save({ ...saved.device, url: device.url }, saved.records);
+        }
+        if (!closed && current === owner) await owner.restore();
       } else if (!closed && current === owner) await owner?.connectOwned(key, options.resumeLocal);
       if (closed || current !== owner) throw new Error("Network selection changed during startup.");
       // Publish ownership only after the client accepts the helper's identity.
@@ -288,7 +303,15 @@ export function managedNode(
         } finally {
           busy.set(false);
         }
-      } else await restore(next);
+      } else {
+        try {
+          await restore(next);
+        } catch (cause) {
+          if (closed || current !== next) return;
+          error.set(String(cause));
+          await next.restore();
+        }
+      }
     },
     reconnect: async () => {
       if (!closed && !busy()) await current?.restore();
