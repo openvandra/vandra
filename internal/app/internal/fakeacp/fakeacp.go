@@ -333,6 +333,9 @@ func (a *agent) handle(m message) {
 					return
 				}
 				if p.Value != "" && p.Value == a.o.HangModel {
+					if a.o.Dir != "" {
+						_ = os.WriteFile(filepath.Join(a.o.Dir, "model.pending"), []byte(p.SessionID), 0o600)
+					}
 					a.mu.Unlock()
 					return
 				}
