@@ -95,8 +95,10 @@ func (a *App) archiveQuietChildren(ctx context.Context, now time.Time) (archived
 // quiet child at now, and says whether it did.
 func (a *App) archiveQuiet(ctx context.Context, id string, now time.Time) (bool, error) {
 	done := false
+	var archiveSeq uint64
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		done = false
+		archiveSeq = 0
 		s, err := loadSession(tx, id)
 		if isNotFound(err) {
 			return nil
@@ -110,9 +112,16 @@ func (a *App) archiveQuiet(ctx context.Context, id string, now time.Time) (bool,
 		if q, err := loadQueue(tx, id); err != nil || len(q.index.GetOrder()) > 0 {
 			return err
 		}
+		if err := a.unlistOnly(tx, s); err != nil {
+			return err
+		}
 		done = true
-		return a.unlistOnly(tx, s)
+		archiveSeq = a.pluginTerminals.nextSeq()
+		return nil
 	})
+	if err == nil && done && archiveSeq > 0 {
+		a.pluginTerminals.retireBeforeSeq(id, archiveSeq)
+	}
 	return done, err
 }
 
