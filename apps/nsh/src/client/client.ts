@@ -584,10 +584,15 @@ export class NativeClient {
   #resumeSelected = "";
   #activeGraceMs?: number;
 
+  #localStore?: PairingStore;
+  get store(): PairingStore {
+    return this.#localStore ?? this.pairingStore;
+  }
+
   // DeviceStore is keywire's existing persistence boundary. This preview's
   // default retains keys only for the lifetime of this client instance.
   constructor(
-    readonly store: PairingStore = memoryDeviceStore(),
+    private readonly pairingStore: PairingStore = memoryDeviceStore(),
     readonly drafts: Drafts = new NodeDrafts(),
     opts?: {
       pluginMemory?: PluginMemory;
@@ -969,7 +974,7 @@ export class NativeClient {
     }
   }
 
-  async connectOwned(key: string): Promise<void> {
+  async connectOwned(key: string, desktop = false): Promise<void> {
     if (!this.#canPair || this.#settlingPairing) throw new Error("Connecting is unavailable");
     this.cancelRestore();
     const { pairing, store, finish } = this.#beginPairing();
@@ -979,7 +984,7 @@ export class NativeClient {
     this.#update({ phase: "restoring", error: "" });
     const admission = withinControl(
       async () => {
-        const { device, records } = parseAppKey(key);
+        const { device, records } = parseAppKey(key, desktop);
         const saved = await store.load();
         check();
         const sameBytes = (a: Uint8Array, b: Uint8Array) =>
@@ -998,8 +1003,11 @@ export class NativeClient {
             "A different device identity is saved for this Node. Reconnect with the saved identity before starting this Network.",
           );
         }
-        const kept = await KeptDevice.of(device, records, this.store, Date.now(), DOMAIN);
+        // A bundled Node retains its own app device across launches.
+        const local = desktop && !saved ? memoryDeviceStore() : undefined;
+        const kept = await KeptDevice.of(device, records, local ?? this.store, Date.now(), DOMAIN);
         check();
+        if (local) this.#localStore = local;
         await store.save(device, records);
         check();
         await this.#attach(kept, pairing.signal);

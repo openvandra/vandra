@@ -68,7 +68,19 @@ export function managedNode(
     try {
       const status = await manager.status();
       if (closed || !owned()) return;
-      if (status === "external") return;
+      if (status === "external") {
+        timer = setTimeout(() => void poll(), 5000);
+        return;
+      }
+      if (status === "external-stopped") {
+        // The existing authenticated transport reconnects to the same Node.
+        await manager.stop();
+        if (closed) return;
+        appKey = await manager.start("");
+        if (closed) await manager.stop();
+        else timer = setTimeout(() => void poll(), 1000);
+        return;
+      }
       if (status !== "running") {
         error.set(
           status === "stopped"
@@ -129,7 +141,7 @@ export function managedNode(
       stage = "starting";
       const key = await manager.start(name);
       stage = "started";
-      if (!closed && current === owner) await owner?.connectOwned(key);
+      if (!closed && current === owner) await owner?.connectOwned(key, options.resumeLocal);
       if (closed || current !== owner) throw new Error("Network selection changed during startup.");
       // Publish ownership only after the client accepts the helper's identity.
       appKey = key;
@@ -153,7 +165,10 @@ export function managedNode(
   };
   const restore = async (client: NativeClient) => {
     if (options.resumeLocal && exists() && !owned()) {
-      await start("");
+      const saved = await client.store.load();
+      if (closed || current !== client) return;
+      if (saved) await client.restore();
+      else await start("");
     } else await client.restore({ pendingOnly: exists() });
   };
   void (async () => {
@@ -196,7 +211,6 @@ export function managedNode(
     void manager.stop();
   });
   return {
-    resumeLocal: options.resumeLocal,
     attach: async (next?: NativeClient) => {
       const detached = !current;
       current = next;
@@ -205,7 +219,7 @@ export function managedNode(
       if (owned() && appKey) {
         busy.set(true);
         try {
-          await next.connectOwned(appKey);
+          await next.connectOwned(appKey, options.resumeLocal);
         } catch (cause) {
           await rollback(cause);
         } finally {

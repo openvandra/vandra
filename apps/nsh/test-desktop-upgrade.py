@@ -29,7 +29,7 @@ def exercise(home, app, helper):
         return subprocess.run([helper, "app-key", "--dir", state], env=env, timeout=5,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
-    def launch(expected):
+    def launch(expected, stop_external=False):
         desktop = subprocess.Popen([app / "Contents/MacOS/Vandra"], env=env,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -41,6 +41,13 @@ def exercise(home, app, helper):
                 time.sleep(0.2)
             else:
                 raise RuntimeError("Desktop did not restore the local Network")
+            if stop_external:
+                server.communicate(b"stop\n", timeout=15)
+                deadline = time.monotonic() + 25
+                while not ready():
+                    if desktop.poll() is not None or time.monotonic() > deadline:
+                        raise RuntimeError("Desktop did not recover after the external Node exited")
+                    time.sleep(0.2)
             assert fingerprint(state) == expected, "Node or app device changed"
             assert not (storage.parent / "identity/primary.json").exists()
             assert not (storage.parent / "node").exists()
@@ -62,9 +69,16 @@ def exercise(home, app, helper):
         expected = fingerprint(state)
         launch(expected)
         assert server.poll() is None and ready(), "Desktop stopped the external Node"
+        storage.unlink()
+        launch(expected, stop_external=True)
     finally:
         if server.poll() is None:
             server.communicate(b"stop\n", timeout=15)
+    deadline = time.monotonic() + 15
+    while ready():
+        if time.monotonic() > deadline:
+            raise RuntimeError("Desktop left its tethered Node running")
+        time.sleep(0.2)
     storage.unlink()
     launch(expected)
     print("Desktop reused the app device with both a running and a stopped Node")

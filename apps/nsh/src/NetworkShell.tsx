@@ -188,14 +188,10 @@ function NetworkSlot(props: {
 }) {
   const client =
     props.createClient?.(props.account, props.plugins) ??
-    new NativeClient(
-      props.network?.resumeLocal ? undefined : shellIdentityStore(props.account),
-      storedDrafts(props.account),
-      {
-        pluginMemory: props.plugins,
-        sidebarSeen: storedSidebarSeen(props.account),
-      },
-    );
+    new NativeClient(shellIdentityStore(props.account), storedDrafts(props.account), {
+      pluginMemory: props.plugins,
+      sidebarSeen: storedSidebarSeen(props.account),
+    });
   props.onClient(client);
   resumeOnForeground(client);
   storeOnLeave(client);

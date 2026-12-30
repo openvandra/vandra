@@ -15,7 +15,10 @@ function base64(value: unknown): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
-export function parseAppKey(text: string): { device: StoredDevice; records: Uint8Array[] } {
+export function parseAppKey(
+  text: string,
+  desktop = false,
+): { device: StoredDevice; records: Uint8Array[] } {
   if (text.length > IDENTITY_BYTES) throw new Error("Native app key exceeds limit");
   let parsed: unknown;
   try {
@@ -32,7 +35,7 @@ export function parseAppKey(text: string): { device: StoredDevice; records: Uint
     endpoint.protocol !== "http:" ||
     endpoint.hostname !== "127.0.0.1" ||
     !endpoint.port ||
-    endpoint.port === "7878" ||
+    (!desktop && endpoint.port === "7878") ||
     endpoint.username ||
     endpoint.password
   )

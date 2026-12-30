@@ -116,15 +116,9 @@ impl ManagedNode {
 
     /// Only the packaged desktop app resumes the original local Node automatically.
     pub async fn resume_local() -> Result<bool, String> {
-        blocking(|| {
-            let config = node::Config::installed()?;
-            if config.desktop_dir.is_none() {
-                return Ok(false);
-            }
-            config.exists()
-        })
-        .await
-        .map_err(|_| "Node task failed".to_string())?
+        blocking(|| node::Config::installed().map(|config| config.desktop_dir.is_some()))
+            .await
+            .map_err(|_| "Node task failed".to_string())?
     }
 
     /// Whether this app has already created its own Node identity.

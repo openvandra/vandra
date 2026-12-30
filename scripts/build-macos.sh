@@ -69,11 +69,10 @@ sign() {
 # Its identifier named: codesign would make one up from its hash, so the
 # permissions macOS gave it (as to the Documents folder) would not carry
 # over to the next build.
+sign --identifier dev.vandra.node "$app/Contents/Helpers/vandra"
 if [ "${VANDRA_AUTOMATION:-}" = 1 ]; then
-  sign --identifier dev.vandra.node "$app/Contents/Helpers/vandra"
   sign --entitlements apps/macos/Vandra.entitlements "$app"
 else
-  sign --identifier org.openvandra.node "$app/Contents/Helpers/vandra"
   sign --preserve-metadata=entitlements "$app"
 fi
 codesign --verify --deep --strict "$app"

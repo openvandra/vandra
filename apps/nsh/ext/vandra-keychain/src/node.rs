@@ -12,7 +12,7 @@ use std::{
 
 enum Running {
     Child(Child),
-    External,
+    External(u16),
 }
 static NODE: Mutex<Option<Running>> = Mutex::new(None);
 const KEY_LIMIT: u64 = super::store::MAX_BYTES as u64;
@@ -182,7 +182,7 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
         if config.exists()?
             && let Ok(key) = app_key(config)
         {
-            *slot = Some(Running::External);
+            *slot = Some(Running::External(config.port));
             return Ok(key);
         }
         if config
@@ -346,8 +346,14 @@ pub fn status() -> Result<String, String> {
     let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
     let child = match slot.as_mut() {
         None => return Ok("stopped".into()),
-        // The client transport monitors a service or separately launched Node.
-        Some(Running::External) => return Ok("external".into()),
+        Some(Running::External(port)) => {
+            // A free port proves the previous listener has stopped. A busy
+            // port alone never authenticates a replacement Node.
+            if available_port(*port).is_ok() {
+                return Ok("external-stopped".into());
+            }
+            return Ok("external".into());
+        }
         Some(Running::Child(child)) => child,
     };
     match child
