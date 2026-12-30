@@ -12,7 +12,7 @@ use std::{
 
 enum Running {
     Child(Child),
-    External(u16),
+    External(PathBuf),
 }
 static NODE: Mutex<Option<Running>> = Mutex::new(None);
 const KEY_LIMIT: u64 = super::store::MAX_BYTES as u64;
@@ -167,6 +167,35 @@ pub fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+// The control socket closes before a tethered Node releases its directory.
+// Wait for the owner, including when it listens on a custom port.
+fn directory_owned(dir: &Path) -> Result<bool, String> {
+    // Older releases hold only the control socket. Its path may survive a crash.
+    match std::os::unix::net::UnixStream::connect(dir.join("control.sock")) {
+        Ok(_) => return Ok(true),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) => {}
+        Err(_) => return Err("Cannot check the Node control socket".into()),
+    }
+    let file = match fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(dir.join("owner.lock"))
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(_) => return Err("Cannot inspect the Node lock".into()),
+    };
+    match file.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(fs::TryLockError::WouldBlock) => Ok(true),
+        Err(_) => Err("Cannot check the Node lock".into()),
+    }
+}
+
 pub fn start(config: &Config, name: &str) -> Result<String, String> {
     let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
     if slot.is_some() {
@@ -179,18 +208,17 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
         return Err("Node helper is missing. Install the packaged Vandra app.".into());
     }
     if config.desktop_dir.is_some() {
-        if config.exists()?
-            && let Ok(key) = app_key(config)
-        {
-            // app-key is available while a Node is still starting. Wait for
-            // the listener before treating it as an external process.
-            for _ in 0..50 {
-                if available_port(config.port).is_err() {
-                    *slot = Some(Running::External(config.port));
-                    return Ok(key);
-                }
-                thread::sleep(Duration::from_millis(100));
+        let dir = config.dir();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while directory_owned(&dir)? {
+            if let Ok(key) = app_key(config) {
+                *slot = Some(Running::External(dir));
+                return Ok(key);
             }
+            if Instant::now() >= deadline {
+                return Err("The existing Node is still busy. Try again shortly.".into());
+            }
+            thread::sleep(Duration::from_millis(100));
         }
         if config
             .home
@@ -353,13 +381,13 @@ pub fn status() -> Result<String, String> {
     let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
     let child = match slot.as_mut() {
         None => return Ok("stopped".into()),
-        Some(Running::External(port)) => {
-            // A free port proves the previous listener has stopped. A busy
-            // port alone never authenticates a replacement Node.
-            if available_port(*port).is_ok() {
-                return Ok("external-stopped".into());
+        Some(Running::External(dir)) => {
+            return Ok(if directory_owned(dir)? {
+                "external"
+            } else {
+                "external-stopped"
             }
-            return Ok("external".into());
+            .into());
         }
         Some(Running::Child(child)) => child,
     };
