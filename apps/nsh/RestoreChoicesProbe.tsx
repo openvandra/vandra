@@ -15,6 +15,11 @@ mount(() => {
   };
   store.clear = () => Storage.setItem("cleared", "yes");
   const client = new NativeClient(store);
+  const restore = client.restore.bind(client);
+  client.restore = (options) => {
+    if (!options?.pendingOnly) void Storage.setItem("restore-base", String(reads));
+    return restore(options);
+  };
   const network = isPhone()
     ? undefined
     : managedNode(client, {

@@ -8,20 +8,29 @@ for (const platform of ["macos", "ios"] as const) {
       height: 840,
       modules: { "vandra-mobile": { "LanDiscovery.scan": () => "[]" } },
     });
+    let expectedReads: number;
     if (platform === "macos") {
       await app.waitFor("id:start-network");
+      await app.waitUntil(() => app.enabled("id:start-network"));
       await app.press("Reconnect saved pairing");
-    }
-    await app.waitUntil(() => app.storage().reads === "2");
-    if (platform === "macos") {
+      // Count from the manual restore, excluding startup's pending-pairing checks.
+      await app.waitUntil(() => app.storage()["restore-base"] !== undefined);
+      const base = Number(app.storage()["restore-base"]);
+      await app.waitUntil(() => Number(app.storage().reads) === base + 2);
+      await app.waitUntil(() => app.enabled("id:start-network"));
+      // Starting checks the saved identity once and must not overwrite it.
+      expectedReads = base + 3;
       await app.press("id:start-network");
-      await app.waitUntil(() => app.storage().started === "yes", { timeout: 600 });
+      await app.waitFor("Could not start");
     } else {
+      expectedReads = 2;
+      await app.waitUntil(() => Number(app.storage().reads) === expectedReads);
       await app.type("id:pair-link", "vandra:invalid");
       await app.press("id:pair");
     }
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    expect(app.storage().reads).toBe("2");
+    expect(Number(app.storage().reads)).toBe(expectedReads);
+    expect(app.storage().started).toBeUndefined();
     expect(app.storage().cleared).toBeUndefined();
   });
 }

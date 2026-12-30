@@ -145,7 +145,7 @@ export function DraftProjects(props: {
             const row = rows().find((entry) => entry.path === project);
             if (row) props.onPick(row.path, !row.listed);
           }}
-          onAddProject={({ query }) => browse.set(query || props.project || "")}
+          onAddProject={({ query }) => browse.set(query?.trim() || props.project || "")}
         />
       </Dialog>
     </If>

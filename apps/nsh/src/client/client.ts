@@ -2673,8 +2673,7 @@ export class NativeClient {
 
   // addProject adds a project and resolves to the path the Node keeps it
   // under: its real one, where it was typed through a link or with "~".
-  async addProject(typed: string, originNode?: string): Promise<string> {
-    const path = typed.trim();
+  async addProject(path: string, originNode?: string): Promise<string> {
     if (!path || path.includes("\0") || new TextEncoder().encode(path).length > 4096)
       throw new Error("Enter a project path of at most 4096 bytes.");
     if (originNode !== undefined && originNode !== this.snapshot.nodeId)

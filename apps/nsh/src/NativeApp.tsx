@@ -1087,7 +1087,10 @@ export function NativeApp(props: {
   };
   cleanup(
     props.client.watch((next) => {
-      if (selectedProject() && !projectOn(next)) setProject(undefined);
+      if (selectedProject() && !projectOn(next)) {
+        setProject(undefined);
+        if (page() === "project") navigatePage("conversations");
+      }
       // Native input can arrive before the next frame unmounts the old panel.
       if (
         terminalOpen() &&

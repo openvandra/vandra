@@ -267,23 +267,32 @@ test("Home at the start preserves the first sentence across a session round trip
     );
   };
   const first = "text:Beta question 1";
+  const lastBeta =
+    "text:Beta answer 10: verified workspace details and rendered output cleanly across all panes.";
+  const lastAlpha =
+    "text:Alpha answer 70: verified workspace details and rendered output cleanly across all panes.";
   const y = () => app.layout(first)?.y ?? Number.NaN;
   const button = "role:button[Scroll to end]";
   await openSession("sess-b");
-  await app.wait(250);
+  await app.waitFor(lastBeta);
   await app.scroll("id:transcript", -450);
   await app.waitFor(button);
   await app.press(button);
-  await app.wait(300);
+  await app.waitUntil(() => app.count(button) === 0);
   await app.scroll("id:transcript", -2100);
   await app.waitFor(first);
-  await app.wait(300);
+  await app.waitFor(button);
+  await app.waitUntil(() => Number.isFinite(y()));
   const before = y();
   await app.keyboard.press("Home");
-  await app.wait(300);
+  await app.waitUntil(() => Math.abs(y() - before) <= 4 && app.count(button) === 1);
   await openSession("sess-a");
+  await app.waitFor(lastAlpha);
+  await app.waitUntil(() => app.count(button) === 0);
   await openSession("sess-b");
-  await app.wait(500);
+  await app.waitFor(first);
+  await app.waitFor(button);
+  await app.waitUntil(() => Math.abs(y() - before) <= 4);
   expect(Math.abs(y() - before)).toBeLessThanOrEqual(4);
   expect(app.count(button)).toBe(1);
 }, 60000);

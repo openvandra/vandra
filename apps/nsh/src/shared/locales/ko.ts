@@ -386,6 +386,22 @@ export const ko = {
   "draft.machineOffline": "이 머신이 오프라인 상태입니다. 전송할 연결된 머신을 선택하세요.",
   "draft.checkoutsFailed": "체크아웃 목록을 불러올 수 없습니다: {error}",
   "draft.checkoutsPartial": "일부 체크아웃 항목을 나열할 수 없습니다.",
+  "draft.catchingUp": "페이지가 아직 노드와 동기화 중입니다. 다시 전송하세요.",
+  "draft.directoryChanged": "대화 디렉터리가 변경되었습니다. 체크아웃을 확인하고 다시 전송하세요.",
+  "draft.chooseAnotherModel": "다른 모델을 선택한 후 전송하세요.",
+  "draft.created": "대화를 만들었습니다. 전송을 누르면 이 대화로 초안이 전송됩니다.",
+  "draft.connectFirst": "먼저 노드에 연결하세요.",
+  "draft.incompleteCheckouts":
+    "체크아웃 목록이 불완전합니다. 다시 전송하면 {branch} 워크트리를 찾습니다.",
+  "draft.unconfirmedCheckout":
+    "{branch} 브랜치가 {path}에 체크아웃되어 있지만 이번 전송으로 생성되었는지 확인할 수 없습니다. 다른 이름이나 체크아웃을 선택하세요.",
+  "draft.unconfirmedBranch":
+    "{branch} 브랜치가 있지만 이번 전송으로 생성되었는지 확인할 수 없습니다. 다른 이름이나 체크아웃을 선택하세요.",
+  "draft.branchExists": "{branch} 브랜치가 이미 있습니다. 다른 이름을 선택하세요.",
+  "draft.worktreeTimeout":
+    "워크트리 생성을 확인할 수 없습니다. 워크트리를 확인하고 다시 시도하세요.",
+  "draft.worktreeUnknown":
+    "노드가 {branch} 워크트리 생성 여부를 알려주지 않았습니다. 다시 전송하면 워크트리를 찾습니다.",
   "draft.retry": "다시 시도",
   "draft.terminalNeedsProject": "자체 터미널에서 실행하려면 프로젝트를 선택하세요.",
   "draft.chooseFolder": "선택",

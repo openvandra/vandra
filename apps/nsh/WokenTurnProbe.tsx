@@ -14,6 +14,7 @@ import { Button } from "agentui/native";
 import { cleanup, mount, Storage, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { SessionView } from "./src/views/SessionView.tsx";
+import { observeTurnEndedTimeFormat } from "./src/views/TurnView.tsx";
 
 const epoch = new Uint8Array([1]);
 const say = (id: string, text: string) =>
@@ -58,18 +59,12 @@ const at = (items: readonly Item[]): ReadonlyMap<string, bigint> =>
 
 mount(() => {
   let infoFormats = 0;
-  const formatTime = Date.prototype.toLocaleTimeString;
-  Date.prototype.toLocaleTimeString = function (
-    this: Date,
-    ...args: Parameters<Date["toLocaleTimeString"]>
-  ): string {
-    infoFormats++;
-    void Storage.setItem("info-formats", String(infoFormats));
-    return formatTime.apply(this, args);
-  };
-  cleanup(() => {
-    Date.prototype.toLocaleTimeString = formatTime;
-  });
+  cleanup(
+    observeTurnEndedTimeFormat(() => {
+      infoFormats++;
+      void Storage.setItem("info-formats", String(infoFormats));
+    }),
+  );
   const items = signal<Item[]>(first);
   // The first answer is still only live, as history is read apart from it.
   const offsets = signal(at(first.slice(0, 3)));

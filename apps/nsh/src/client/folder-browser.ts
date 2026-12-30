@@ -50,7 +50,7 @@ export class FolderBrowser {
   }
   /** Asked while a path is typed too: what is no folder yet changes nothing. */
   navigate(path: string) {
-    return this.#go(path, false);
+    return this.#go(path.trim(), false);
   }
   retry() {
     return this.#go(this.state.selected ?? this.state.folder.id, true);

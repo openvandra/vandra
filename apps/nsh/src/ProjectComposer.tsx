@@ -61,6 +61,7 @@ export function ProjectComposer(props: {
   // waiting says why where it starts is not known yet.
   waiting?: string;
   project?: string;
+  resolvedFrom?: string;
   targetKey?: string;
   // worktree names the attempt whose new worktree this starts in, if any.
   worktree?: string;
@@ -88,37 +89,25 @@ export function ProjectComposer(props: {
   const pick = (choices: Partial<DraftChoices>) => start().pick(props.state.nodeId, choices);
   // Draft defaults depend on preferences and project membership, never on
   // a title change or a streaming conversation's activity.
-  let last: Snapshot["sessions"][] = [];
-  const history = computed(
-    (previous: { here: Snapshot["sessions"]; elsewhere: Snapshot["sessions"] } | undefined) => {
-      const here = props.state.sessions;
-      const inputs = [here, ...props.state.sidebarNodes.map((n) => n.sessions)];
-      const stable =
-        inputs.length === last.length &&
-        inputs.every((rows, i) =>
-          replacements(last[i]!, rows)?.every(
-            ({ before: a, after: b }) =>
-              a.id === b.id &&
-              a.parent === b.parent &&
-              a.createdMs === b.createdMs &&
-              a.cwd === b.cwd &&
-              a.checkout === b.checkout &&
-              a.agent === b.agent &&
-              a.provider === b.provider &&
-              a.model === b.model &&
-              a.effort === b.effort &&
-              a.permission === b.permission,
-          ),
-        );
-      last = inputs;
-      if (previous && stable) return previous;
-      const elsewhere = inputs.slice(1).flat();
-      return {
-        here,
-        elsewhere: phone ? elsewhere.map((s) => ({ ...s, permission: "" })) : elsewhere,
-      };
-    },
-  );
+  let last: Snapshot["sessions"] = [];
+  const history = computed((previous: Snapshot["sessions"] | undefined) => {
+    const here = props.state.sessions;
+    const stable = replacements(last, here)?.every(
+      ({ before, after }) =>
+        before.id === after.id &&
+        before.parent === after.parent &&
+        before.createdMs === after.createdMs &&
+        before.cwd === after.cwd &&
+        before.checkout === after.checkout &&
+        before.agent === after.agent &&
+        before.provider === after.provider &&
+        before.model === after.model &&
+        before.effort === after.effort &&
+        before.permission === after.permission,
+    );
+    last = here;
+    return previous && stable ? previous : here;
+  });
   const selectableAgents = computed(() => draftSelectableAgents(props.state.agents));
   const choices = computed((previous: ReturnType<typeof nativeDraftChoices> | undefined) =>
     reuse(
@@ -126,8 +115,7 @@ export function ProjectComposer(props: {
       nativeDraftChoices(
         selectableAgents(),
         props.state.providers,
-        history().here,
-        history().elsewhere,
+        history(),
         props.project,
         picked(),
         props.state.agents,
@@ -187,17 +175,17 @@ export function ProjectComposer(props: {
   effect(() => {
     const next = context();
     const sameDraft = scope.network === next.network && scope.box === next.box;
-    if (
+    const sameTarget =
       sameDraft &&
       scope.node === next.node &&
-      scope.project === next.project &&
       scope.target === next.target &&
-      scope.selection === next.selection
-    )
-      return;
+      scope.selection === next.selection;
+    if (sameTarget && scope.project === next.project) return;
+    const resolved =
+      sameTarget && scope.project !== undefined && scope.project === props.resolvedFrom;
     scope = next;
     checking.set(false);
-    error.set("");
+    if (!resolved) error.set("");
     if (!sameDraft) {
       attaching.set(false);
       unattached.set("");
@@ -278,7 +266,7 @@ export function ProjectComposer(props: {
     }
     if (!active(scope)) {
       keepTalk();
-      error.set("This page is still catching up with the Node. Send again.");
+      error.set(sharedText("draft.catchingUp"));
       return;
     }
     const attempt = scope;
@@ -316,7 +304,7 @@ export function ProjectComposer(props: {
         if (!going.matches(made, worktree)) {
           going.leave(made);
           keepTalk(attempt, originKey);
-          left.set("The conversation directory changed. Review the checkout and send again.");
+          left.set(sharedText("draft.directoryChanged"));
           return;
         }
         if (!sessionMatchesDraft(session, settings)) {
@@ -342,7 +330,7 @@ export function ProjectComposer(props: {
           const current = client.snapshot;
           const agent = current.agents.find((item) => item.id === settings.agent);
           if (!agent || ownModelUnavailable(agent, settings.provider))
-            throw new Error("Choose another model before sending.");
+            throw new Error(sharedText("draft.chooseAnotherModel"));
           const issue = draftAccountIssue(agent, current.providers, settings.provider);
           if (issue === "signedOut") throw new Error(sharedText("draft.accountSignedOut"));
           if (issue === "missing") throw new Error(sharedText("draft.accountRemoved"));
@@ -399,8 +387,7 @@ export function ProjectComposer(props: {
       if (id && id === pending?.id) going.keep(pending);
       if (!active(attempt)) return;
       if (creation().command?.phase === "rejected") error.set(creation().command?.error ?? "");
-      if (id && id === pending?.id && created())
-        error.set("Conversation created. Send to deliver your draft there.");
+      if (id && id === pending?.id && created()) error.set(sharedText("draft.created"));
     } catch (cause) {
       if (active(attempt)) error.set(String(cause));
     } finally {

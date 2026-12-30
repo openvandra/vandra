@@ -2,8 +2,14 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { KeptDevice, memoryDeviceStore } from "@openvandra/keywire/nodekit";
 import { type CommandOutcome, type Remote, State } from "@openvandra/keywire/state";
 import {
+  AddProjectSchema,
   AnswerSchema,
+  API,
+  CreateSessionSchema,
+  declared,
+  ListDirectoriesSchema,
   ListWorktreesSchema,
+  PastSessionSchema,
   PROJECTS,
   ProjectSchema,
   REQUESTS,
@@ -23,6 +29,7 @@ import { NativeClient } from "./client.ts";
 import { Decoding } from "./decoding.ts";
 import { NodeStore, outboxStorageKey } from "./node-store.ts";
 import { hex } from "./outbox.ts";
+import { searchProjects } from "./search-choices.ts";
 import { toldOn } from "./told-mirror.ts";
 import { WorktreeClient } from "./worktrees.ts";
 
@@ -321,6 +328,39 @@ test("sendTo, rewindForEdit, and unqueue reject stale originNode/originSession a
 
     expect(nodeB.commands.length).toBe(0);
     expect(nodeB.resumeCalls.length).toBe(0);
+  } finally {
+    await client.close();
+    cluster.restore();
+  }
+});
+
+test("a history project keeps its trailing space through session creation", async () => {
+  const node = makeFakeNode(23, "Synthetic machine");
+  const path = "/synthetic/app ";
+  const rows = searchProjects([
+    {
+      key: node.keyHex,
+      name: node.name,
+      projects: [create(ProjectSchema, { path: "/synthetic/app" })],
+      sessions: [],
+      history: [create(PastSessionSchema, { cwd: path })],
+    },
+  ]);
+  const history = rows.find((row) => !row.listed)!;
+  const cluster = installFakeCluster([node]);
+  const client = new NativeClient(memoryDeviceStore());
+  try {
+    await client.restore();
+    await toldOn();
+    await toldOn();
+    const added = await client.addProject(history.path, history.node.key);
+    const command = node.commands.find((entry) => entry.name === "project.add")!;
+    const query = node.queries.find((entry) => entry.name === declared(API.fileList).name)!;
+    expect(fromBinary(AddProjectSchema, command.payload).path).toBe(path);
+    expect(fromBinary(ListDirectoriesSchema, query.args).path).toBe(path);
+    await client.creation.create(added, "synthetic-agent", {});
+    const request = node.commands.find((entry) => entry.name === "session.create")!;
+    expect(fromBinary(CreateSessionSchema, request.payload).cwd).toBe(path);
   } finally {
     await client.close();
     cluster.restore();

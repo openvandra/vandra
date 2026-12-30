@@ -1,5 +1,5 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { Failure, type Remote } from "@openvandra/keywire/state";
+import { Failure, type Remote, Uncertain } from "@openvandra/keywire/state";
 import {
   AddWorktreeSchema,
   CheckoutSchema,
@@ -87,7 +87,7 @@ function losing(options: { partial?: boolean; unlisted?: number; incomplete?: nu
       if (name !== "worktree.list") {
         added++;
         made.push(fromBinary(AddWorktreeSchema, args).branch);
-        throw new Error("Synthetic lost link");
+        throw new Uncertain(new Uint8Array(16), "Synthetic lost link");
       }
       if (added && unlisted-- > 0) throw new Error("Synthetic lost link");
       const missing = added > 0 && incomplete-- > 0;
@@ -114,6 +114,32 @@ const failure = (work: Promise<unknown>) =>
     () => "",
     (cause) => String(cause),
   );
+
+test("a rejected command cannot claim a competing checkout on this send or the next", async () => {
+  const client = new WorktreeClient();
+  const attempt: WorktreeAttempt = { branch: "synthetic-topic" };
+  let listings = 0;
+  let commands = 0;
+  const remote = answering(async (name) => {
+    if (name === "worktree.list") {
+      listings++;
+      const other = { path: "/synthetic/other", branch: attempt.branch };
+      const list = create(WorktreesSchema, { checkouts: commands ? [other] : [] });
+      return toBinary(WorktreesSchema, list);
+    }
+    commands++;
+    throw new Failure("invalid", "Synthetic branch conflict");
+  });
+  client.attach(remote as unknown as Remote, "synthetic-node");
+  const make = () => client.make("/synthetic/project", attempt, "synthetic-base", true);
+  expect(await failure(make())).toContain("Synthetic branch conflict");
+  expect(listings).toBe(1);
+  expect(attempt.before).toBeUndefined();
+  expect(await failure(make())).toContain("already exists");
+  expect(commands).toBe(1);
+  expect(attempt.path).toBeUndefined();
+  expect(attempt.unproven).toBeUndefined();
+});
 
 test("a worktree whose answer was lost is looked for, not made again", async () => {
   const { client, added } = losing({ unlisted: 1 });

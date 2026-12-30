@@ -66,6 +66,24 @@ test("desktop keeps each machine's project and a single draft across switches", 
   expect(app.storage().sent).toBe("Keep this message");
 });
 
+function expectServerDefaults(app: App) {
+  expect(JSON.parse(app.storage().requested)).toEqual({
+    permission: "ask",
+    model: "",
+    provider: "",
+  });
+}
+
+for (const source of ["default", "synthetic-provider"]) {
+  test(`an empty machine creates with its own defaults after leaving ${source}`, async () => {
+    const app = await draft({ "synthetic-source": source });
+    await switchTo(app, "server");
+    await app.type(editor, "Synthetic first message");
+    await submit(app, "server", "");
+    expectServerDefaults(app);
+  });
+}
+
 test("a failed desktop switch keeps the selected directory", async () => {
   const app = await draft({ "fail-switch": "yes" });
   await choose(app, "/laptop/site");
@@ -153,10 +171,25 @@ test("a failed history project on another machine returns to its usable home", a
   expect(app.storage().sent).toBe("From the new home");
 });
 
+test("an external machine switch from project details leaves a usable home composer", async () => {
+  const app = await draft({ "synthetic-source": "default" });
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:workspace-search");
+  await app.type("label:Search projects and conversations, or type a path", "site");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:project-search");
+  await app.keyboard.press("mod+shift+5");
+  await app.waitFor("id:project-search", { state: "gone" });
+  await app.waitFor(editor);
+  await app.type(editor, "Synthetic home message");
+  await submit(app, "server", "");
+  expectServerDefaults(app);
+});
+
 test("browsing starts at the typed path and selects the added folder", async () => {
   const app = await draft();
   await app.press(project);
-  await app.type(search, "/laptop");
+  await app.type(search, "  /laptop  ");
   await app.press("role:button[Browse folders…]");
   await app.waitFor("extra");
   expect(app.storage()["browse-start"]).toBe("/laptop");
@@ -213,6 +246,24 @@ for (const resolved of [true, false]) {
   });
 }
 
+test("a rejected branch keeps its draft and error across folder resolution and retry", async () => {
+  const app = await draft({ "hold-project": "yes", "competing-checkout": "yes" });
+  await newWorktree(app, "/laptop/notes");
+  await app.waitUntil(() => app.storage().resolving === "waiting");
+  await app.press(send);
+  const refused = () => app.texts().some((text) => text.includes("Synthetic branch conflict"));
+  await app.waitUntil(refused);
+  await app.keyboard.press("mod+shift+7");
+  await app.waitFor("role:button[Project: real]");
+  await app.waitUntil(() => app.enabled(send));
+  await app.waitUntil(refused);
+  await app.press(send);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("try-this already exists")));
+  expect(app.storage().created).toBeUndefined();
+  expect(app.storage().sent).toBeUndefined();
+  expect(await app.value(editor)).toBe("Synthetic message");
+});
+
 test("a resolved history folder retains its checkout and prepared conversation", async () => {
   const app = await draft({ "hold-project": "yes", "reject-message": "yes" });
   await newWorktree(app, "/laptop/notes");
@@ -223,6 +274,7 @@ test("a resolved history folder retains its checkout and prepared conversation",
   await app.waitFor("role:button[Project: real]");
   await app.waitFor("role:button[Checkout: try-this]");
   await app.waitFor("id:made-place");
+  await app.waitFor("Error: Synthetic delivery failure");
   await submit(app, "laptop", "/worktrees/try-this");
   expect(JSON.parse(app.storage().worktree).from).toBe("release");
   expect(app.storage()["worktrees-made"]).toBe("1");

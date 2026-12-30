@@ -81,6 +81,7 @@ export function NewDraft(props: {
   const editing = signal<WorktreeChoice | undefined>(undefined);
   type Resolution = { path: string; added: string; current: () => boolean };
   const resolved = signal<Resolution | undefined>(undefined);
+  const alias = signal<{ path: string; added: string } | undefined>(undefined);
   // Let an open picker or an in-flight send finish writing under the old key.
   effect(() => {
     const next = resolved();
@@ -88,6 +89,7 @@ export function NewDraft(props: {
     resolved.set(undefined);
     if (!next.current()) return;
     batch(() => {
+      alias.set({ path: next.path, added: next.added });
       start().resolveProject(props.state.nodeId, next.path, next.added);
       chooseProject(next.added);
     });
@@ -97,6 +99,7 @@ export function NewDraft(props: {
     const node = props.state.nodeId;
     if (locked()) return;
     error.set("");
+    alias.set(undefined);
     chooseProject(path);
     const wanted = readerMoved();
     if (!path || !history) return;
@@ -445,6 +448,7 @@ export function NewDraft(props: {
           draft={NEW_DRAFT}
           prepare={prepare}
           project={props.project}
+          resolvedFrom={alias()?.added === props.project ? alias()?.path : undefined}
           confirm={confirm}
           waiting={waiting()}
           targetKey={target()}

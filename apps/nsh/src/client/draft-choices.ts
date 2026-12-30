@@ -1,6 +1,5 @@
 import type { Agent, Provider, Session } from "@vandra/app";
 import { type DraftChoices, draftChoices } from "../shared/draftChoices.ts";
-import { providersFor } from "../shared/providers.ts";
 
 const order = (a: bigint, b: bigint) => (a < b ? -1 : a > b ? 1 : 0);
 const sorted = new WeakMap<readonly Session[], Session[]>();
@@ -13,31 +12,6 @@ const latest = (rows: Session[]) => {
   sorted.set(rows, next);
   return next;
 };
-
-// A local agent account on another machine does not exist here: strip an
-// elsewhere session's unavailable provider so switching machines falls back
-// to this machine's sensible default instead of pinning a foreign account.
-function withoutForeignProvider(
-  agents: Agent[],
-  providers: Provider[],
-  sessions: Session[],
-): DraftChoices[] {
-  const usableByAgent = new Map<string, Set<string>>();
-  for (const agent of agents) {
-    usableByAgent.set(agent.id, new Set(providersFor(providers, agent).map((p) => p.id)));
-  }
-  return sessions.map((session) => {
-    if (!session.provider) return session;
-    if (usableByAgent.get(session.agent)?.has(session.provider)) return session;
-    return {
-      agent: session.agent,
-      provider: "",
-      model: "",
-      effort: "",
-      permission: session.permission,
-    };
-  });
-}
 
 function isAntigravityAgent(agent: Pick<Agent, "id" | "name" | "agentAccounts">): boolean {
   return (
@@ -98,7 +72,6 @@ export function nativeDraftChoices(
   agents: Agent[],
   providers: Provider[],
   sessions: Session[],
-  elsewhere: Session[],
   project: string | undefined,
   picked: Partial<DraftChoices>,
   allAgents: readonly Agent[] = agents,
@@ -111,11 +84,9 @@ export function nativeDraftChoices(
   return draftChoices(
     enabled,
     providers,
-    [
-      ...mine.filter(inProject),
-      ...mine.filter((session) => !inProject(session)),
-      ...withoutForeignProvider(enabled, providers, latest(elsewhere)),
-    ],
+    project === undefined
+      ? mine
+      : [...mine.filter(inProject), ...mine.filter((row) => !inProject(row))],
     effectivePicked,
     project === undefined,
   );

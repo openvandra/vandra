@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { isLanguage, languagePreference, resolveLanguage } from "./language.ts";
+import { isLanguage, languageOptions, languagePreference, resolveLanguage } from "./language.ts";
+import { t as format } from "./shared/messages.ts";
 import { sharedText, t } from "./views/messages.ts";
 
 test("language selection resolves supported system locales and shared translations", () => {
@@ -15,6 +16,30 @@ test("language selection resolves supported system locales and shared translatio
     expect(t("scheme.title")).not.toBe("Theme");
     languagePreference.set("en");
     expect(t("scheme.title")).toBe("Theme");
+  } finally {
+    languagePreference.set(previous);
+  }
+});
+
+test("draft errors are translated and preserve literal branch and directory names", () => {
+  const previous = languagePreference();
+  const branch = "synthetic-$&";
+  const path = "/synthetic/{branch} ";
+  const directories = new Set<string>();
+  const incomplete = new Set<string>();
+  try {
+    for (const { value } of languageOptions) {
+      languagePreference.set(value);
+      directories.add(sharedText("draft.directoryChanged"));
+      const warning = format("draft.incompleteCheckouts", { branch });
+      expect(warning).toContain(branch);
+      incomplete.add(warning);
+      const checkout = format("draft.unconfirmedCheckout", { branch, path });
+      expect(checkout).toContain(branch);
+      expect(checkout).toContain(path);
+    }
+    expect(directories.size).toBe(languageOptions.length);
+    expect(incomplete.size).toBe(languageOptions.length);
   } finally {
     languagePreference.set(previous);
   }

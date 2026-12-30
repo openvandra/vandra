@@ -52,6 +52,15 @@ import { TranscriptAttachments, TranscriptImages } from "./TranscriptMedia.tsx";
 import type { TranscriptMediaState } from "./transcriptMedia.ts";
 import { turnDuration } from "./turnTiming.ts";
 
+// The headless runtime makes Date.prototype read-only.
+let onFormat: (() => void) | undefined;
+export function observeTurnEndedTimeFormat(observer: () => void) {
+  onFormat = observer;
+  return () => {
+    if (onFormat === observer) onFormat = undefined;
+  };
+}
+
 export function TurnView(props: {
   row: TurnRow;
   scroller?: number;
@@ -340,14 +349,15 @@ export function TurnView(props: {
     const end = endedAt();
     return start && end && end >= start ? turnDuration(end - start) : undefined;
   });
-  const endedTime = computed(() =>
-    endedAt()
-      ? new Date(endedAt()!).toLocaleTimeString("en", {
-          hour: "numeric",
-          minute: "2-digit",
-        })
-      : undefined,
-  );
+  const endedTime = computed(() => {
+    const end = endedAt();
+    if (!end) return undefined;
+    onFormat?.();
+    return new Date(end).toLocaleTimeString("en", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  });
   const forkBusy = () => !!props.forkBusy?.(forkItem()?.id ?? "");
   const forkItem = () =>
     props.row.items.findLast(

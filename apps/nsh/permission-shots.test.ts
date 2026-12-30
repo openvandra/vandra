@@ -5,8 +5,16 @@ async function maybeShot(app: Awaited<ReturnType<typeof open>>, name: string) {
   try {
     await app.screenshot(`.nsh/${name}.png`);
   } catch (error) {
-    if (!String((error as { code?: string })?.code ?? error).includes("ERR_NSH_TEST_UNSUPPORTED"))
+    const failure = error as { code?: string; message?: string };
+    const message = String(failure?.message ?? error);
+    // Headless runs cannot draw a window, so screenshots are unsupported there.
+    if (
+      failure?.code !== "ERR_NSH_TEST_UNSUPPORTED" &&
+      !message.includes("ERR_NSH_TEST_UNSUPPORTED") &&
+      !message.includes("a screenshot needs a real platform")
+    ) {
       throw error;
+    }
   }
 }
 

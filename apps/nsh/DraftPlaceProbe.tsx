@@ -1,15 +1,17 @@
 import "./src/runtime/message-channel.ts";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { Failure, type Remote } from "@openvandra/keywire/state";
+import { Failure, type Remote, Uncertain } from "@openvandra/keywire/state";
 import {
   AddWorktreeSchema,
   AgentSchema,
   ChangesSchema,
   CheckoutSchema,
+  CreateSessionSchema,
   DirectoriesSchema,
   ListWorktreesSchema,
   PastSessionSchema,
   ProjectSchema,
+  ProviderSchema,
   SessionSchema,
   WorktreesSchema,
 } from "@vandra/app";
@@ -46,6 +48,7 @@ const agent = create(AgentSchema, {
 });
 mount(() => {
   const client = new NativeClient(undefined, storedDrafts("synthetic"));
+  const createSession = client.creation.create;
   const projects = {
     laptop: ["/laptop/app", "/laptop/site"],
     server: ["/server/api", "/server/one/tools", "/server/two/tools"],
@@ -129,6 +132,12 @@ mount(() => {
     filePanel.pick = pick;
   });
   const remote = answering(async (name, args) => {
+    if (name === "session.create") {
+      const { cwd, permission, model, provider } = fromBinary(CreateSessionSchema, args);
+      await Storage.setItem("requested", JSON.stringify({ permission, model, provider }));
+      await Storage.setItem("created", JSON.stringify({ node: client.snapshot.nodeId, path: cwd }));
+      return new Uint8Array();
+    }
     if (name === "git.changes") {
       if (await once("unread"))
         throw new Failure("failed", "git add: exit status 128: index file smaller than expected");
@@ -177,16 +186,17 @@ mount(() => {
       "worktree",
       JSON.stringify({ path: asked.path, branch: asked.branch, from: asked.from }),
     );
-    if (made.includes(asked.branch)) throw new Error("worktree branch already exists");
+    if (await once("competing-checkout")) made.push(asked.branch);
+    if (made.includes(asked.branch)) throw new Failure("invalid", "Synthetic branch conflict");
     // Stopped after the branch and before its worktree.
     if (await once("branch-alone")) {
       branches.push(asked.branch);
-      throw new Error("Synthetic lost link");
+      throw new Uncertain(new Uint8Array(16), "Synthetic lost link");
     }
     made.push(asked.branch || "vandra/named-by-the-node");
     await count("worktrees-made");
     // The link is lost with the answer, and the query asked again by itself.
-    if (await once("lose-answer")) throw new Error("worktree branch already exists");
+    if (await once("lose-answer")) throw new Uncertain(new Uint8Array(16), "Synthetic lost link");
     return toBinary(
       CheckoutSchema,
       create(CheckoutSchema, { path: `/worktrees/${asked.branch}`, branch: asked.branch }),
@@ -231,13 +241,41 @@ mount(() => {
     await later(100);
     client.worktrees.attach(remote, node);
     if (await once("interrupt-switch")) pressNotice("other/laptop/first");
+    const source = await Storage.getItem("synthetic-source");
+    const empty = source === "default" || source === "synthetic-provider";
+    const previousSessions = empty
+      ? [
+          create(SessionSchema, {
+            id: "synthetic-previous",
+            agent: agent.id,
+            provider: source === "default" ? "" : source,
+            model: "synthetic-previous-model",
+            permission: "full",
+            createdMs: 10n,
+          }),
+        ]
+      : sessions;
+    if (empty) {
+      client.creation.attach(remote, node);
+      client.creation.create = createSession;
+    }
     update({
       connected: true,
-      agents: [agent],
+      agents: empty ? [{ ...agent, providerDialects: ["openai.responses"] }] : [agent],
+      providers: empty
+        ? [create(ProviderSchema, { id: "synthetic-provider", dialects: ["openai.responses"] })]
+        : [],
       ...next,
-      sessions: returning?.sessions ?? next.sessions,
+      sessions: empty ? [] : (returning?.sessions ?? next.sessions),
       sidebarNodes: [
-        { key: nodeId, name: nodeId, resource: nodeId, projects: previous, sessions, requests: [] },
+        {
+          key: nodeId,
+          name: nodeId,
+          resource: nodeId,
+          projects: previous,
+          sessions: previousSessions,
+          requests: [],
+        },
       ],
     });
   };

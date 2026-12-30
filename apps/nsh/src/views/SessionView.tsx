@@ -294,6 +294,8 @@ export function SessionView(props: {
   };
   let fillGen = 0;
   let restoring: { target: ScrollPosition; intent: number } | undefined;
+  let restoredStart: string | undefined;
+  let reachedTail: number | undefined;
   let disposed = false;
   cleanup(() => {
     disposed = true;
@@ -476,6 +478,8 @@ export function SessionView(props: {
       return;
     // A revision may arrive before its rows. Replace even a waiting request.
     const request = { target: reading, intent };
+    restoredStart = undefined;
+    reachedTail = undefined;
     restoring = request;
     const { target } = request;
     if (!target.atEnd && props.catchingUp && !readingTarget(target, rowFor)) return;
@@ -494,6 +498,7 @@ export function SessionView(props: {
           scrollerRef?.restoreItem(position, part, target.itemId);
         } else {
           remember({ atEnd: false, id: row.id, offset: target.offset });
+          if (switched && row.id === rowKeys()[0] && target.offset === 0) restoredStart = row.id;
           scrollerRef?.restore(position);
         }
         return;
@@ -646,6 +651,8 @@ export function SessionView(props: {
           onReaderInput={({ intent: next, end: following }) => {
             if (next <= intent) return;
             intent = next;
+            restoredStart = undefined;
+            reachedTail = undefined;
             restoring = undefined;
             // Invalidate local restores without erasing the last confirmed
             // place in the session cache while a new measurement is pending.
@@ -660,6 +667,29 @@ export function SessionView(props: {
             underfilled.set(state.underfilled);
             if (!restoring && rows().length > 0) {
               const at = state.position;
+              if (restoredStart) {
+                // The old offset may overshoot a shorter replacement list and
+                // re-enable follow while the saved first row is being placed.
+                if (state.following && state.distance < 0) return;
+                const id = restoredStart;
+                restoredStart = undefined;
+                if (state.following && state.distance > 0 && at?.id === id) {
+                  scrollerRef?.restore({ id, offset: 0, intent });
+                  return;
+                }
+              }
+              // On release the last row's estimate can disagree with the
+              // list's actual scroll range. Only resume at an unchanged edge.
+              const edge = state.scrollOffset + state.viewportHeight;
+              const atLimit =
+                !state.following &&
+                state.scrollOffset > 0 &&
+                edge >= state.contentHeight &&
+                at?.id === lastRowId();
+              if (atLimit && reachedTail === edge && state.distance > 0) {
+                scrollerRef?.followEnd(intent);
+              }
+              reachedTail = atLimit && state.distance === 0 ? edge : undefined;
               if (state.following) remember(end);
               else if (at && byId().has(at.id)) {
                 const item = state.item ?? undefined;

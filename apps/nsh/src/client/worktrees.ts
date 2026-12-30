@@ -1,4 +1,4 @@
-import { Failure, type Remote } from "@openvandra/keywire/state";
+import { Failure, type Remote, Uncertain } from "@openvandra/keywire/state";
 import {
   addWorktree,
   ChangeScope,
@@ -8,6 +8,7 @@ import {
   listWorktrees,
   type Worktrees,
 } from "@vandra/app";
+import { t } from "../shared/messages.ts";
 import { accessLost } from "./settings-mirrors.ts";
 import { commandWithin, READ_TIMEOUT_MS, readWithin, withSignal } from "./timeout.ts";
 
@@ -165,7 +166,7 @@ export class WorktreeClient {
   ) {
     if (attempt.path) return attempt.path;
     const remote = this.#remote;
-    if (!remote) throw new Error("Connect to the Node first.");
+    if (!remote) throw new Error(t("draft.connectFirst"));
     const { branch } = attempt;
     const found = (list: Worktrees) => {
       const { paths, partial } = attempt.before!;
@@ -177,13 +178,12 @@ export class WorktreeClient {
         attempt.path = made.path;
         return made.path;
       }
-      if (!made && list.partial)
-        throw new Error(
-          `The checkout list is incomplete. Send again to look for the worktree ${branch}.`,
-        );
+      if (!made && list.partial) throw new Error(t("draft.incompleteCheckouts", { branch }));
       if (made || hasBranch(list, branch))
         throw new BranchTaken(
-          `The branch ${branch} is there now${made ? `, in ${made.path}` : ""}, but not surely from this message. Choose another name or checkout.`,
+          made
+            ? t("draft.unconfirmedCheckout", { branch, path: made.path })
+            : t("draft.unconfirmedBranch", { branch }),
         );
     };
     const list = await readWithin((sig) => listWorktrees(withSignal(remote, sig), path), {
@@ -193,8 +193,7 @@ export class WorktreeClient {
     if (attempt.before) {
       const made = found(list);
       if (made) return made;
-    } else if (hasBranch(list, branch))
-      throw new BranchTaken(`The branch ${branch} already exists. Choose another name.`);
+    } else if (hasBranch(list, branch)) throw new BranchTaken(t("draft.branchExists", { branch }));
     attempt.before = {
       paths: list.checkouts.map((entry) => entry.path),
       partial: list.partial,
@@ -207,13 +206,16 @@ export class WorktreeClient {
             remote,
             ms: 120_000,
             signal,
-            message:
-              "Worktree creation was not confirmed. Check the worktrees before trying again.",
+            message: t("draft.worktreeTimeout"),
           },
         )
       ).path;
       return attempt.path;
     } catch (cause) {
+      if (!(cause instanceof Uncertain)) {
+        delete attempt.before;
+        throw cause;
+      }
       let now: Worktrees;
       try {
         now = await readWithin((sig) => listWorktrees(withSignal(remote, sig), path), {
@@ -221,9 +223,7 @@ export class WorktreeClient {
           signal,
         });
       } catch {
-        throw new Error(
-          `The Node did not say whether it made the worktree ${branch}. Send again to look for it.`,
-        );
+        throw new Error(t("draft.worktreeUnknown", { branch }));
       }
       const made = found(now);
       if (made) return made;
@@ -236,7 +236,7 @@ export class WorktreeClient {
   // it writes what it checked out only at the end, and may still be at it.
   async whole(session: string, signal?: AbortSignal): Promise<boolean | "unread"> {
     const remote = this.#remote;
-    if (!remote) throw new Error("Connect to the Node first.");
+    if (!remote) throw new Error(t("draft.connectFirst"));
     let changes: Changes;
     try {
       changes = await readWithin(

@@ -390,6 +390,23 @@ export const ja = {
     "このマシンはオフラインです。送信するには接続されたマシンを選択してください。",
   "draft.checkoutsFailed": "チェックアウトのリスト表示に失敗しました：{error}",
   "draft.checkoutsPartial": "一部のチェックアウトのリスト表示に失敗しました。",
+  "draft.catchingUp": "このページはノードと同期中です。もう一度送信してください。",
+  "draft.directoryChanged":
+    "会話のディレクトリが変わりました。チェックアウトを確認してから再送信してください。",
+  "draft.chooseAnotherModel": "別のモデルを選択してから送信してください。",
+  "draft.created": "会話を作成しました。送信すると下書きがこの会話に届きます。",
+  "draft.connectFirst": "先にノードに接続してください。",
+  "draft.incompleteCheckouts":
+    "チェックアウト一覧が不完全です。再送信するとワークツリー {branch} を検索します。",
+  "draft.unconfirmedCheckout":
+    "ブランチ {branch} は {path} にチェックアウトされていますが、今回の送信で作成されたか確認できません。別の名前かチェックアウトを選んでください。",
+  "draft.unconfirmedBranch":
+    "ブランチ {branch} は存在しますが、今回の送信で作成されたか確認できません。別の名前かチェックアウトを選んでください。",
+  "draft.branchExists": "ブランチ {branch} は既に存在します。別の名前を選んでください。",
+  "draft.worktreeTimeout":
+    "ワークツリーの作成を確認できませんでした。ワークツリーを確認してから再試行してください。",
+  "draft.worktreeUnknown":
+    "ワークツリー {branch} を作成したかどうか、ノードから応答がありません。再送信すると検索します。",
   "draft.retry": "再試行",
   "draft.terminalNeedsProject": "専用のターミナルで動かすには、プロジェクトを選んでください。",
   "draft.chooseFolder": "選択",

@@ -386,6 +386,23 @@ export const en = {
   "draft.machineOffline": "This machine is offline. Choose a connected machine to send.",
   "draft.checkoutsFailed": "Could not list checkouts: {error}",
   "draft.checkoutsPartial": "Some checkouts could not be listed.",
+  "draft.catchingUp": "This page is still catching up with the Node. Send again.",
+  "draft.directoryChanged":
+    "The conversation directory changed. Review the checkout and send again.",
+  "draft.chooseAnotherModel": "Choose another model before sending.",
+  "draft.created": "Conversation created. Send to deliver your draft there.",
+  "draft.connectFirst": "Connect to the Node first.",
+  "draft.incompleteCheckouts":
+    "The checkout list is incomplete. Send again to look for the worktree {branch}.",
+  "draft.unconfirmedCheckout":
+    "The branch {branch} is there now, in {path}, but not surely from this message. Choose another name or checkout.",
+  "draft.unconfirmedBranch":
+    "The branch {branch} is there now, but not surely from this message. Choose another name or checkout.",
+  "draft.branchExists": "The branch {branch} already exists. Choose another name.",
+  "draft.worktreeTimeout":
+    "Worktree creation was not confirmed. Check the worktrees before trying again.",
+  "draft.worktreeUnknown":
+    "The Node did not say whether it made the worktree {branch}. Send again to look for it.",
   "draft.retry": "Try again",
   "draft.terminalNeedsProject": "Choose a project to run it in its own terminal.",
   "draft.chooseFolder": "Choose",

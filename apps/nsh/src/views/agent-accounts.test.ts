@@ -251,13 +251,12 @@ test("drafts remember account choice, display account name, and fall back safely
     [agy, claude],
     [workAccount],
     [],
-    [],
     undefined,
     start.picked("node-a"),
   );
   expect(picked).toMatchObject({ agent: "agy-acp", provider: "acct-work", model: "acct-pro" });
 
-  const switchedAgent = nativeDraftChoices([agy, claude], [workAccount], [], [], undefined, {
+  const switchedAgent = nativeDraftChoices([agy, claude], [workAccount], [], undefined, {
     agent: "claude",
   });
   expect(switchedAgent).toMatchObject({ agent: "claude", provider: "", model: "sonnet" });
@@ -267,27 +266,19 @@ test("drafts remember account choice, display account name, and fall back safely
     id: "acct-other",
     name: "Other",
   });
-  const elsewhereSession = create(SessionSchema, {
-    id: "s-remote",
-    agent: "agy-acp",
-    provider: "acct-work",
-    model: "acct-pro",
-    createdMs: 10n,
-  });
   const onOtherMachine = nativeDraftChoices(
     [agy],
     [otherMachineAccount],
     [],
-    [elsewhereSession],
     undefined,
-    {},
+    start.picked("node-b"),
   );
   expect(onOtherMachine.provider).toBe("");
   expect(onOtherMachine.model).toBe("");
 
   const agySignedOut = create(AgentSchema, { ...agy, state: AgentState.SIGNED_OUT });
   expect(
-    nativeDraftChoices([agySignedOut], [otherMachineAccount], [], [], undefined, {}).provider,
+    nativeDraftChoices([agySignedOut], [otherMachineAccount], [], undefined, {}).provider,
   ).toBe("");
 });
 
@@ -343,7 +334,6 @@ test("signed-out account is visible but unselectable and blocks drafts and exist
     [agy],
     [workAccount, signedOutAccount],
     [recentSignedOut],
-    [],
     undefined,
     {},
   );
@@ -446,7 +436,6 @@ test("newWorkDisabled and terminal agents are hidden from new drafts/picker and 
   const all = [claude, agyCliDisabled, agy];
   const choices = nativeDraftChoices(
     draftSelectableAgents(all),
-    [],
     [],
     [],
     undefined,
