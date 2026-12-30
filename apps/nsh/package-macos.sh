@@ -10,7 +10,9 @@ else
   cp ../../bin/vandra .nsh/helper/vandra
 fi
 # Rust panic locations must not expose the build machine's home or checkout.
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build/home --remap-path-prefix=$PWD=/build/app"
+separator=$(printf '\037')
+export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$separator}--remap-path-prefix=$HOME=/build/home${separator}--remap-path-prefix=$PWD=/build/app"
+unset RUSTFLAGS
 nsh package --target macos
 python3 prepare-nsh-base.py --built .
 app=".nsh/out/Vandra.app"

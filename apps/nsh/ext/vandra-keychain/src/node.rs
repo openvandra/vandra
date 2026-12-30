@@ -182,8 +182,15 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
         if config.exists()?
             && let Ok(key) = app_key(config)
         {
-            *slot = Some(Running::External(config.port));
-            return Ok(key);
+            // app-key is available while a Node is still starting. Wait for
+            // the listener before treating it as an external process.
+            for _ in 0..50 {
+                if available_port(config.port).is_err() {
+                    *slot = Some(Running::External(config.port));
+                    return Ok(key);
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
         }
         if config
             .home
