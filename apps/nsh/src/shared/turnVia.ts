@@ -1,6 +1,6 @@
 import type { TurnVia } from "@vandra/app";
-import { t } from "../../../web/src/shared/messages.ts";
 import { maskText, placeholder } from "./maskText.ts";
+import { t } from "./messages.ts";
 
 // ViaMachine is a machine of the Network as this device knows it: its
 // agents and providers by name, where it mirrors them.

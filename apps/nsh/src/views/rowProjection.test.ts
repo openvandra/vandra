@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ItemSchema, PlanStatus, RequestSchema } from "@vandra/app";
+import { ItemSchema, PlanStatus, RequestSchema, ToolKind } from "@vandra/app";
 import { expect, test } from "nsh/test";
 import { needsPendingTurn, projectRows } from "./rowProjection.ts";
 
@@ -108,4 +108,36 @@ test("pending turn only precedes an agent turn without an unanswered request", (
   expect(needsPendingTurn(false, userRow, [])).toBe(false);
   expect(needsPendingTurn(true, agentRow, [])).toBe(false);
   expect(needsPendingTurn(true, userRow, [create(RequestSchema)])).toBe(false);
+});
+
+test("prepending the missing start of a reply keeps the loaded row key", () => {
+  const reply = (id: string) =>
+    create(ItemSchema, { id, kind: { case: "agent", value: { text: id } } });
+  const tail = reply("visible");
+  const user = create(ItemSchema, { id: "next", kind: { case: "user", value: { text: "Go" } } });
+  const rows = projectRows([tail, user], [], new Map());
+  const old = new Map(rows.map((row) => [row.row.id, row]));
+  const first = reply("earlier");
+  const filled = projectRows([first, tail, user], [], old);
+  expect(filled.map((row) => row.row.id)).toEqual(["visible", "next"]);
+  expect(filled[0].row.items).toEqual([first, tail]);
+  const split = projectRows([first, tail, user], [], old, new Set([tail.id]));
+  expect(split.map((row) => row.row.id)).toEqual(["earlier", "visible", "next"]);
+});
+
+test("a split file resolves to its original item without parsing the key", () => {
+  const edit = create(ItemSchema, {
+    id: "a:1",
+    kind: {
+      case: "toolCall",
+      value: {
+        kind: ToolKind.EDIT,
+        callId: "edit",
+        changes: [{ path: "one" }, { path: "two" }],
+      },
+    },
+  });
+  const [projected] = projectRows([edit], [], new Map());
+  expect(projected.partOwners?.get("a:1:1")).toBe("a:1");
+  expect(projected.partOwners?.has("a:1")).toBe(false);
 });

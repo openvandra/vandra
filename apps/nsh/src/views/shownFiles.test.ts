@@ -1,5 +1,11 @@
 import { expect, test } from "nsh/test";
-import { isShownFilesTool, SHOWN_FILES_TOOL, shownFiles } from "./shownFiles.ts";
+import {
+  isShownFilesCall,
+  isShownFilesTool,
+  SHOWN_FILES_TOOL,
+  shownFiles,
+  shownFilesForCall,
+} from "./shownFiles.ts";
 
 const sampleOutput = JSON.stringify({
   shown: [
@@ -23,7 +29,6 @@ const sampleOutput = JSON.stringify({
 });
 
 test("shown files recognize file_show, turn_show, and show_files matching web rules", () => {
-  // Exact rule parity with apps/web/src/sessions/shownFiles.ts
   expect(SHOWN_FILES_TOOL.source).toBe("(^|[_.])(file_show|turn_show|show_files)$");
 
   const validTools = [
@@ -79,4 +84,72 @@ test("videos from file_show route to downloadable files instead of unsupported i
     { blob: "image/s/shown/v1", name: "demo.mp4", mediaType: "video/mp4" },
     { blob: "image/s/shown/v2", name: "video.webm", mediaType: "video/webm" },
   ]);
+});
+
+test("shownFilesForCall recognizes ACP-wrapped vandra file_show calls and rejects foreign servers", () => {
+  const olderAcp = {
+    tool: "other",
+    title: "Run mcp_vandra_file_show",
+    input: '{"paths":["/tmp/screen.png"]}',
+  };
+  const newerAcp = {
+    tool: "execute",
+    title: "MCP Tool file_show",
+    input: JSON.stringify({ ServerName: "vandra", ToolName: "file_show", Arguments: {} }),
+  };
+  const nodeToolCall = {
+    tool: "other",
+    nodeTool: "file_show",
+    title: "Show files",
+  };
+  const foreignAcp = {
+    tool: "execute",
+    title: "MCP Tool file_show",
+    input: JSON.stringify({ ServerName: "third-party", ToolName: "file_show", Arguments: {} }),
+  };
+  const foreignOlderAcp = {
+    tool: "other",
+    title: "Run mcp_other_file_show",
+    input: "{}",
+  };
+
+  expect(isShownFilesCall(olderAcp)).toBe(true);
+  expect(isShownFilesCall(newerAcp)).toBe(true);
+  expect(isShownFilesCall(nodeToolCall)).toBe(true);
+  expect(isShownFilesCall(foreignAcp)).toBe(false);
+  expect(isShownFilesCall(foreignOlderAcp)).toBe(false);
+
+  expect(shownFilesForCall(olderAcp, sampleOutput).media.map((f) => f.name)).toEqual([
+    "screen.png",
+  ]);
+  expect(shownFilesForCall(newerAcp, sampleOutput).media.map((f) => f.name)).toEqual([
+    "screen.png",
+  ]);
+  expect(shownFilesForCall(foreignAcp, sampleOutput).media).toEqual([]);
+  expect(shownFilesForCall(foreignOlderAcp, sampleOutput).media).toEqual([]);
+});
+
+test("shownFiles normalizes parameterized and uppercase media types", () => {
+  const output = JSON.stringify({
+    shown: [
+      {
+        blob: "image/s/shown/1",
+        name: "photo.webp",
+        type: "IMAGE/WEBP; charset=binary",
+        size: 120,
+        width: 40,
+        height: 30,
+      },
+      {
+        blob: "image/s/shown/2",
+        name: "anim.gif",
+        type: "Image/GIF ; version=89a",
+        size: 200,
+        width: 40,
+        height: 30,
+      },
+    ],
+  });
+  const shown = shownFiles("file_show", output);
+  expect(shown.media.map((m) => m.mediaType)).toEqual(["image/webp", "image/gif"]);
 });

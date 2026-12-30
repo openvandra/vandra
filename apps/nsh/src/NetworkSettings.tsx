@@ -10,6 +10,7 @@ import { PairDevicePage } from "./views/PairDevicePage.tsx";
 import { PasswordPage } from "./views/PasswordPage.tsx";
 import { RelayPage } from "./views/RelayPage.tsx";
 import { StopWaiting } from "./views/StopWaiting.tsx";
+import { UpdatesPage } from "./views/UpdatesPage.tsx";
 import { WriteRecoveryPanel } from "./views/WriteRecovery.tsx";
 
 export function NetworkSettings(props: {
@@ -51,6 +52,7 @@ export function NetworkSettings(props: {
     held().recoveries?.filter(({ action }) => {
       if (action.startsWith("refresh:")) return page() === "pair" || page() === "add";
       if (action.startsWith("pairing:")) return page() === "pair";
+      if (action.startsWith("update:")) return page() === "updates";
       if (action === "rename") return page() === "name";
       return action.split(":")[0] === page();
     });
@@ -154,6 +156,27 @@ export function NetworkSettings(props: {
             connected() ? (id, allow) => run(manager.answerPairing(id, allow)) : undefined
           }
           onStopPairing={(id) => manager.stopPairing(id)}
+        />
+      </If>
+      <If when={page() === "updates"}>
+        <UpdatesPage
+          nodes={[
+            {
+              key: props.state.nodeId,
+              name: props.state.nodeName,
+              update: held().update,
+              running: held().running,
+              checking: actionBusy("update:check"),
+              installing: actionBusy("update:install"),
+              togglingAuto: actionBusy("update:auto"),
+              error: held().error,
+            },
+          ]}
+          onOpenNotes={openLink}
+          onDismissRunning={() => manager.dismissRunning()}
+          onCheck={connected() ? () => run(manager.checkUpdate()) : undefined}
+          onInstall={connected() ? (_, force) => run(manager.installUpdate(force)) : undefined}
+          onAutoCheck={connected() ? (_, enabled) => run(manager.autoUpdate(enabled)) : undefined}
         />
       </If>
     </View>

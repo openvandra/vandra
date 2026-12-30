@@ -81,7 +81,7 @@ export class DecodedRows<T> {
     return this.#closed ? undefined : this.mirror.copy();
   }
 
-  #isSettled(): boolean {
+  isSettled(): boolean {
     return (
       !this.#closed &&
       this.#synced &&
@@ -100,7 +100,7 @@ export class DecodedRows<T> {
     if (this.#closed) return Promise.reject(new Error("Mirror closed."));
     if (this.#remote.state !== undefined && this.#remote.state !== "connected")
       return Promise.reject(new Error("The Node is disconnected."));
-    if (this.#isSettled()) return Promise.resolve();
+    if (this.isSettled()) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
       let done = false;
       let startLink: unknown;
@@ -118,7 +118,7 @@ export class DecodedRows<T> {
         reject(cause);
       };
       const check = () => {
-        if (done || !this.#isSettled()) return;
+        if (done || !this.isSettled()) return;
         if (
           hasStartLink &&
           typeof this.#remote.linkIs === "function" &&
@@ -272,7 +272,7 @@ export class DecodedRows<T> {
     if (this.#synced) this.#progressiveTold = false;
     this.#dirty = this.#waiting.size > 0;
     this.changed(this);
-    if (this.#isSettled()) {
+    if (this.isSettled()) {
       for (const waiter of [...this.#waiters]) waiter.check();
     }
   }

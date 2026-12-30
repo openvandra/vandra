@@ -1,7 +1,7 @@
 import { Failure } from "@openvandra/keywire/state";
 import type { Directories } from "@vandra/app";
 import type { ViewerFile } from "agentui/native";
-import { childPath, folderPath, parentOf } from "../../../web/src/sessions/folders.ts";
+import { childPath, folderPath, parentOf } from "../shared/folders.ts";
 import { READ_TIMEOUT_MS, readWithin } from "./timeout.ts";
 
 export type FolderWords = {

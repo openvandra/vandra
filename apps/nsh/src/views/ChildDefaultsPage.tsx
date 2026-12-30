@@ -10,8 +10,9 @@ import {
 } from "agentui/native";
 import { signal, View } from "nsh";
 import { AgentMark } from "./AgentMark.tsx";
-import { effortOptions } from "./agentModels.ts";
+import { draftSelectableAgents, effortOptions } from "./agentModels.ts";
 import {
+  childDefaultProviders,
   withAgentEffort,
   withAgentModel,
   withDefaultAgent,
@@ -32,6 +33,8 @@ export function ChildDefaultsPage(props: {
 }) {
   const busy = signal(false);
   const error = signal("");
+  const allowedAgents = () => draftSelectableAgents(props.agents);
+  const allowedProviders = () => childDefaultProviders(props.providers);
   const save = (next: ChildDefaultsInit) => {
     if (busy()) return;
     busy.set(true);
@@ -63,7 +66,7 @@ export function ChildDefaultsPage(props: {
                 disabled={busy()}
                 items={[
                   { value: "same", label: t("childDefaults.sameAgent") },
-                  ...props.agents.map((agent) => ({
+                  ...allowedAgents().map((agent) => ({
                     value: `agent:${agent.id}`,
                     label: agent.name || agent.id,
                   })),
@@ -92,7 +95,7 @@ export function ChildDefaultsPage(props: {
         <Text size="xs" tone="muted">
           {t("childDefaults.modelAndEffort")}
         </Text>
-        <Each of={props.agents} key={(agent) => agent.id}>
+        <Each of={allowedAgents()} key={(agent) => agent.id}>
           {(agent) => {
             const row = () => props.held?.agents.find((item) => item.agent === agent().id);
             const inherited = () =>
@@ -104,7 +107,7 @@ export function ChildDefaultsPage(props: {
             const allEfforts = () => {
               const chosen = current();
               const own = chosen
-                ? effortOptions(agent(), props.providers, chosen, t("model.default"))
+                ? effortOptions(agent(), allowedProviders(), chosen, t("model.default"))
                 : [];
               const options = own.length
                 ? own
@@ -127,7 +130,7 @@ export function ChildDefaultsPage(props: {
                     <VandraModelPicker
                       field
                       agent={agent()}
-                      providers={props.providers}
+                      providers={allowedProviders()}
                       value={{
                         provider: current()?.provider ?? "",
                         model: current()?.model ?? "",

@@ -16,7 +16,7 @@ import {
   turnsCollection,
 } from "@vandra/app";
 import { expect, test } from "nsh/test";
-import { shareId } from "../../../web/src/sessions/guestModel.ts";
+import { shareId } from "../shared/guestModel.ts";
 import { NativeClient } from "./client.ts";
 import { NativeGuest } from "./guest.ts";
 import { decideHistoryFill, itemStartsTurn, startsAtTurnBoundary } from "./history-fill.ts";

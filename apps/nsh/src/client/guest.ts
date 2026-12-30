@@ -11,6 +11,7 @@ import {
   type Shared,
   type Turn,
 } from "@vandra/app";
+import { canEditQueued } from "../queue-message.ts";
 import {
   canAnswerGuest,
   canStopGuest,
@@ -20,7 +21,7 @@ import {
   guestSession,
   ownsGuest,
   shareId,
-} from "../../../web/src/sessions/guestModel.ts";
+} from "../shared/guestModel.ts";
 import type { QuestionResponse } from "../views/questionAnswers.ts";
 import { CommandTracker } from "./device-commands.ts";
 import { type Attached, downloadName, FileDownload, GUEST_FILES, validateFiles } from "./files.ts";
@@ -35,16 +36,19 @@ import {
   withinControl,
   withSignal,
 } from "./timeout.ts";
-import { Transcript } from "./transcript.ts";
+import { LiveHandoff, Transcript } from "./transcript.ts";
 import { collectTranscriptImages } from "./transcript-images.ts";
 
 export class NativeGuest {
   readonly connection: GuestConnection;
-  readonly transcript = new Transcript();
+  transcript = new Transcript();
   requests: Request[] = [];
   turns: Turn[] = [];
   live: Item[] = [];
-  syncing = true;
+  readonly #handoff = new LiveHandoff();
+  get syncing() {
+    return this.#handoff.syncing;
+  }
   error = "";
   #listeners = new Set<() => void>();
   #mirrors: Mirror[] = [];
@@ -75,11 +79,18 @@ export class NativeGuest {
     readonly shared: Shared,
     readonly identity: GuestIdentity,
   ) {
+    const hasLive = shared.grant?.scope?.kind.case !== "snapshot";
+    this.#handoff.restart(hasLive);
     this.connection = new GuestConnection(shared, identity);
     this.#unwatch = this.connection.subscribe(() => {
-      if (!this.#log && this.connection.client && !this.#closed) this.#attach();
-      if (this.connection.snapshot().state === "ended") this.#releaseImages();
-      else this.media?.setConnected(this.connected);
+      if (this.connection.snapshot().state === "ended") {
+        this.live = this.#handoff.clear();
+        this.#releaseImages();
+      } else {
+        if (!this.#log && this.connection.client && !this.#closed) this.#attach();
+        this.media?.setConnected(this.connected);
+        if (!this.connected) this.#handoff.restart(hasLive);
+      }
       if (!this.connected) {
         this.transcript.cancelLoad();
         this.#uploadAbort?.abort();
@@ -97,7 +108,7 @@ export class NativeGuest {
     return this.connection.snapshot().state === "connected";
   }
   get turnsReady() {
-    return !this.#turnsMirror || this.#turnsMirror.synced;
+    return this.#turnsMirror?.synced === true;
   }
   get items() {
     return this.transcript.items(this.live);
@@ -133,6 +144,7 @@ export class NativeGuest {
     this.#dismissImage = undefined;
   }
   #changed() {
+    if (this.#closed) return;
     const attachments = this.transcript.attachments(this.turns);
     this.media?.setImages(collectTranscriptImages(this.items, [], attachments));
     for (const listener of this.#listeners) listener();
@@ -142,22 +154,36 @@ export class NativeGuest {
     const namespace = `share/${this.id}`;
     this.media = new TranscriptMedia(remote);
     this.#download = new FileDownload(remote);
+    const live = this.#handoff;
+    const ended = () => this.#closed || this.connection.snapshot().state === "ended";
+    const refresh = () => {
+      this.live = live.visible(this.live);
+      this.#changed();
+    };
+    let replacement: Transcript | undefined;
     this.#log = remote.log(
       `${namespace}/transcript`,
       {
         reset: (base, epoch) => {
-          this.transcript.reset(base, epoch);
-          this.syncing = true;
-          this.#changed();
+          if (ended()) return;
+          replacement = this.transcript.replacement(base, epoch);
+          live.historyPending = true;
+          refresh();
         },
         entries: (offset, entries, synced) => {
+          if (ended()) return;
           try {
-            this.transcript.append(offset, entries);
-            this.syncing = !synced;
+            (replacement ?? this.transcript).append(offset, entries);
+            if (synced && replacement) {
+              this.transcript = replacement;
+              replacement = undefined;
+            }
+            live.historyPending = !synced;
           } catch (cause) {
+            live.historyPending = true;
             this.error = String(cause);
           }
-          this.#changed();
+          refresh();
         },
       },
       { tail: 100 },
@@ -165,15 +191,19 @@ export class NativeGuest {
     const watch = <T>(
       name: string,
       decode: (data: Uint8Array) => T,
-      publish: (rows: T[]) => void,
+      publish: (rows: T[], synced: boolean) => void,
     ) => {
       const mirror = remote.mirror(`${namespace}/${name}`, () => {
+        if (ended()) return;
         try {
-          publish(Array.from(mirror.rows(), (row) => decode(row.data)));
+          publish(
+            Array.from(mirror.rows(), (row) => decode(row.data)),
+            mirror.synced,
+          );
         } catch (cause) {
           this.error = String(cause);
         }
-        this.#changed();
+        refresh();
       });
       this.#mirrors.push(mirror);
       return mirror;
@@ -184,9 +214,10 @@ export class NativeGuest {
     this.#turnsMirror = watch("turns", decodeTurn, (rows) => {
       this.turns = rows;
     });
-    if (this.shared.grant?.scope?.kind.case !== "snapshot")
-      watch("live", decodeItem, (rows) => {
-        this.live = rows;
+    if (live.livePending)
+      watch("live", decodeItem, (rows, synced) => {
+        live.livePending = !synced;
+        live.incoming = rows;
       });
   }
   get asks() {
@@ -235,6 +266,10 @@ export class NativeGuest {
       onAccepted?: () => void;
     },
   ) {
+    // Stale action handlers must fail before uploading or admitting a write.
+    // Ordinary messages may contain any text, including a choice label.
+    if (opts && ("sentId" in opts || "cardKey" in opts || "cardReply" in opts))
+      throw new Error("Shared cards are read-only.");
     validateFiles(files, GUEST_FILES);
     if (
       files.length + kept.length > GUEST_FILES.files ||
@@ -438,7 +473,7 @@ export class NativeGuest {
   async editBack(id: bigint) {
     if (["pending", "uncertain"].includes(this.state.get("queue")?.phase ?? ""))
       throw new Error("Check the pending queue command first.");
-    const entry = this.view?.queued.find((entry) => entry.id === id && !entry.command);
+    const entry = this.view?.queued.find((entry) => entry.id === id && canEditQueued(entry));
     if (!entry || entry.attachments.length > 4)
       throw new Error("This queued message cannot be restored.");
     this.#queueDraft = entry;
@@ -467,7 +502,7 @@ export class NativeGuest {
   }
   unqueue(id: bigint, run = false) {
     const { session } = this.#command();
-    if (!this.view?.queued.some((entry) => entry.id === id))
+    if (!this.view?.queued?.some((entry) => entry.id === id))
       return Promise.reject(new Error("This queued message is unavailable."));
     if (run && this.view.running && !this.stoppable)
       return Promise.reject(new Error("This guest cannot steer the current turn."));
@@ -484,7 +519,7 @@ export class NativeGuest {
   }
   editQueued(id: bigint, text: string) {
     const { session } = this.#command();
-    if (!this.view?.queued.some((entry) => entry.id === id && !entry.command))
+    if (!this.view?.queued?.some((entry) => entry.id === id && canEditQueued(entry)))
       return Promise.reject(new Error("This queued message cannot be edited."));
     if (!text.trim() || new TextEncoder().encode(text).length > 64 * 1024)
       return Promise.reject(new Error("Messages must contain at most 64 KiB of text."));
@@ -593,6 +628,7 @@ export class NativeGuest {
   }
   close() {
     this.#closed = true;
+    this.live = this.#handoff.clear();
     this.#uploadAbort?.abort();
     this.transcript.cancelLoad();
     this.#unwatch();

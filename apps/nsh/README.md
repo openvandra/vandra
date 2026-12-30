@@ -6,17 +6,18 @@ packaged Mac app can also run its own Node. Phones always pair with a Node.
 
 Use a disposable Network while evaluating the preview. Device identity and
 session data are local to this installation. Losing the app's storage may
-require revoking a device and pairing again. There is no in-app updater.
-Build a new copy from source and quit the old one before replacing it.
+require revoking a device and pairing again. Settings can check for and install
+Node updates. To update the native client, build a new copy from source
+and quit the old one before replacing it.
 
 ## Prepare the workspace
 
-Use a full checkout. The client imports modules from the web app and
-`@vandra/app`. Install Git, Python 3, Node.js 24 or newer, pnpm 11.7.0,
+Use a full checkout for the `@vandra/app` workspace package and test fixtures.
+Install Git, Python 3, Node.js 24 or newer, pnpm 11.7.0,
 Rust with Cargo (edition 2024), and the [nsh CLI](https://nsh.dev) **0.8.1**.
 Cargo needs access to crates.io or a populated mirror. The native UI dependency
 is [agentui-nsh](https://github.com/openvandra/agentui-nsh) at the exact
-Git tag `0.1.42`, pinned in `nsh.lock`.
+Git tag `0.1.43`. Verify the resolved commit in `nsh.lock` before building.
 
 From the repository root, run
 
@@ -133,8 +134,8 @@ a device, a live fixture or Keychain access are separate.
 
 Changes under `apps/nsh` (including the pin) or `packages/app` trigger native
 checks. Go-only and browser-only changes skip them. Changes to a bundled Go
-helper or an imported web utility can therefore break the app without a native
-PR failure. The smaller window group can also miss platform-specific behavior.
+helper can therefore break the app without a native PR failure. The smaller
+window group can also miss platform-specific behavior.
 Clean packaging runs on relevant pushes to main and on manual **CI** runs.
 Run **CI** on the exact release candidate before distribution. This also
 checks packaging and helper integration that a PR does not exercise.

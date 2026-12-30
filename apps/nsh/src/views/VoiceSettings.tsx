@@ -9,8 +9,8 @@ import {
   Input,
 } from "agentui/native";
 import { cleanup, signal, View } from "nsh";
-import { engineOf, formOf, savingOf, type VoiceForm } from "../../../web/src/sessions/voiceForm.ts";
-import { noneReaches, reachOf } from "../../../web/src/sessions/voiceReach.ts";
+import { engineOf, formOf, savingOf, type VoiceForm } from "../shared/voiceForm.ts";
+import { noneReaches, reachOf } from "../shared/voiceReach.ts";
 import { sharedText, t } from "./messages.ts";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";
 

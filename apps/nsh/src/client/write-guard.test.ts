@@ -99,11 +99,24 @@ function renamed(set: FileDescriptorSet, from: string, to: string) {
 }
 
 // A 0.2.104-shaped catalogue: missing archive_cascade on SessionCapabilities,
-// Update fields 14/15/16, InstallUpdate fields 4/5, and archiveLeaf/Reviewed.
+// Update fields 14/15/16, InstallUpdate fields 4/5, archiveLeaf/Reviewed,
+// and local agent account fields/enum values.
 function catalogue02104() {
   return catalogue((set) => {
     const caps = message(set, "SessionCapabilities");
     caps.field = caps.field.filter((f) => f.name !== "archive_cascade");
+    const agent = message(set, "Agent");
+    agent.field = agent.field.filter(
+      (f) => f.name !== "agent_accounts" && f.name !== "agent_account_switch",
+    );
+    const provider = message(set, "Provider");
+    provider.field = provider.field.filter(
+      (f) => !["agent", "account", "state", "restrictions", "account_models"].includes(f.name),
+    );
+    const saveProvider = message(set, "SaveProvider");
+    saveProvider.field = saveProvider.field.filter((f) => f.name !== "agent");
+    const kind = enumOf(set, "ProviderKind");
+    kind.value = kind.value.filter((v) => v.number !== ProviderKind.AGENT_ACCOUNT);
     const upd = message(set, "Update");
     upd.field = upd.field.filter(
       (f) => !["last_failure", "available_refused", "available_sha256"].includes(f.name),
@@ -434,6 +447,24 @@ test("a Node without catalogue gets no settings, still gets messages", async () 
   ]);
 });
 
+test("missing plugin.configure blocks just that write and still allows outcome checks", async () => {
+  const { remote, sent, go } = node(
+    catalogue((set) => renamed(set, "plugin.configure", "plugin.other")),
+  );
+  const guard = guardWrites(remote);
+  guard.want("plugins", true);
+  go("connected");
+  expect(await remote.command("plugin.configure")).toEqual({
+    accepted: false,
+    code: "interface",
+    message: MISMATCH,
+  });
+  expect(guard.status(["plugin.configure"])).toBe("refused");
+  expect(guard.status(["node.setLan"])).toBe("allowed");
+  await remote.query("plugin.op", new Uint8Array());
+  expect(sent).toEqual(["plugin.op"]);
+});
+
 test("unregistered writes and write-semantic queries are refused on a matching Node", async () => {
   const { remote, sent, go } = node("same");
   const guard = guardWrites(remote);
@@ -457,9 +488,8 @@ test("unregistered writes and write-semantic queries are refused on a matching N
   }
   await expect(remote.openChannel("agent.signIn", new Uint8Array(), {})).rejects.toThrow(MISMATCH);
 
-  // Write-semantic queries excluded from READ_QUERIES are refused (Rule 4).
+  // Write-semantic queries excluded from READ_QUERIES (and not in SETTING_OPS) are refused (Rule 4).
   for (const name of [
-    "plugin.op",
     "plugin.forwardOp",
     "provider.cleanup",
     "session.act",
@@ -510,6 +540,10 @@ test("0.2.104 compatibility: unused reads and per-request payload checks", async
     "agent.setOwn",
     "childDefaults.save",
     "project.setChildDefaults",
+    "bridge.open",
+    "exit.offer",
+    "exit.revoke",
+    "exit.setParticipation",
     "node.checkUpdate",
     "node.setUpdate",
     "node.installUpdate",
@@ -524,6 +558,36 @@ test("0.2.104 compatibility: unused reads and per-request payload checks", async
   sent.length = 0;
   await expect(installUpdate(remote, false, "deadbeef")).rejects.toThrow(MISMATCH);
   expect(sent).toEqual([]);
+
+  // Saving an AGENT_ACCOUNT on an old Node without AGENT_ACCOUNT is refused,
+  // while saving an ordinary ENDPOINT stays allowed.
+  const commands = new AppCommands(remote);
+  expect(
+    await commands.saveProvider({
+      id: "acct-old",
+      name: "Work",
+      kind: ProviderKind.AGENT_ACCOUNT,
+      dialects: [],
+      secret: "",
+      models: {},
+      local: true,
+      noKey: true,
+    }),
+  ).toEqual({ accepted: false, code: "interface", message: MISMATCH });
+  expect(
+    (
+      await commands.saveProvider({
+        id: "ep-old",
+        name: "Relay",
+        kind: ProviderKind.ENDPOINT,
+        dialects: [],
+        secret: "",
+        models: {},
+        local: true,
+        noKey: true,
+      })
+    ).accepted,
+  ).toBe(true);
 });
 
 test("read-direction missing field outside UNUSED_READS is refused", async () => {

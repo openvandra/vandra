@@ -2,6 +2,7 @@ import { ApiIcon } from "@hugeicons/core-free-icons";
 import { Uncertain } from "@openvandra/keywire/state";
 import {
   type Agent,
+  AgentState,
   type AppCommands,
   BaseMode,
   type Provider,
@@ -13,6 +14,9 @@ import {
 } from "@vandra/app";
 import {
   AgentAppPage,
+  AgentAppProjectSection,
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogDescription,
   AlertDialogFooter,
@@ -35,7 +39,18 @@ import {
   Text,
 } from "agentui/native";
 import { cleanup, signal, View } from "nsh";
-import { type Chosen, chosenFor } from "../../../web/src/sessions/providerModels.ts";
+import type { WriteRecovery } from "../client/write-recovery.ts";
+import { currentLanguage } from "../language.ts";
+import { accountLimits, type PlanLimits } from "../shared/planLimits.ts";
+import { catalogPresets } from "../shared/providerCatalog.ts";
+import { type Chosen, chosenFor } from "../shared/providerModels.ts";
+import {
+  agentNames,
+  agentsOf,
+  providerAddress,
+  spokenDialects,
+  usersOf,
+} from "../shared/providers.ts";
 import {
   choicesOf,
   dialectsOf,
@@ -44,20 +59,11 @@ import {
   offeredDialects,
   type TargetDraft,
   targetOf,
-} from "../../../web/src/sessions/providerTarget.ts";
-import type { WriteRecovery } from "../client/write-recovery.ts";
-import { currentLanguage } from "../language.ts";
-import { catalogPresets } from "../shared/providerCatalog.ts";
-import {
-  agentNames,
-  agentsOf,
-  providerAddress,
-  spokenDialects,
-  usersOf,
-} from "../shared/providers.ts";
-import { Mark } from "./AgentMark.tsx";
+} from "../shared/providerTarget.ts";
+import { AgentMark, Mark } from "./AgentMark.tsx";
 import { FieldFill } from "./FieldRow.tsx";
 import { sharedText, t } from "./messages.ts";
+import { PlanLimitsHeader } from "./PlanLimits.tsx";
 import { ProviderCatalogFields } from "./ProviderCatalogFields.tsx";
 import { ProviderModels } from "./ProviderModels.tsx";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";
@@ -95,6 +101,7 @@ export function ProviderEditor(props: {
   kind?: ProviderKind;
   catalogId?: string;
   agents: Agent[];
+  limits?: PlanLimits;
   available?: boolean;
   commands?: ReadonlyMap<string, ProviderCommand>;
   commandActions?: ReadonlyMap<string, ReadonlyMap<"save" | "delete", ProviderCommand>>;
@@ -108,6 +115,79 @@ export function ProviderEditor(props: {
 }) {
   const id = props.id;
   const kind = props.provider?.kind ?? props.kind ?? ProviderKind.ENDPOINT;
+  // Local agent accounts are read-only here: never query the network or show
+  // sign-in, rename, or delete controls that are not implemented in nsh.
+  if (kind === ProviderKind.AGENT_ACCOUNT && props.provider) {
+    const current = () => props.provider!;
+    const owners = () => agentNames(usersOf(current(), props.agents)) || current().agent;
+    const address = () => providerAddress(current());
+    const usage = () => (props.limits ? accountLimits(props.limits, current()) : undefined);
+    const models = () => current().accountModels.filter((model) => model.id !== "");
+    return (
+      <AgentAppPage>
+        <View class="flex-row items-center gap-3">
+          <AgentMark id={current().agent} />
+          <View class="min-w-0">
+            <Text size="base">{current().name || current().id}</Text>
+            <Text size="xs" tone="muted">
+              {[
+                sharedText("providers.onlyOn").replace("{node}", props.nodeName),
+                owners(),
+                address(),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          </View>
+        </View>
+        <Text size="sm" tone="muted">
+          {sharedText("providers.agentAccountLocalHint")}
+        </Text>
+        <If when={current().state === AgentState.SIGNED_OUT}>
+          <Alert variant="warning">
+            <AlertDescription>{t("account.signedOutHint")}</AlertDescription>
+          </Alert>
+        </If>
+        <If when={current().state !== AgentState.SIGNED_OUT && usage()?.windows.length}>
+          <AgentAppProjectSection title={sharedText("providers.usage")}>
+            <PlanLimitsHeader row={usage()!} />
+          </AgentAppProjectSection>
+        </If>
+        <AgentAppProjectSection title={t("account.models")}>
+          <If
+            when={models().length > 0}
+            else={
+              <Text size="sm" tone="muted">
+                {t("account.noModels")}
+              </Text>
+            }
+          >
+            <ItemGroup>
+              <Each of={models()} key={(model) => model.id}>
+                {(model) => (
+                  <Item size="compact">
+                    <ItemContent>
+                      <ItemTitle text={model().name || model().id} />
+                      <If when={model().description}>
+                        <ItemDescription>{model().description}</ItemDescription>
+                      </If>
+                    </ItemContent>
+                    <If when={model().price}>
+                      <ItemMeta>
+                        <Text size="xs" tone="muted">
+                          {model().price}
+                        </Text>
+                      </ItemMeta>
+                    </If>
+                  </Item>
+                )}
+              </Each>
+            </ItemGroup>
+          </If>
+        </AgentAppProjectSection>
+      </AgentAppPage>
+    );
+  }
   const name = signal(props.provider?.name ?? "");
   const target = signal<TargetDraft>(draftOf(props.provider, props.catalogId));
   const secret = signal("");

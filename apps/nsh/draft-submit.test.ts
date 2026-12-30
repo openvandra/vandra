@@ -101,6 +101,24 @@ test("a failed first upload keeps editable text and attachments for the created 
   expect(app.storage()["sent-files"]).toBe("[67]");
 });
 
+test("a first-message retry stops if only the prepared account changed", async () => {
+  const app = await open("./DraftProbe.tsx", {
+    width: 1000,
+    height: 800,
+    storage: { "checkout-mode": "yes", "upload-failure": "yes", "changed-provider": "yes" },
+  });
+  await app.type("id:message:editor", "Keep the draft");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.storage()["upload-failure"] === "session-a");
+  await app.press("role:button[Send]");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("The selected agent or account changed")),
+  );
+  expect(app.storage().creations).toBe("1");
+  expect(app.storage()["sent-message"]).toBeUndefined();
+  expect(app.value("id:message:editor")).toBe("Keep the draft");
+});
+
 test("a message refused while the Node is away can be put back in the box with its text and files", async () => {
   const app = await open("./DraftProbe.tsx", {
     platform: "macos",

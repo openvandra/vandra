@@ -5,7 +5,9 @@ import type { AreaSection } from "./area-navigation.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { accessLost } from "./client/settings-mirrors.ts";
 import { providerMark } from "./ProviderMark.tsx";
+import { agentMark } from "./shared/agent-marks.ts";
 import { catalogPresets } from "./shared/providerCatalog.ts";
+import { sharedText } from "./views/messages.ts";
 import { providerPresets, providerSections } from "./views/providerSections.ts";
 
 export function providerNavigation(props: {
@@ -88,20 +90,22 @@ export function providerNavigation(props: {
       (section) => ({
         label:
           section.id === "accounts"
-            ? "Claude accounts"
+            ? sharedText("providers.accounts")
             : section.id === "services"
-              ? "Services"
-              : "Compatible",
+              ? sharedText("providers.services")
+              : sharedText("providers.compatible"),
         items: section.providers.map((provider) => ({
           id: provider.id,
-          label: provider.name,
-          ...mark(
-            provider.kind === ProviderKind.ACCOUNT
-              ? "claude"
-              : provider.target?.target.case === "catalog"
-                ? provider.target.target.value.provider
-                : "endpoint",
-          ),
+          label: provider.name || provider.id,
+          ...(provider.kind === ProviderKind.AGENT_ACCOUNT
+            ? { mark: providerMark(agentMark(provider.agent)) }
+            : mark(
+                provider.kind === ProviderKind.ACCOUNT
+                  ? "claude"
+                  : provider.target?.target.case === "catalog"
+                    ? provider.target.target.value.provider
+                    : "endpoint",
+              )),
           current: !props.own() && props.selected() === provider.id,
           onSelect: () => {
             props.onProvider(provider.id);

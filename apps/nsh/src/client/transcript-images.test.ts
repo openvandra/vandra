@@ -412,3 +412,120 @@ test("disconnect cancels an in-flight preview and a late stream cannot replace i
   expect(reads).toEqual(["photo"]);
   media.close();
 });
+
+test("collectTranscriptImages and downloadName support ACP-wrapped vandra file_show calls", () => {
+  const items: Item[] = [
+    create(ItemSchema, {
+      id: "c-acp-old",
+      kind: {
+        case: "toolCall",
+        value: create(ToolCallSchema, {
+          callId: "acp-old",
+          tool: "other",
+          title: "Run mcp_vandra_file_show",
+          kind: ToolKind.UNSPECIFIED,
+        }),
+      },
+    }),
+    create(ItemSchema, {
+      id: "r-acp-old",
+      kind: {
+        case: "toolResult",
+        value: create(ToolResultSchema, {
+          callId: "acp-old",
+          output: JSON.stringify({
+            shown: [
+              {
+                blob: "image/s/shown/acp-1",
+                name: "acp-old.png",
+                type: "image/png",
+                size: 4,
+                width: 20,
+                height: 20,
+              },
+              {
+                blob: "image/s/shown/acp-video",
+                name: "demo.mp4",
+                type: "video/mp4",
+                size: 4096,
+              },
+            ],
+          }),
+        }),
+      },
+    }),
+    create(ItemSchema, {
+      id: "c-acp-new",
+      kind: {
+        case: "toolCall",
+        value: create(ToolCallSchema, {
+          callId: "acp-new",
+          tool: "execute",
+          title: "MCP Tool file_show",
+          input: JSON.stringify({ ServerName: "vandra", ToolName: "file_show" }),
+          kind: ToolKind.EXECUTE,
+        }),
+      },
+    }),
+    create(ItemSchema, {
+      id: "r-acp-new",
+      kind: {
+        case: "toolResult",
+        value: create(ToolResultSchema, {
+          callId: "acp-new",
+          output: JSON.stringify({
+            shown: [
+              {
+                blob: "image/s/shown/acp-2",
+                name: "acp-new.webp",
+                type: "image/webp",
+                size: 4,
+                width: 20,
+                height: 20,
+              },
+            ],
+          }),
+        }),
+      },
+    }),
+    create(ItemSchema, {
+      id: "c-foreign",
+      kind: {
+        case: "toolCall",
+        value: create(ToolCallSchema, {
+          callId: "acp-foreign",
+          tool: "execute",
+          title: "MCP Tool file_show",
+          input: JSON.stringify({ ServerName: "untrusted", ToolName: "file_show" }),
+          kind: ToolKind.EXECUTE,
+        }),
+      },
+    }),
+    create(ItemSchema, {
+      id: "r-foreign",
+      kind: {
+        case: "toolResult",
+        value: create(ToolResultSchema, {
+          callId: "acp-foreign",
+          output: JSON.stringify({
+            shown: [
+              {
+                blob: "image/s/shown/foreign",
+                name: "foreign.png",
+                type: "image/png",
+                size: 4,
+              },
+            ],
+          }),
+        }),
+      },
+    }),
+  ];
+
+  const collected = collectTranscriptImages(items, []);
+  expect(collected.map((img) => img.blob)).toEqual(["image/s/shown/acp-1", "image/s/shown/acp-2"]);
+  expect(downloadName(items, [], "image/s/shown/acp-video")).toBe("demo.mp4");
+  expect(() => downloadName(items, [], "image/s/shown/foreign")).toThrow(
+    "This file is not in the open conversation.",
+  );
+});

@@ -59,6 +59,7 @@ import {
   setRouter,
   type Turn,
   transcriptLog,
+  turnId,
   turnsCollection,
   USAGE_HOURS,
   VOICE,
@@ -66,11 +67,13 @@ import {
   type VoiceSetting,
 } from "@vandra/app";
 import { platform } from "nsh";
-import { deviceName } from "../../../web/src/sessions/devices.ts";
-import type { Route } from "../../../web/src/sessions/network.ts";
-import { ownerOS } from "../../../web/src/shared/ownerOS.ts";
 import { NodeDrafts, recoverDraft } from "../draft-box.ts";
 import { localSendsFor } from "../local-sends.ts";
+import { canEditQueued } from "../queue-message.ts";
+import { deviceName } from "../shared/devices.ts";
+import type { Route } from "../shared/network.ts";
+import { ownerOS } from "../shared/ownerOS.ts";
+import { AccountSwitches } from "./account-switches.ts";
 import { parseAppKey } from "./app-key.ts";
 import { NativeBridges } from "./bridges.ts";
 import { NativeBrowser } from "./browser.ts";
@@ -98,33 +101,37 @@ import {
 import { forgetPairing } from "./forget-pairing.ts";
 import { NativeGuest } from "./guest.ts";
 import { itemStartsTurn } from "./history-fill.ts";
+import type { PairingStore } from "./identity-store.ts";
 import { nameOf } from "./interface.ts";
 import { pairingTarget } from "./invite.ts";
 import { latestSession } from "./latest-session.ts";
 import { followLive } from "./live.ts";
 import { type LocalNode, localNodeTarget } from "./local-node.ts";
 import { MachineSearch } from "./machine-search.ts";
-import { type ImageState, offlineMediaRemote, TranscriptMedia } from "./media.ts";
+import {
+  type ImageState,
+  MAX_IMAGE,
+  offlineMediaRemote,
+  readImageDataUri,
+  TranscriptMedia,
+} from "./media.ts";
 import { NativeMentions } from "./mentions.ts";
 import { type NearbyNode, nearbyTarget } from "./nearby.ts";
 import { NetworkSettingsClient } from "./network-settings.ts";
 import { NetworkStore, type PeerLinkInfo, type RosterOwnerEntry } from "./network-store.ts";
 import { NEW_DRAFT, NewStarts } from "./new-start.ts";
-import {
-  clearOutboxStorage,
-  type NodeStore,
-  providerLimits,
-  unclearedNodes,
-} from "./node-store.ts";
+import { type NodeStore, providerLimits } from "./node-store.ts";
 import type { OpenSharedInvite } from "./open-shared.ts";
 import { hex, type Outbox, type Unsent } from "./outbox.ts";
 import { ownModelUnavailable } from "./own-model.ts";
 import { pairIdentity } from "./pair.ts";
 import { addressTarget } from "./pair-address.ts";
 import { reachTarget } from "./pair-reach.ts";
+import { type PluginMemory, PluginsClient } from "./plugins.ts";
 import { measured, subscriberStages } from "./profile.ts";
 import { ProjectClient } from "./projects.ts";
-import { reconnectEndpoint } from "./reconnect.ts";
+import { NodeDialers, reconnectEndpoint } from "./reconnect.ts";
+import { clearOutboxStorage, discardOutboxes, discoveringOutboxes } from "./removed-messages.ts";
 import { permissionChoice, type QuestionResponses, questionsChoice } from "./requests.ts";
 import { secretChoice } from "./secret-request.ts";
 import {
@@ -134,10 +141,17 @@ import {
   type RecoveryAction,
   requireRecovery,
 } from "./session-actions.ts";
-import { type ScrollPosition, SessionCache, type SessionCacheOptions } from "./session-cache.ts";
+import {
+  type CachedSession,
+  readingTarget,
+  type ScrollPosition,
+  SessionCache,
+  type SessionCacheOptions,
+} from "./session-cache.ts";
 import { accessLost } from "./settings-mirrors.ts";
 import { SharingClient } from "./sharing.ts";
 import type { SidebarNode } from "./sidebar-catalog.ts";
+import { SidebarSeenStore } from "./sidebar-seen.ts";
 import { startAnswer } from "./start-request.ts";
 import { nativeStateOptions } from "./state-options.ts";
 import {
@@ -145,12 +159,14 @@ import {
   commandWithin,
   READ_TIMEOUT_MS,
   readWithin,
+  STORE_TIMEOUT_MS,
+  TimeoutError,
   within,
   withinControl,
   withSignal,
 } from "./timeout.ts";
 import type { TopologyMachine } from "./topology.ts";
-import { Transcript } from "./transcript.ts";
+import { LiveHandoff, Transcript } from "./transcript.ts";
 import { collectTranscriptImages } from "./transcript-images.ts";
 import { WorktreeClient } from "./worktrees.ts";
 import { guardWrites, type WriteGuard, type Writes } from "./write-guard.ts";
@@ -211,8 +227,10 @@ export interface Snapshot {
   projectDefaults: ReadonlyMap<string, ChildDefaults>;
   turnRecords: readonly Turn[];
   turnsReady: boolean;
+  replyHistoryReady: boolean;
   itemOffsets: ReadonlyMap<string, bigint>;
   transcriptEpoch: Uint8Array;
+  transcriptRevision?: number;
   transcriptBase: bigint;
   projects: Project[];
   devices: Device[];
@@ -225,7 +243,7 @@ export interface Snapshot {
   deviceCommandActions?: CommandActionMap<DeviceOperation>;
   nodeId: string;
   nodeResourceId: string;
-  machines: readonly { node: string; name: string }[];
+  machines: readonly { node: string; name: string; offline?: boolean }[];
   networkId: string;
   sessionsReady: boolean;
   nodeName: string;
@@ -244,10 +262,12 @@ export interface Snapshot {
   queued?: number;
   queueEntries?: readonly QueuedMessage[];
   sent?: readonly SentMessage[];
+  queueStarting?: QueuedMessage;
   items: Item[];
   liveIds: readonly string[];
   attachments: Readonly<Record<string, readonly Attachment[]>>;
   media: Readonly<Record<string, ImageState>>;
+  mediaGeneration: number;
   catchingUp: boolean;
   error: string;
   unsent: Unsent[];
@@ -378,6 +398,7 @@ export class NativeClient {
   );
   readonly #backgroundDecoding = this.#decoding.background();
   #gathered: Partial<Snapshot> | undefined;
+  readonly accountSwitches = new AccountSwitches();
   readonly bridges = new NativeBridges();
   readonly mentions = new NativeMentions(this.#backgroundDecoding);
   readonly projectSettings = new ProjectClient(this.#decoding);
@@ -389,6 +410,8 @@ export class NativeClient {
   readonly browser = new NativeBrowser();
   readonly exits = new ExitClient();
   readonly networkSettings = new NetworkSettingsClient();
+  readonly plugins: PluginsClient;
+  readonly sidebarSeen: SidebarSeenStore;
   readonly machineSearch = new MachineSearch(this.#backgroundDecoding);
   snapshot: Snapshot = {
     pairingVersion: 0,
@@ -411,6 +434,7 @@ export class NativeClient {
     projectDefaults: new Map(),
     turnRecords: [],
     turnsReady: true,
+    replyHistoryReady: false,
     itemOffsets: new Map(),
     transcriptEpoch: new Uint8Array(),
     transcriptBase: 0n,
@@ -443,6 +467,7 @@ export class NativeClient {
     liveIds: [],
     attachments: {},
     media: {},
+    mediaGeneration: 0,
     catchingUp: false,
     error: "",
     unsent: [],
@@ -455,6 +480,8 @@ export class NativeClient {
   #listeners = new Set<(value: Snapshot) => void>();
   #networkListeners = new Set<(network: NetworkStore | undefined) => void>();
   #network?: NetworkStore;
+  // A departed Node is already absent from the snapshot when a reconnect takes over.
+  readonly #pendingRemovals = new Map<string, Promise<void>>();
   // The Network left behind while coming back: shown, and never written to.
   #left?: NetworkStore;
   #device?: KeptDevice;
@@ -491,10 +518,9 @@ export class NativeClient {
     }
     return current;
   }
-  #admission = 0;
   #dropLocalState() {
-    this.#admission++;
     localSendsFor(this).prune(() => false);
+    this.accountSwitches.prune(() => false);
     for (const commands of this.#commandsByNode.values()) commands.clearRecoveries();
     this.#commandsByNode.clear();
     this.projectSettings.forgetNode();
@@ -514,8 +540,7 @@ export class NativeClient {
   #unwatchRoster?: () => void;
   #stopLive?: ReturnType<typeof followLive>;
   #liveItems: Item[] = [];
-  #liveSyncing = false;
-  #historySyncing = false;
+  readonly #handoff = new LiveHandoff();
   #log?: LogSubscription;
   #logErrorTimer?: ReturnType<typeof setInterval>;
   #queue?: Mirror;
@@ -523,13 +548,16 @@ export class NativeClient {
   #turnRecords: Turn[] = [];
   #turnsSynced = false;
   #media?: TranscriptMedia;
+  #mediaGeneration = 0;
   #download?: FileDownload;
   #downloadNodeKey = "";
-  #stopReconnect?: () => void;
+  #dialers?: NodeDialers;
+  #stopReconnect?: ReturnType<typeof reconnectEndpoint>;
   #pairing?: AbortController;
   #pairingDone?: Promise<void>;
   #settlingPairing = false;
   #unconfirmedPairing = false;
+  #identityRead?: AbortController;
   #lookup = 0;
   #pendingIdentity = "";
   #pairingVersion = 0;
@@ -538,7 +566,14 @@ export class NativeClient {
   #earlierTimeoutMs: number;
   #currentScrollPosition?: ScrollPosition;
   #closed = false;
-  #resuming = false;
+  #resuming?: AbortController;
+  #checking?: AbortController;
+  #suspended = false;
+  #restoring: boolean | "pending" = false;
+  #retry?: ReturnType<typeof setTimeout>;
+  #retryDelay = 500;
+  #retryError?: string;
+  #offlineSince?: number;
   #comingBack: Promise<void> | undefined;
   // The change of connection under way, and whether the pairing is going.
   #changing: Promise<void> = Promise.resolve();
@@ -552,14 +587,18 @@ export class NativeClient {
   // DeviceStore is keywire's existing persistence boundary. This preview's
   // default retains keys only for the lifetime of this client instance.
   constructor(
-    readonly store: DeviceStore = memoryDeviceStore(),
+    readonly store: PairingStore = memoryDeviceStore(),
     readonly drafts: Drafts = new NodeDrafts(),
     opts?: {
+      pluginMemory?: PluginMemory;
       activeGraceMs?: number;
       earlierTimeoutMs?: number;
       sessionCache?: SessionCacheOptions;
+      sidebarSeen?: SidebarSeenStore;
     },
   ) {
+    this.plugins = new PluginsClient(opts?.pluginMemory);
+    this.sidebarSeen = opts?.sidebarSeen ?? new SidebarSeenStore();
     this.#activeGraceMs = opts?.activeGraceMs;
     this.#earlierTimeoutMs = opts?.earlierTimeoutMs ?? 15_000;
     this.#sessionCache = new SessionCache(opts?.sessionCache);
@@ -671,6 +710,7 @@ export class NativeClient {
         this.#turnsSynced,
       itemOffsets: this.#transcript.offsets,
       transcriptEpoch: this.#transcript.epoch,
+      transcriptRevision: this.#transcript.revision,
       transcriptBase: this.#transcript.base,
       sessionsReady:
         change.sessionsReady !== undefined
@@ -681,14 +721,16 @@ export class NativeClient {
       liveIds: this.#transcript.liveIds(this.#liveItems),
       attachments: this.#transcript.attachments(this.#turnRecords),
       media: this.#media?.states ?? {},
+      mediaGeneration: this.#mediaGeneration,
       catchingUp: Boolean(
         (change.selected ?? this.snapshot.selected) &&
           (change.connected ?? this.snapshot.connected) &&
-          (this.#historySyncing ||
-            this.#liveSyncing ||
-            (change.loadingHistory ?? this.snapshot.loadingHistory)),
+          (this.#handoff.syncing || (change.loadingHistory ?? this.snapshot.loadingHistory)),
       ),
     }));
+    this.snapshot.historyLimited ||=
+      this.snapshot.itemOffsets.size + this.snapshot.liveIds.length > this.snapshot.items.length;
+    this.snapshot.replyHistoryReady = this.replyHistoryReady;
     // Whoever still listens to a client that is closing would act on it.
     if (this.#closed) return;
     let subscriber = 0;
@@ -697,6 +739,7 @@ export class NativeClient {
   }
 
   async pair(invite: string, password?: string): Promise<void> {
+    this.cancelRestore();
     const lookup = ++this.#lookup;
     const policy = deviceOS();
     const input = invite.trim();
@@ -717,6 +760,7 @@ export class NativeClient {
     password?: string,
     signal?: AbortSignal,
   ): Promise<void> {
+    this.cancelRestore();
     const lookup = ++this.#lookup;
     const target = await reachTarget(relay, code, deviceOS(), password, { signal });
     if (signal?.aborted || lookup !== this.#lookup) return;
@@ -724,18 +768,36 @@ export class NativeClient {
   }
 
   async pairNearby(node: NearbyNode): Promise<void> {
+    this.cancelRestore();
     if (platform.os !== "ios" && platform.os !== "macos")
       throw new Error("Nearby pairing is enabled only on iOS and macOS.");
     return this.#pairTarget(nearbyTarget(node));
   }
 
   async pairLocal(node: LocalNode, password?: string): Promise<void> {
+    this.cancelRestore();
     if (platform.os !== "macos") throw new Error("Local Node pairing is enabled only on macOS.");
     return this.#pairTarget(localNodeTarget(node, deviceOS(), password), true);
   }
 
   get #canPair() {
     return !this.#closed && !this.#forgetting && this.snapshot.phase === "unpaired";
+  }
+
+  async #readIdentity() {
+    this.#identityRead?.abort();
+    const read = new AbortController();
+    this.#identityRead = read;
+    try {
+      return await within(() => this.store.load(), {
+        signal: read.signal,
+        ms: STORE_TIMEOUT_MS,
+        message: "Reading the saved pairing timed out. Try again.",
+        cancelMessage: "Pairing cancelled",
+      });
+    } finally {
+      if (this.#identityRead === read) this.#identityRead = undefined;
+    }
   }
 
   #beginPairing() {
@@ -748,7 +810,7 @@ export class NativeClient {
     let written: { identity: string; pending: boolean } | undefined;
     const load = async () => {
       this.#unconfirmedPairing = true;
-      const saved = await this.store.load();
+      const saved = await this.#readIdentity();
       if (!saved) this.#unconfirmedPairing = false;
       else {
         const identity = deviceIdentity(saved.device);
@@ -822,7 +884,8 @@ export class NativeClient {
       const device = await admission.result;
       if (this.#closed) return;
       if (pairing.signal.aborted) throw new Error("Pairing cancelled");
-      await this.#attach(device);
+      await this.#attach(device, pairing.signal);
+      if (pairing.signal.aborted) throw new Error("Pairing cancelled");
     } catch (error) {
       await this.#release();
       if (this.#closed) return;
@@ -830,6 +893,11 @@ export class NativeClient {
         admission.settled.then(async () => {
           try {
             // A fresh load during deletion could authorize clearing a replacement identity.
+            if (
+              this.#unconfirmedPairing &&
+              (pairing.signal.aborted || error instanceof TimeoutError)
+            )
+              return;
             if (!this.#closed && !this.#forgetting) {
               const saved = await store.load();
               if (!this.#closed && !this.#forgetting) this.#rememberPending(pendingIdentity(saved));
@@ -862,15 +930,16 @@ export class NativeClient {
       return false;
     }
     if (version !== this.#pairingVersion) return false;
+    this.cancelRestore();
     this.#lookup++;
     this.#update({ phase: "restoring", error: "" });
     try {
-      const saved = await this.store.load();
+      const saved = await this.#readIdentity();
       if (this.#closed) return false;
       this.#rememberPending(pendingIdentity(saved));
       if (this.#pendingIdentity !== expected || version !== this.#pairingVersion)
         throw new Error("The saved pairing changed. Check the device list before trying again.");
-      await this.store.clear();
+      await this.store.clear(hex(saved!.device.sealed.publicKey));
       this.#rememberPending("");
       this.#update({ phase: "unpaired", error: "" });
       return true;
@@ -887,8 +956,9 @@ export class NativeClient {
   async ensureClearForOwned(allowExistingOwn: boolean): Promise<void> {
     if (this.#forgetting || this.#settlingPairing)
       throw new Error("Pairing is still finishing. Try again shortly.");
+    this.cancelRestore();
     this.#lookup++;
-    const saved = await this.store.load();
+    const saved = await this.#readIdentity();
     this.#rememberPending(pendingIdentity(saved));
     this.#update({});
     if (!saved) return;
@@ -901,6 +971,7 @@ export class NativeClient {
 
   async connectOwned(key: string): Promise<void> {
     if (!this.#canPair || this.#settlingPairing) throw new Error("Connecting is unavailable");
+    this.cancelRestore();
     const { pairing, store, finish } = this.#beginPairing();
     const check = () => {
       if (pairing.signal.aborted) throw new Error("Connecting was cancelled.");
@@ -931,7 +1002,7 @@ export class NativeClient {
         check();
         await store.save(device, records);
         check();
-        await this.#attach(kept);
+        await this.#attach(kept, pairing.signal);
       },
       { ms: 0, signal: pairing.signal, cancelMessage: "Connecting was cancelled." },
     );
@@ -942,54 +1013,191 @@ export class NativeClient {
     } catch (error) {
       await this.#release();
       if (pairing.signal.aborted) settled = this.#settlePairing(settled);
-      this.#update({ phase: "unpaired", connected: false, error: String(error) });
+      if (!this.#closed) this.#clearPairing({ error: String(error) });
       throw error;
     } finally {
       finish(settled);
     }
   }
 
-  async restore(options: { pendingOnly?: boolean } = {}): Promise<void> {
-    if (!this.#canPair || this.#settlingPairing) return;
+  // A failed startup leaves the existing choices available while it retries.
+  // The user's choice takes ownership before any asynchronous preparation.
+  cancelRestore() {
+    if (this.snapshot.phase !== "unpaired") return;
+    this.#restoring = false;
+    this.#cancelRecovery();
+  }
+
+  // A manual choice during the scan invalidates its continuation, even if
+  // that choice has not finished resolving an address yet.
+  pauseRestore() {
+    const retry = this.#restoring;
+    this.cancelRestore();
+    const generation = this.#generation;
+    return (resume: boolean) => {
+      if (generation !== this.#generation || this.#closed || this.snapshot.phase !== "unpaired")
+        return false;
+      if (resume && retry) {
+        this.#restoring = retry;
+        void this.#recover();
+      }
+      return true;
+    };
+  }
+
+  restore(options: { pendingOnly?: boolean } = {}): Promise<void> {
+    if (!this.#canPair || this.#settlingPairing) return Promise.resolve();
     this.#lookup++;
+    this.#restoring = options.pendingOnly ? "pending" : true;
+    this.#retryDelay = 500;
     this.#update({ phase: "restoring", error: "" });
-    try {
-      const saved = await this.store.load();
-      this.#rememberPending(pendingIdentity(saved));
-      if (saved && !saved.records.length) {
-        this.#update({
-          phase: "unpaired",
-          error:
-            "A pairing identity is saved, but admission has not been recovered. Retry with a fresh pairing link to reuse this device. If you forget it, revoke its entry in the existing client first.",
-        });
-        return;
-      }
-      // A saved helper still requires an explicit Start.
-      if (options.pendingOnly) {
-        this.#update({ phase: "unpaired" });
-        return;
-      }
-      const device = await KeptDevice.open(this.store, Date.now(), DOMAIN);
-      if (this.#closed) return;
-      if (!device) {
-        this.#update({ phase: "unpaired" });
-        return;
-      }
-      await this.#attach(device);
-    } catch (error) {
-      // A locked Keychain or disconnected Node must never erase the identity.
-      this.#update({ phase: this.#remote ? "paired" : "unpaired", error: String(error) });
-    }
+    return this.#recover();
+  }
+
+  // Stop both the application retries and keywire's own timers. Closing a
+  // NetworkStore detaches its writers synchronously, before any storage wait.
+  suspend() {
+    this.#suspended = true;
+    if (this.#closed || this.#forgetting || (!this.#restoring && this.snapshot.phase !== "paired"))
+      return;
+    this.#cancelRecovery();
+    if (this.#network) void this.#disconnect().catch(() => {});
   }
 
   resume(): Promise<void> {
-    if (this.#closed || this.#resuming || this.#forgetting || this.snapshot.phase !== "paired")
-      return Promise.resolve();
-    const work = this.#resume().finally(() => {
-      this.#comingBack = undefined;
+    this.#suspended = false;
+    this.#retryDelay = 500;
+    return this.#recover();
+  }
+
+  // A foreground check never takes the client out of its settled state.
+  // A fresh wake can supersede a blocked restore, but not a manual attachment.
+  checkConnection(immediate = false) {
+    if (immediate) this.#suspended = false;
+    if (this.#closed || this.#forgetting || this.#suspended || this.#checking) return;
+    const network = this.#network;
+    if (!network) {
+      if (immediate && (!this.#attaching || this.#resuming)) void this.resume();
+      return;
+    }
+    if (this.#attaching || this.#resuming) return;
+
+    // A kept stream can go overdue before Remote.watch reports a transition.
+    const online: NodeStore[] = [];
+    for (const node of network.nodes.values()) {
+      const state = node.remote.state;
+      if (state === "connected") online.push(node);
+      if (node.connection.connected !== (state === "connected")) {
+        node.connection.setRemoteState(state);
+        immediate = true;
+      }
+    }
+    if (this.#network !== network) return;
+    if (online.length) this.#offlineSince = undefined;
+    else {
+      // Let ordinary redials run through a full interval and handshake.
+      const now = Date.now();
+      if (this.#offlineSince === undefined || now < this.#offlineSince) this.#offlineSince = now;
+      if (immediate || (network.nodes.size && now - this.#offlineSince >= 50_000))
+        void this.resume();
+      return;
+    }
+    if (!immediate) return;
+
+    const check = new AbortController();
+    this.#checking = check;
+    const active = network.activeNode();
+    if (active && !online.includes(active)) this.#redial(active, check.signal);
+
+    const peers = () => new Map(network.transport.peers?.().map((peer) => [hex(peer.key), peer]));
+    const before = peers();
+    const probes = online.map(async (node) => {
+      const peer = before.get(node.key);
+      const path = this.#dialers?.to(node.key, peer);
+      const answered = await within((sig) => network.transport.syncRoster(node.noiseKey, sig), {
+        ms: 3000,
+        signal: check.signal,
+      }).then(
+        () => true,
+        () => false,
+      );
+      return { node, path, answered };
     });
-    this.#comingBack = work;
-    this.#changing = work;
+    void Promise.all(probes)
+      .then((answers) => {
+        if (check.signal.aborted || this.#network !== network) return;
+        const current = peers();
+        const silent = answers.filter(({ node, path, answered }) => {
+          if (answered || network.node(node.key) !== node) return false;
+          const peer = current.get(node.key);
+          if (peer?.since !== before.get(node.key)?.since) return false;
+          return path === this.#dialers?.to(node.key, peer);
+        });
+        if (
+          silent.length === online.length &&
+          ![...network.nodes.values()].some(
+            (node) => !online.includes(node) && node.remote.state === "connected",
+          )
+        ) {
+          void this.resume();
+          return;
+        }
+        for (const { node, path } of silent) {
+          path?.goAway();
+          // Let keywire process wentAway before asking for a new path.
+          if (node.active) queueMicrotask(() => this.#redial(node, check.signal));
+        }
+      })
+      .finally(() => {
+        if (this.#checking === check) this.#checking = undefined;
+      });
+  }
+
+  #redial(node: NodeStore, signal?: AbortSignal) {
+    const network = this.#network;
+    if (this.#closed || !network || network.activeNode() !== node || signal?.aborted) return;
+    if (this.#device && node.key === hex(this.#device.node)) this.#stopReconnect?.retry();
+    void within((sig) => network.transport.ready(node.noiseKey, sig), {
+      ms: 10_000,
+      signal,
+    }).catch(() => {});
+  }
+
+  #cancelRecovery() {
+    ++this.#generation;
+    clearTimeout(this.#retry);
+    this.#retry = undefined;
+    this.#checking?.abort();
+    this.#checking = undefined;
+    this.#resuming?.abort();
+    this.#resuming = undefined;
+    this.#comingBack = undefined;
+    this.#attaching = false;
+    this.#offlineSince = undefined;
+  }
+
+  #recover(): Promise<void> {
+    if (
+      this.#closed ||
+      this.#suspended ||
+      this.#forgetting ||
+      (!this.#restoring && this.snapshot.phase !== "paired")
+    )
+      return Promise.resolve();
+    this.#cancelRecovery();
+    if (this.snapshot.phase === "paired") this.#pairingVersion++;
+    const generation = this.#generation;
+    this.#resuming = new AbortController();
+    const work = this.#resume(generation, this.#resuming.signal).finally(() => {
+      if (generation !== this.#generation) return;
+      this.#resuming = undefined;
+      this.#comingBack = undefined;
+      this.#update({});
+    });
+    if (generation === this.#generation) {
+      this.#comingBack = work;
+      this.#changing = work;
+    }
     return work;
   }
 
@@ -1010,66 +1218,108 @@ export class NativeClient {
     });
   }
 
-  async #resume(): Promise<void> {
-    this.#resuming = true;
-    this.#pairingVersion++;
-    const generation = ++this.#generation;
-    try {
-      this.#together(() => {
-        // A refusal may already be on a handle that release is about to discard.
-        for (const node of this.#network?.nodes.values() ?? []) node.checkAccess();
-        this.#hours?.checkAccess();
-        const error = this.#currentSubscriptionError();
-        if (error) this.#invalidateOpenSession(String(error));
-        else if (!this.#activeNode?.sessions.closed) {
-          this.#resumeSelected = this.snapshot.selected;
-          this.#historySyncing = Boolean(this.snapshot.selected);
-          this.#liveSyncing = Boolean(this.snapshot.selected);
-        }
-        this.#update({ connected: false });
+  async #disconnect(signal?: AbortSignal) {
+    this.#together(() => {
+      // A refusal may already be on a handle that release is about to discard.
+      for (const node of this.#network?.nodes.values() ?? []) node.checkAccess();
+      this.#hours?.checkAccess();
+      const error = this.#currentSubscriptionError();
+      if (error) this.#invalidateOpenSession(String(error));
+      else if (
+        this.#activeNode &&
+        !this.#activeNode.sessions.closed &&
+        !this.snapshot.sessionInvalidated
+      ) {
+        this.#resumeSelected = this.snapshot.selected;
+        if (this.snapshot.selected) this.#handoff.restart();
+      }
+      this.#update({
+        connected: false,
+        sessionsReady: false,
+        topology: this.snapshot.topology.map((machine) => ({
+          ...machine,
+          connection: "connecting" as const,
+        })),
       });
-      await this.#release(true);
-      if (this.#closed || generation !== this.#generation) return;
-      const saved = await this.store.load();
-      if (this.#closed || generation !== this.#generation) return;
+    });
+    if (!signal?.aborted) await this.#release(true, signal);
+  }
+
+  #checkPairingKey(key?: Uint8Array) {
+    if (!key || !this.snapshot.ownKey || hex(key) === this.snapshot.ownKey) return;
+    // The old screen can survive a failed attachment to a replacement identity.
+    if (!this.#unconfirmedPairing) this.#pairingVersion++;
+    this.#unconfirmedPairing = true;
+  }
+
+  async #resume(generation: number, signal: AbortSignal) {
+    const step = { ms: 10_000, signal };
+    try {
+      if (this.#network) await this.#disconnect(signal);
+      if (generation !== this.#generation) return;
+      const saved = await within(() => this.store.load(), step);
+      if (generation !== this.#generation) return;
       this.#rememberPending(pendingIdentity(saved));
+      this.#checkPairingKey(saved?.device?.sealed?.publicKey);
       if (saved && !saved.records.length) {
+        this.#restoring = false;
         this.#clearPairing({
           error:
             "A pairing identity is saved, but admission has not been recovered. Retry with a fresh pairing link to reuse this device. If you forget it, revoke its entry in the existing client first.",
         });
+        void this.sidebarSeen.clear();
         return;
       }
-      const device = await KeptDevice.open(this.store, Date.now(), DOMAIN);
-      if (this.#closed || generation !== this.#generation) return;
+      if (this.#restoring === "pending") {
+        this.#restoring = false;
+        this.#update({ phase: "unpaired" });
+        return;
+      }
+      const device = await within(() => KeptDevice.open(this.store, Date.now(), DOMAIN), step);
+      if (generation !== this.#generation) return;
       if (!device) {
-        this.#clearPairing({
-          error: "Saved pairing is unavailable. Pair with your Node again.",
-        });
+        const startup = this.#restoring;
+        this.#restoring = false;
+        if (startup) {
+          this.plugins.clearAll();
+          this.#update({ phase: "unpaired", error: "" });
+        } else {
+          this.#clearPairing({ error: "Saved pairing is unavailable. Pair with your Node again." });
+          void this.sidebarSeen.clear();
+        }
         return;
       }
-      await this.#attach(device);
+      this.#checkPairingKey(device.keypair?.publicKey);
+      await this.#attach(device, signal);
+      if (generation !== this.#generation) return;
+      this.#restoring = false;
+      this.#retryDelay = 500;
     } catch (error) {
-      if (this.#closed || generation !== this.#generation) return;
-      // The roster is watched once a connection took over from the one before.
-      if (!this.#unwatchRoster) await this.#letGo();
-      if (this.#closed || generation !== this.#generation) return;
-      this.#update({ error: String(error) });
-    } finally {
-      this.#resuming = false;
-      if (!this.#closed) this.#update({});
+      if (generation !== this.#generation) return;
+      // Even a partially installed connection must stop before the next read.
+      this.#letGo();
+      if (generation !== this.#generation) return;
+      this.#retry = setTimeout(() => {
+        if (generation === this.#generation) void this.#recover();
+      }, this.#retryDelay);
+      this.#retryDelay = Math.min(30_000, this.#retryDelay * 2);
+      this.#retryError = String(error);
+      this.#update({
+        ...(this.#restoring ? { phase: "unpaired" as const } : {}),
+        error: this.#retryError,
+      });
     }
   }
 
   /** No connection came: what is shown stays, as of Nodes out of reach. */
-  async #letGo() {
-    await this.#release(true).catch(() => {});
+  #letGo() {
+    if (this.#network) void this.#disconnect().catch(() => {});
     // An unsuccessful open leaves only the plain snapshot, never a closed
     // NetworkStore or the transport and remotes it would still reach.
     this.#left = undefined;
     if (this.#closed) return;
     this.#emitNetwork();
-    this.#historySyncing = this.#liveSyncing = false;
+    this.#handoff.clear();
     this.#update({
       connected: false,
       loadingHistory: false,
@@ -1080,13 +1330,24 @@ export class NativeClient {
     });
   }
 
-  async #attach(device: KeptDevice) {
+  async #attach(device: KeptDevice, signal?: AbortSignal) {
+    const generation = this.#generation;
     this.#attaching = true;
     try {
-      await this.#connect(device);
+      const listing = device.keypair && discoveringOutboxes(hex(device.keypair.publicKey), signal);
+      if (listing) {
+        await listing;
+        if (generation !== this.#generation || this.#closed) return;
+      }
+      await this.#connect(device, generation, signal);
+      if (this.#suspended && generation === this.#generation) this.suspend();
+    } catch (error) {
+      if (generation === this.#generation) throw error;
     } finally {
-      this.#attaching = false;
-      if (!this.#closed) this.#update({});
+      if (generation === this.#generation) {
+        this.#attaching = false;
+        this.#update({});
+      }
     }
   }
 
@@ -1184,6 +1445,7 @@ export class NativeClient {
       cached.resource === resource &&
       cached.name === name &&
       cached.sessions === sessions &&
+      cached.sessionsReady === node.sessions.synced &&
       cached.projects === projects &&
       cached.requests === requests
     ) {
@@ -1194,6 +1456,7 @@ export class NativeClient {
       resource,
       name,
       sessions,
+      sessionsReady: node.sessions.synced,
       projects,
       requests,
     };
@@ -1216,6 +1479,24 @@ export class NativeClient {
       out.push(this.#sidebarNodeFor(node));
     }
     return out;
+  }
+
+  #projectMachines(
+    base: readonly { node: string; name: string; offline?: boolean }[] = this.snapshot.machines,
+  ): readonly { node: string; name: string; offline?: boolean }[] {
+    const network = this.#network;
+    if (!network) return base;
+    const byResource = new Map<string, boolean>();
+    for (const key of network.nodeKeys) {
+      const node = network.node(key);
+      if (!node || node.closed || !node.connection.resourceId) continue;
+      byResource.set(node.connection.resourceId, !node.connection.connected);
+    }
+    return base.map((m) => ({
+      node: m.node,
+      name: m.name,
+      ...(byResource.get(m.node) ? { offline: true } : {}),
+    }));
   }
 
   #projectTopology(): TopologyMachine[] {
@@ -1380,6 +1661,10 @@ export class NativeClient {
       // Keep the same Node's snapshot until each collection reports back.
       ...(keepHours && !this.#left
         ? {
+            sessions: this.snapshot.sessions,
+            projects: this.snapshot.projects,
+            requests: this.snapshot.requests,
+            unsent: this.snapshot.unsent,
             agents: this.snapshot.agents,
             providers: this.snapshot.providers,
             limits: this.snapshot.limits,
@@ -1401,46 +1686,69 @@ export class NativeClient {
     };
   }
 
-  async #connect(device: KeptDevice) {
+  async #connect(device: KeptDevice, generation: number, signal?: AbortSignal) {
     if (this.snapshot.networkId && this.snapshot.networkId !== hex(device.network)) {
       this.#clearPairing();
     }
     const preferredKey = hex(this.#selectedNode ?? device.node);
     const pairing = this.#pairing;
-    const state = await State.open(nativeStateOptions);
+    const networkName = device.roster.networkName() || "Network";
+    const state = await within(() => State.open(nativeStateOptions), {
+      ms: 10_000,
+      signal,
+      release: (late) => late.close(),
+    });
+    if (generation !== this.#generation || this.#closed || pairing?.signal.aborted) {
+      void state.close().catch(() => {});
+      if (!this.#closed && pairing?.signal.aborted) throw new Error("Pairing cancelled");
+      return;
+    }
     const rawNode = state.node.bind(state);
     state.node = (key) => {
       const remote = rawNode(key);
       guardWrites(remote);
       return remote;
     };
-    if (this.#closed || pairing?.signal.aborted) {
-      await state.close();
-      if (!this.#closed) throw new Error("Pairing cancelled");
-      return;
-    }
-    const transport = device.client({
-      app: "vandra",
-      extensions: [state.extension()],
-      events: null,
-      dialers: {
-        rtc: async () => {
-          throw new Error("RTC is unavailable in the native preview");
+    const dialers = new NodeDialers();
+    let transport: ReturnType<KeptDevice["client"]>;
+    try {
+      transport = device.client({
+        app: "vandra",
+        extensions: [state.extension()],
+        events: null,
+        dialers,
+        onError: (error) => {
+          if (generation === this.#generation && this.#network?.state === state)
+            this.#update({ error: String(error) });
         },
-      },
-      onError: (error) => this.#update({ error: String(error) }),
-    });
+      });
+    } catch (error) {
+      void state.close().catch(() => {});
+      throw error;
+    }
 
     const ownKey = hex(device.keypair.publicKey);
     const networkId = hex(device.network);
+    if (this.snapshot.ownKey !== ownKey || this.snapshot.networkId !== networkId)
+      this.#pendingRemovals.clear();
+    const interrupted = [...this.#pendingRemovals.keys()];
+    if (this.snapshot.ownKey && this.snapshot.ownKey !== ownKey)
+      this.accountSwitches.prune(() => false);
+    this.plugins.bindIdentity(networkId, ownKey);
     this.#sessionCache.clearOtherNetworks(networkId);
-    const admission = this.#admission;
-    const recoverRemoved = async (texts: ReadonlyMap<string, string>) => {
-      await this.drafts.loaded;
-      if (admission !== this.#admission || this.#forgetting) return false;
+    this.sidebarSeen.clearOtherNetworks(networkId);
+    const current = (): boolean => !this.#closed && !this.#forgetting && this.#network === network;
+    const reportRemoval = (error: unknown) => {
+      if (current()) this.#update({ error: String(error) });
+    };
+    const recoverRemoved = async (texts: ReadonlyMap<string, string>, signal?: AbortSignal) => {
       const draft = `${networkId}/${NEW_DRAFT}`;
-      return this.drafts.recover(draft, texts, (text) =>
-        recoverDraft(this.drafts, draft, [{ text }]),
+      return this.drafts.recover(
+        draft,
+        texts,
+        (text) => recoverDraft(this.drafts, draft, [{ text }]),
+        current,
+        signal,
       );
     };
     const network = new NetworkStore({
@@ -1448,9 +1756,9 @@ export class NativeClient {
       transport,
       decoding: this.#decoding,
       networkId,
-      networkName: device.roster.networkName() || "Network",
+      networkName,
       ownKey,
-      recoverRemoved: { save: recoverRemoved, stored: () => this.drafts.recovered() },
+      recoverRemoved: { current, save: recoverRemoved, stored: () => this.drafts.recovered() },
       activeGraceMs: this.#activeGraceMs,
       held: this.#left?.networkId === networkId ? this.#left : undefined,
       onBaseData: (node, kind) => {
@@ -1480,6 +1788,8 @@ export class NativeClient {
         } else {
           this.#update({ sidebarNodes: this.#projectSidebarNodes() });
         }
+        if (kind === "sessions" && node.sessions.closed)
+          this.sidebarSeen.clearNode(networkId, node.key);
       },
       onActiveData: (node, kind) => {
         if (this.#network !== network) return;
@@ -1501,6 +1811,9 @@ export class NativeClient {
         if (node.key === network.activeNodeId) {
           if (changed.has("connected")) {
             update.connected = node.connection.connected;
+            // Reusing the handles need not produce a history reset before
+            // the new live stream announces that it is empty.
+            if (!update.connected && this.snapshot.selected) this.#handoff.restart();
             this.#media?.setConnected(update.connected);
             if (node.connection.connected) update.error = node.outboxLate;
             else if (this.#transcript.loading) {
@@ -1518,11 +1831,13 @@ export class NativeClient {
         }
         if (
           changed.has("connection") ||
+          changed.has("connected") ||
           changed.has("route") ||
           changed.has("name") ||
           changed.has("os")
         ) {
           update.topology = this.#projectTopology();
+          update.machines = this.#projectMachines();
         }
         if (Object.keys(update).length > 0) this.#update(update);
         if (
@@ -1532,6 +1847,7 @@ export class NativeClient {
           this.#resumeSelected
         ) {
           queueMicrotask(() => {
+            if (this.#network !== network || node !== network.activeNode()) return;
             const selected = this.#resumeSelected;
             if (selected && !this.#closed && this.snapshot.connected) this.#open(selected, true);
           });
@@ -1543,18 +1859,21 @@ export class NativeClient {
       },
       onOutboxError: (node, error) => {
         if (this.#network !== network || node.key !== network.activeNodeId) return;
-        this.#update({ error: String(error) });
+        if (error || this.snapshot.error === node.outboxLate)
+          this.#update({ error: String(error) });
       },
       onNodeRemoved: (node) => {
         this.bridges.remove(node.connection.resourceId);
         this.#keptSidebarNodes.delete(node.key);
         this.#sidebarCache.delete(node.key);
         this.#sessionCache.clearNode(networkId, node.key);
+        this.sidebarSeen.clearNode(networkId, node.key);
       },
       onSessionsRemoved: (node, ids) => {
         if (this.#network !== network) return;
         for (const removedId of ids) {
           this.#sessionCache.delete(networkId, node.key, removedId);
+          if (node.sessions.allDecoded) this.sidebarSeen.delete(networkId, node.key, removedId);
           if (node.key === network.activeNodeId && this.snapshot.selected === removedId) {
             this.#invalidateOpenSession("This conversation is no longer available.");
           }
@@ -1563,6 +1882,7 @@ export class NativeClient {
     });
 
     this.#network = network;
+    this.#dialers = dialers;
     this.#device = device;
     this.#pairingVersion++;
     this.mentions.attachNetwork(network);
@@ -1575,15 +1895,16 @@ export class NativeClient {
     const stopStanding = device.watch?.(({ standing }) => {
       if (awaitingRoster && standing === "expired") return;
       if (standing === "ok" || this.#network !== network || this.#forgetting) return;
-      this.#generation++;
+      this.#restoring = false;
+      this.#cancelRecovery();
       void this.drafts.clear().catch(() => {
         console.warn("Revoked drafts could not be removed from storage.");
       });
-      const nodes = network.nodeKeys;
+      const nodes = [...network.nodeKeys, hex(device.node), ...this.#pendingRemovals.keys()];
       void this.#release().catch(() => {});
-      for (const key of new Set([...nodes, ...unclearedNodes(ownKey)]))
-        void clearOutboxStorage(ownKey, key);
+      void discardOutboxes(ownKey, nodes);
       this.#clearPairing({ error: "Access to this Network has ended." });
+      void this.sidebarSeen.clear();
     });
     awaitingRoster = false;
     if (this.#network !== network) {
@@ -1639,23 +1960,39 @@ export class NativeClient {
         // including nodes removed while disconnected before this NetworkStore existed.
         this.#sessionCache.pruneNodes(networkId, presentKeys);
         if (!initialFallback) {
+          this.sidebarSeen.pruneNodes(networkId, presentKeys);
           this.networkSettings.pruneNodes(presentKeys);
           this.exits.pruneNodes(presentKeys);
           this.sharing.pruneNodes(presentKeys);
         }
-        const queued = localSendsFor(this).prune(
-          (network, node) => network === networkId && presentKeys.has(node),
-        );
         if (!initialFallback) {
+          const present = (network: string, node: string) =>
+            network === networkId && presentKeys.has(node);
+          this.accountSwitches.prune(present);
           const removed = new Set(removedKeys);
+          // A returning Node reads its own checkpoint when opening its outbox.
+          for (const key of interrupted) {
+            if (presentKeys.has(key)) this.#pendingRemovals.delete(key);
+            else removed.add(key);
+          }
+          interrupted.length = 0;
           // On reconnect the new NetworkStore has never seen the departed Nodes.
           if (!prevActiveId && this.snapshot.ownKey === ownKey)
             for (const { id } of previous) if (!presentKeys.has(id)) removed.add(id);
+          const queued = localSendsFor(this).prune(
+            present,
+            (network, node) => network === networkId && removed.has(node),
+          );
           for (const key of removed) {
-            void clearOutboxStorage(ownKey, key, {
+            const clearing = clearOutboxStorage(ownKey, key, {
+              current,
               save: recoverRemoved,
               queued: queued.filter((row) => row.network === networkId && row.node === key),
             });
+            this.#pendingRemovals.set(key, clearing);
+            void clearing.then(() => {
+              if (this.#pendingRemovals.get(key) === clearing) this.#pendingRemovals.delete(key);
+            }, reportRemoval);
           }
         }
         // A fallback Node does not establish that other Nodes have left.
@@ -1686,10 +2023,12 @@ export class NativeClient {
           this.#attachSubclients(active, device);
           moved = true;
         }
-        const machines = rawOwners.flatMap((entry) => {
-          const admitted = device.roster.admitted(entry.noiseKey, nowMs);
-          return admitted ? [{ node: hex(entry.nodeId), name: admitted.name }] : [];
-        });
+        const machines = this.#projectMachines(
+          rawOwners.flatMap((entry) => {
+            const admitted = device.roster.admitted(entry.noiseKey, nowMs);
+            return admitted ? [{ node: hex(entry.nodeId), name: admitted.name }] : [];
+          }),
+        );
         this.#update({
           ...(changed
             ? sameNode
@@ -1709,11 +2048,18 @@ export class NativeClient {
     };
 
     reconcileRoster();
+    if (this.#network !== network) return;
     this.#left = undefined;
     this.#emitNetwork();
+    if (this.#network !== network) return;
 
-    this.#unwatchRoster = device.watchRoster(reconcileRoster);
-    this.#unwatchPeers = transport.watch((peers) => {
+    const stopRoster = device.watchRoster(reconcileRoster);
+    if (this.#network !== network || generation !== this.#generation) {
+      stopRoster();
+      return;
+    }
+    this.#unwatchRoster = stopRoster;
+    const stopPeers = transport.watch((peers) => {
       if (this.#network !== network) return;
       const info: PeerLinkInfo[] = peers.map((peer) => ({
         key: hex(peer.key),
@@ -1727,22 +2073,17 @@ export class NativeClient {
       }));
       network.updatePeers(info);
     });
-
-    this.#update({ phase: "paired", code: "" });
-
-    const active = network.activeNode();
-    if (active && !this.#forgetting) {
-      try {
-        await active.ensureOutbox();
-        if (this.#network === network && network.activeNodeId === active.key) {
-          this.#update({ unsent: active.unsent });
-        }
-      } catch (error) {
-        if (this.#network === network && network.activeNodeId === active.key) {
-          this.#update({ error: String(error) });
-        }
-      }
+    if (this.#network !== network || generation !== this.#generation) {
+      stopPeers();
+      return;
     }
+    this.#unwatchPeers = stopPeers;
+
+    this.#restoring = false;
+    // A subscription refusal discovered on the way out still applies.
+    const recovered = this.snapshot.error === this.#retryError;
+    this.#retryError = undefined;
+    this.#update({ phase: "paired", code: "", ...(recovered ? { error: "" } : {}) });
 
     if (device.url && this.#network === network && !pairing?.signal.aborted) {
       this.#stopReconnect = reconnectEndpoint(
@@ -1771,6 +2112,13 @@ export class NativeClient {
   // are allowed on the connected Node.
   writesFor(ops?: readonly string[]): Writes {
     return this.#guard ? this.#guard.status(ops) : (this.snapshot.writes ?? "checking");
+  }
+
+  remoteForNode(networkId: string, nodeId: string): Remote | undefined {
+    if (!networkId || networkId !== this.snapshot.networkId) return undefined;
+    const entry = this.#network?.node(nodeId);
+    if (!entry || entry.closed) return undefined;
+    return entry.remote;
   }
 
   async selectNode(key: string, sessionId?: string): Promise<void> {
@@ -1821,6 +2169,7 @@ export class NativeClient {
               selected: "",
               queued: undefined,
               queueEntries: undefined,
+              queueStarting: undefined,
               sent: undefined,
               items: [],
               moreHistory: false,
@@ -1835,6 +2184,8 @@ export class NativeClient {
         this.#open(sessionId, false, true);
       }
     });
+    // A draining subscription can still report connected with no path for new streams.
+    if (!network.transport.peers?.().some((peer) => hex(peer.key) === key)) this.#redial(target);
     // After the switch is told: it reads whether the new Node is connected.
     if (this.#wantsUsage) this.watchUsage(true);
   }
@@ -1847,11 +2198,12 @@ export class NativeClient {
       throw new Error("The saved pairing changed. Check the device list before trying again.");
     if (this.#forgetting) throw new Error("This Network is being forgotten.");
     this.#forgetting = true;
-    this.#generation++;
+    this.#cancelRecovery();
     this.#sessionCache.clear();
     this.cancelPairing();
     const outboxes: Outbox[] = [];
-    const knownNodes = new Set<string>();
+    const knownNodes = new Set(this.#pendingRemovals.keys());
+    const confirmedKey = this.snapshot.ownKey || this.#pendingIdentity.split("/")[2];
     let ownKey = this.#network?.ownKey || this.snapshot.ownKey;
     const collectKnown = () => {
       if (this.#network) {
@@ -1898,32 +2250,34 @@ export class NativeClient {
         }
       }
       await this.#release();
-      for (const box of outboxes) {
-        await box.drain();
-      }
+      await within(
+        Promise.all([this.drafts.settled(), ...outboxes.map((box) => box.drain())]),
+        "Messages are still being stored. The Network was not forgotten. Try again shortly.",
+      );
       const [primary, ...rest] = outboxes;
-      await forgetPairing(this.store, primary, this.drafts);
+      await forgetPairing(
+        { clear: () => this.store.clear(confirmedKey || ownKey) },
+        primary,
+        this.drafts,
+      );
       this.#rememberPending("");
+      await within(this.sidebarSeen.clear(), { ms: STORE_TIMEOUT_MS }).catch(() => {});
       for (const extra of rest) {
         await extra.clear().catch(() => {});
       }
       for (const box of outboxes) {
         await box.drain();
       }
-      if (ownKey) {
-        for (const nodeKey of unclearedNodes(ownKey)) knownNodes.add(nodeKey);
-        for (const nodeKey of knownNodes) {
-          await clearOutboxStorage(ownKey, nodeKey);
-        }
-      }
+      if (ownKey) await discardOutboxes(ownKey, knownNodes);
     } catch (cause) {
       this.#forgetting = false;
       if (this.snapshot.phase === "unpaired" || this.snapshot.phase === "restoring")
         this.#update({ error: String(cause) });
-      void this.resume();
+      if (!this.#suspended) void this.resume();
       throw cause;
     }
     this.#forgetting = false;
+    this.#restoring = false;
     this.#clearPairing();
   }
 
@@ -1959,6 +2313,9 @@ export class NativeClient {
   }
 
   #clearPairing(override?: Partial<Snapshot>) {
+    this.#pendingRemovals.clear();
+    this.plugins.clearAll();
+    this.#retryError = undefined;
     this.#dropLocalState();
     this.#attachSubclients(undefined, undefined);
     this.#lastHours = undefined;
@@ -1998,6 +2355,7 @@ export class NativeClient {
       projectDefaults: new Map(),
       turnRecords: [],
       turnsReady: true,
+      replyHistoryReady: false,
       itemOffsets: new Map(),
       transcriptEpoch: new Uint8Array(),
       transcriptBase: 0n,
@@ -2035,6 +2393,7 @@ export class NativeClient {
       selected: "",
       queued: undefined,
       queueEntries: undefined,
+      queueStarting: undefined,
       sent: undefined,
       items: [],
       unsent: [],
@@ -2049,6 +2408,8 @@ export class NativeClient {
 
   cancelPairing() {
     this.#lookup++;
+    // Forget needs the bounded read to verify the already confirmed device.
+    if (!this.#forgetting || !this.#pairing) this.#identityRead?.abort();
     this.#pairing?.abort();
   }
 
@@ -2259,6 +2620,8 @@ export class NativeClient {
     originNode?: string,
     originSession?: string,
   ): Promise<void> {
+    if (this.snapshot.queueEntries?.some((entry) => entry.id === id && !canEditQueued(entry)))
+      throw new Error("This queued message cannot be edited.");
     if (new TextEncoder().encode(text).length > 64 * 1024)
       throw new Error("Write a message of at most 64 KiB.");
     if (originNode !== undefined && originNode !== this.snapshot.nodeId)
@@ -2824,6 +3187,29 @@ export class NativeClient {
     this.#logErrorTimer = undefined;
   }
 
+  // Sample once for the view and again at dispatch, since a turn may still
+  // be decoding between notifications. A settled empty mirror is valid.
+  get replyHistoryReady(): boolean {
+    const s = this.snapshot;
+    if (!s.selected || s.sessionInvalidated) return false;
+    if (!s.connected) return s.replyHistoryReady;
+    const turns = this.#turns;
+    const latest = this.#activeNode?.sessions.get(s.selected)?.turns;
+    return Boolean(
+      !this.#handoff.syncing &&
+        s.turnsReady &&
+        turns?.isSettled() &&
+        !turns.failed.size &&
+        turns.mirror.live !== false &&
+        this.#queue?.synced &&
+        this.#queue.live !== false &&
+        !this.#queue.error &&
+        !this.#currentSubscriptionError() &&
+        (!latest || turns.entries.has(turnId(latest))) &&
+        s.sent?.every((r) => !r.turn || turns.entries.has(r.turn)),
+    );
+  }
+
   #currentSubscriptionError(): unknown {
     const queueError = this.#queue?.error;
     return (
@@ -2851,11 +3237,12 @@ export class NativeClient {
     this.#downloadNodeKey = "";
     this.#media?.close(retainMedia);
     this.#media = undefined;
-    this.#liveSyncing = false;
-    this.#historySyncing = false;
+    this.#mediaGeneration++;
+    this.#handoff.clear();
   }
 
   #saveCurrentSession() {
+    localSendsFor(this).leaving(this.snapshot);
     const sessionId = this.snapshot.selected;
     const networkId = this.snapshot.networkId;
     const nodeKey = this.snapshot.nodeId;
@@ -2870,6 +3257,7 @@ export class NativeClient {
       this.#sessionCache.delete(networkId, nodeKey, sessionId);
       this.#media?.close(false);
       this.#media = undefined;
+      this.#mediaGeneration++;
       this.#transcript = new Transcript();
       this.#turnRecords = [];
       this.#turnsSynced = false;
@@ -2882,6 +3270,7 @@ export class NativeClient {
       this.#transcript.epoch.length > 0 ||
       this.#turnRecords.length > 0 ||
       this.#liveItems.length > 0 ||
+      !!this.snapshot.queueStarting ||
       (this.snapshot.queueEntries?.length ?? 0) > 0 ||
       (this.snapshot.sent?.length ?? 0) > 0;
     if (!hasContent) return;
@@ -2890,6 +3279,7 @@ export class NativeClient {
     if (media) {
       media.close(true);
       this.#media = undefined;
+      this.#mediaGeneration++;
     }
     this.#sessionCache.put({
       networkId,
@@ -2902,6 +3292,7 @@ export class NativeClient {
       media,
       queued: this.snapshot.queued,
       queueEntries: this.snapshot.queueEntries,
+      queueStarting: this.snapshot.queueStarting,
       sent: this.snapshot.sent,
       scrollPosition: this.#currentScrollPosition,
     });
@@ -2930,6 +3321,7 @@ export class NativeClient {
       selected: "",
       queued: undefined,
       queueEntries: undefined,
+      queueStarting: undefined,
       sent: undefined,
       items: [],
       moreHistory: false,
@@ -2957,6 +3349,7 @@ export class NativeClient {
       sessionInvalidated: true,
       queued: undefined,
       queueEntries: undefined,
+      queueStarting: undefined,
       sent: undefined,
       items: [],
       moreHistory: false,
@@ -3038,34 +3431,24 @@ export class NativeClient {
     const openSeq = this.#openSeq;
 
     let heldMedia = retainedMedia;
-    let heldLive: Item[] | undefined = again ? this.#liveItems : undefined;
-    let cachedSent: readonly SentMessage[] | undefined;
-    let cachedQueued: number | undefined;
-    let cachedQueueEntries: readonly QueuedMessage[] | undefined;
-    let fromCache = false;
-
+    let cached: CachedSession | undefined;
     if (!again) {
       if (id && networkId && nodeKey) {
         if (node?.sessions.synced && !node.sessions.get(id)) {
           this.#sessionCache.delete(networkId, nodeKey, id);
         } else {
-          const cached = this.#sessionCache.take(networkId, nodeKey, id);
+          cached = this.#sessionCache.take(networkId, nodeKey, id);
           if (cached) {
-            fromCache = true;
             this.#transcript = cached.transcript;
             this.#turnRecords = cached.turnRecords;
             this.#turnsSynced = cached.turnsSynced;
             this.#liveItems = cached.liveItems;
-            heldLive = cached.liveItems.length > 0 ? cached.liveItems : undefined;
             heldMedia = cached.media;
-            cachedSent = cached.sent;
-            cachedQueued = cached.queued;
-            cachedQueueEntries = cached.queueEntries;
             this.#currentScrollPosition = cached.scrollPosition;
           }
         }
       }
-      if (!fromCache) {
+      if (!cached) {
         this.#transcript = new Transcript();
         this.#turnRecords = [];
         this.#turnsSynced = false;
@@ -3076,58 +3459,55 @@ export class NativeClient {
       this.#transcript.cancelLoad();
     }
 
-    let from = again || fromCache ? this.#transcript.next : undefined;
+    const keepUntilSynced = again || Boolean(cached);
+    let from = keepUntilSynced ? this.#transcript.next : undefined;
     let needsResetOnFirstEntries = Boolean(
-      (again || fromCache) &&
+      keepUntilSynced &&
         !from &&
         (this.#transcript.length > 0 || this.#transcript.epoch.length > 0),
     );
-    let toldLive: Item[] = [];
-    this.#liveSyncing = Boolean(id);
-    this.#historySyncing = Boolean(id);
+    const live = this.#handoff;
+    if (id) live.restart();
 
-    const initialItems = again || fromCache ? this.#transcript.items(this.#liveItems) : [];
+    const initialItems = keepUntilSynced ? this.#transcript.items(this.#liveItems) : [];
 
-    if (!node || !remote) {
-      if (id) {
-        this.#resumeSelected = id;
-        if (heldMedia || initialItems.length) {
-          this.#media = new TranscriptMedia(offlineMediaRemote, undefined, heldMedia);
-          this.#refreshMedia(initialItems);
-        }
+    const lockedGen = node?.generation;
+    if (node && remote) {
+      this.#media = new TranscriptMedia(remote, undefined, heldMedia);
+      this.#mediaGeneration++;
+      this.#media.setConnected(node.connection.connected);
+      if (keepUntilSynced) this.#refreshMedia(initialItems);
+      this.#download = new FileDownload(remote);
+      this.#downloadNodeKey = node.key;
+    } else if (id) {
+      this.#resumeSelected = id;
+      if (heldMedia || initialItems.length) {
+        this.#media = new TranscriptMedia(offlineMediaRemote, undefined, heldMedia);
+        this.#mediaGeneration++;
+        this.#refreshMedia(initialItems);
       }
-      this.#update({
-        selected: id,
-        sessionInvalidated: false,
-        ...(again
-          ? {}
-          : fromCache
-            ? {
-                queued: cachedQueued,
-                queueEntries: cachedQueueEntries,
-                sent: cachedSent,
-                items: initialItems,
-                moreHistory: this.#transcript.more,
-                historyLimited: this.#transcript.limited,
-                scrollPosition: this.#currentScrollPosition,
-              }
-            : {
-                queued: undefined,
-                queueEntries: undefined,
-                sent: undefined,
-                items: [],
-                moreHistory: false,
-                historyLimited: false,
-                scrollPosition: undefined,
-              }),
-        loadingHistory: false,
-        error: again ? (node?.outboxLate ?? "") : "",
-      });
-      return;
     }
 
+    // A cached display does not establish readiness for a newly opened scope.
+    this.#update({
+      selected: id,
+      replyHistoryReady: again && this.snapshot.replyHistoryReady,
+      sessionInvalidated: false,
+      ...(!again && {
+        queued: cached?.queued,
+        queueEntries: cached?.queueEntries,
+        queueStarting: cached?.queueStarting,
+        sent: cached?.sent,
+        items: initialItems,
+        moreHistory: this.#transcript.more,
+        historyLimited: this.#transcript.limited,
+        scrollPosition: this.#currentScrollPosition,
+      }),
+      loadingHistory: false,
+      error: again ? (node?.outboxLate ?? "") : "",
+    });
+    if (!node || !remote) return;
     const lockedNode = node;
-    const lockedGen = node.generation;
     const isCurrent = () =>
       !this.#closed &&
       this.#openSeq === openSeq &&
@@ -3136,49 +3516,22 @@ export class NativeClient {
       this.#activeNode?.key === lockedNode.key &&
       (this.#gathered?.selected ?? this.snapshot.selected) === id;
 
-    this.#media = new TranscriptMedia(remote, undefined, heldMedia);
-    this.#media.setConnected(node.connection.connected);
-    if (again || fromCache) this.#refreshMedia(initialItems);
-    this.#download = new FileDownload(remote);
-    this.#downloadNodeKey = lockedNode.key;
-
-    this.#update({
-      selected: id,
-      sessionInvalidated: false,
-      ...(again
-        ? {}
-        : fromCache
-          ? {
-              queued: cachedQueued,
-              queueEntries: cachedQueueEntries,
-              sent: cachedSent,
-              items: initialItems,
-              moreHistory: this.#transcript.more,
-              historyLimited: this.#transcript.limited,
-              scrollPosition: this.#currentScrollPosition,
-            }
-          : {
-              queued: undefined,
-              queueEntries: undefined,
-              sent: undefined,
-              items: [],
-              moreHistory: false,
-              historyLimited: false,
-              scrollPosition: undefined,
-            }),
-      loadingHistory: false,
-      error: again ? (node.outboxLate ?? "") : "",
-    });
-
-    const refresh = () => {
+    const refresh = (settled = false) => {
       if (!isCurrent()) return;
-      // What was being said may be in the history by now: it stays until both
-      // were read.
-      if (!this.#liveSyncing && !this.#historySyncing) heldLive = undefined;
-      if (!heldLive) this.#liveItems = toldLive;
-      else if (!this.#liveSyncing) {
-        const told = new Set(toldLive.map((item) => item.id));
-        this.#liveItems = [...heldLive.filter((item) => !told.has(item.id)), ...toldLive];
+      this.#liveItems = live.visible(this.#liveItems);
+      const at = this.#currentScrollPosition;
+      const check = settled && !live.syncing;
+      if (
+        check &&
+        at &&
+        !at.atEnd &&
+        !readingTarget(at, (key) =>
+          this.#transcript.offsets.has(key) || this.#liveItems.some((item) => item.id === key)
+            ? key
+            : undefined,
+        )
+      ) {
+        this.#currentScrollPosition = undefined;
       }
       try {
         const items = this.#transcript.items(this.#liveItems);
@@ -3187,6 +3540,10 @@ export class NativeClient {
           moreHistory: this.#transcript.more,
           loadingHistory: this.#transcript.loading,
           historyLimited: this.#transcript.limited,
+          // Publish the surviving anchor together with the replacement rows.
+          ...(check || this.#transcript.revision !== this.snapshot.transcriptRevision
+            ? { scrollPosition: this.#currentScrollPosition }
+            : {}),
           items,
         });
       } catch (error) {
@@ -3194,19 +3551,17 @@ export class NativeClient {
         this.#stopLogErrorWatch();
         this.#log?.close();
         this.#stopLive?.();
-        this.#liveItems = toldLive = [];
-        heldLive = undefined;
+        this.#liveItems = live.clear();
       }
     };
 
-    const keepUntilSynced = again || fromCache;
     this.#turns = this.#decoding.follow(remote, turnsCollection(id), decodeTurn, (turns) => {
       if (!isCurrent()) return;
       if (turns.error) {
         this.#invalidateOpenSession(String(turns.error));
         return;
       }
-      if (keepUntilSynced && !turns.synced) return;
+      if (keepUntilSynced && !turns.synced) return this.#update({});
       this.#turnRecords = turns.list;
       this.#turnsSynced = turns.synced;
       refresh();
@@ -3219,13 +3574,20 @@ export class NativeClient {
         queueChanged = true;
         return;
       }
-      if (accessLost(mirror.error) || (keepUntilSynced && !mirror.synced)) return;
-      const queue = decodeQueue(Array.from(mirror.rows()));
+      if (accessLost(mirror.error) || (keepUntilSynced && !mirror.synced)) return this.#update({});
+      let queue: ReturnType<typeof decodeQueue>;
+      try {
+        queue = decodeQueue(Array.from(mirror.rows()));
+      } catch (error) {
+        this.#update({ sent: undefined, error: String(error) });
+        return;
+      }
       const sent = queue.sent;
       this.#update({
         sent: mirror.synced ? sent : undefined,
         queued: mirror.synced ? queue.entries.length : undefined,
         queueEntries: mirror.synced ? queue.entries : undefined,
+        queueStarting: mirror.synced ? queue.starting : undefined,
       });
       void lockedNode.outbox?.settle(id, sent).catch((error) => {
         if (isCurrent()) this.#update({ error: String(error) });
@@ -3238,7 +3600,7 @@ export class NativeClient {
       id,
       (items) => {
         if (!isCurrent()) return;
-        toldLive = items;
+        live.incoming = items;
         refresh();
       },
       (error) => {
@@ -3248,12 +3610,23 @@ export class NativeClient {
       },
       (pending) => {
         if (!isCurrent()) return;
-        if (pending === this.#liveSyncing) return;
-        this.#liveSyncing = pending;
-        refresh();
+        if (pending === live.livePending) return;
+        live.livePending = pending;
+        refresh(!pending);
       },
     );
 
+    let replacement: Transcript | undefined;
+    const beginReplacement = (offset: bigint, epoch?: Uint8Array) => {
+      needsResetOnFirstEntries = false;
+      live.historyPending = true;
+      // A first load can show partial rows. A replay must keep the old display intact.
+      if (this.#transcript.length || this.#liveItems.length || this.#transcript.epoch.length) {
+        replacement = this.#transcript.replacement(offset, epoch);
+      } else {
+        this.#transcript.reset(offset, epoch);
+      }
+    };
     let subscription = 0;
     const subscribeTranscript = (cursor: { epoch: Uint8Array; offset: bigint } | undefined) => {
       // The first batch can arrive before log() returns its handle, and a gap
@@ -3262,7 +3635,12 @@ export class NativeClient {
       const checkSubscription = () => {
         if (mine !== subscription || !isCurrent()) return false;
         const error = this.#currentSubscriptionError();
-        if (!error) return true;
+        if (!error) {
+          const failure = this.#queue?.error;
+          if (failure && this.snapshot.error !== String(failure))
+            this.#update({ error: String(failure) });
+          return true;
+        }
         this.#invalidateOpenSession(String(error));
         return false;
       };
@@ -3274,36 +3652,45 @@ export class NativeClient {
         {
           reset: (offset, epoch) => {
             if (!checkSubscription()) return;
-            needsResetOnFirstEntries = false;
-            heldLive = undefined;
-            this.#currentScrollPosition = undefined;
-            this.#historySyncing = true;
-            // Shown with the entries that follow, not bare before them.
-            this.#transcript.reset(offset, epoch);
+            beginReplacement(offset, epoch);
+            this.#update({ loadingHistory: false, replyHistoryReady: false });
           },
           entries: (offset, entries, synced) => {
             if (!checkSubscription()) return;
             if (needsResetOnFirstEntries) {
-              needsResetOnFirstEntries = false;
-              heldLive = undefined;
-              this.#transcript.reset(offset, new Uint8Array());
-            } else if (cursor !== undefined && offset !== this.#transcript.nextOffset) {
+              beginReplacement(offset);
+            } else if (
+              cursor !== undefined &&
+              offset !== (replacement ?? this.#transcript).nextOffset
+            ) {
               // Gap or history truncation arrived without an explicit reset:
               // fall back to an authoritative tail resync from the Node.
               from = undefined;
               needsResetOnFirstEntries = true;
-              this.#historySyncing = true;
-              subscribeTranscript(undefined);
+              live.historyPending = true;
+              this.#update({ replyHistoryReady: false });
+              if (isCurrent()) subscribeTranscript(undefined);
               return;
             }
             try {
-              measured("transcriptAppend", () => this.#transcript.append(offset, entries));
-              this.#historySyncing = !synced;
-              refresh();
+              const target = replacement ?? this.#transcript;
+              measured("transcriptAppend", () => target.append(offset, entries));
+              const settled = live.historyPending && synced;
+              live.historyPending = !synced;
+              if (replacement && synced) {
+                this.#transcript = replacement;
+                replacement = undefined;
+              }
+              refresh(settled);
             } catch (error) {
-              this.#update({ error: String(error) });
+              live.historyPending = true;
+              this.#resumeSelected = id;
+              // A synchronous failure can precede the return of the log handle.
+              subscription++;
               this.#stopLogErrorWatch();
               this.#log?.close();
+              this.#log = undefined;
+              this.#update({ error: String(error), replyHistoryReady: false });
             }
           },
         },
@@ -3464,20 +3851,22 @@ export class NativeClient {
     recover = false,
   ) {
     // A recycled row can still belong to the previous frame during a switch.
+    // Accept snapshots produced by the active TranscriptMedia instance so
+    // frame-coalesced updates within the same session do not drop watchers.
     const media = this.#media;
-    if (!media || source !== media.states) return;
+    if (!media || !media.owns(source)) return;
     // Reconcile only a missing entry, and only against the active log.
     // Never fetch an id supplied by a recycled or revoked view alone.
-    if (recover && blobs.some((blob) => !Object.hasOwn(source, blob))) {
+    if (recover && blobs.some((blob) => !Object.hasOwn(media.states, blob))) {
       this.#refreshMedia();
-      if (media.states !== source) this.#update({});
+      if (media.states !== this.snapshot.media) this.#update({});
     }
     return media.near(blobs, watcher, visible, recover);
   }
 
   async loadImage(blob: string, source = this.snapshot.media): Promise<void> {
     const media = this.#media;
-    if (!media || source !== media.states) return;
+    if (!media || !media.owns(source)) return;
     try {
       if (this.#downloadNodeKey !== this.#lockNode().key) return;
       await media.load(blob);
@@ -3485,6 +3874,27 @@ export class NativeClient {
       // A disconnect between the press and the read affects only this card.
       media.unavailable(blob);
     }
+  }
+
+  async readSharpImage(
+    blob: string,
+    originNode?: string,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
+    if (this.#closed) return undefined;
+    if (originNode !== undefined && originNode !== this.snapshot.nodeId) return undefined;
+    const media = this.#media;
+    if (!media || !Object.hasOwn(media.states, blob)) return undefined;
+    const locked = this.#lockNode(originNode);
+    if (this.#downloadNodeKey !== locked.key) return undefined;
+    const loaded = await readImageDataUri(locked.remote, blob, {
+      variant: new TextEncoder().encode("2048"),
+      maxSize: MAX_IMAGE,
+      signal,
+    });
+    if (this.#closed || this.#media !== media || !Object.hasOwn(media.states, blob))
+      return undefined;
+    return loaded.src;
   }
 
   #refreshMedia(items = this.#transcript.items(this.#liveItems)) {
@@ -3560,6 +3970,9 @@ export class NativeClient {
     upload = new Upload(),
     sentId?: string,
     owns?: () => boolean,
+    replace?: readonly string[],
+    cardReply = false,
+    beforePersist?: () => void,
   ): Promise<void> {
     if (
       owns
@@ -3606,7 +4019,8 @@ export class NativeClient {
       if (locked.node.closed || locked.node.generation !== locked.generation || this.#closed)
         throw new Error("The Node is disconnected.");
       if (upload.cancelled) await upload.stopped;
-      await outbox.send(session, text, attachments, steer, sentId);
+      beforePersist?.();
+      await outbox.send(session, text, attachments, steer, sentId, replace, cardReply);
     } finally {
       locked.node.uploads.delete(session);
     }
@@ -3649,12 +4063,15 @@ export class NativeClient {
       throw new Error("Select the terminal's conversation first.");
     if (locked.node.terminalChannels.size + locked.node.terminalOpening >= 2)
       throw new Error("Too many terminal views.");
+    const openSeq = this.#openSeq;
+    const { signal } = locked.node.terminalAccess;
     locked.node.terminalOpening++;
     let channel: Awaited<ReturnType<typeof openWorkspaceTerminal>>;
     try {
       channel = await readWithin(
         (sig) => openWorkspaceTerminal(withSignal(locked.remote, sig), session, terminal, start),
         {
+          signal,
           message: start
             ? "Terminal start was not confirmed. Check the session before starting another terminal."
             : undefined,
@@ -3665,6 +4082,8 @@ export class NativeClient {
       locked.node.terminalOpening--;
     }
     if (
+      signal.aborted ||
+      this.#openSeq !== openSeq ||
       this.#closed ||
       locked.node.closed ||
       locked.node.generation !== locked.generation ||
@@ -3678,8 +4097,7 @@ export class NativeClient {
     return {
       ...channel,
       end: () => {
-        locked.node.terminalChannels.delete(channel);
-        channel.end();
+        if (locked.node.terminalChannels.delete(channel)) channel.end();
       },
     };
   }
@@ -3688,12 +4106,14 @@ export class NativeClient {
   #dropConversation() {
     this.#turnRecords = [];
     this.#turnsSynced = false;
-    this.#liveItems = [];
+    this.#liveItems = this.#handoff.clear();
     this.#media = undefined;
+    this.#mediaGeneration++;
     this.#currentScrollPosition = undefined;
   }
 
-  async #release(keepRows = false) {
+  async #release(keepRows = false, signal?: AbortSignal) {
+    const generation = this.#generation;
     this.#openSeq++;
     this.#stopLogErrorWatch();
     this.#transcript.cancelLoad();
@@ -3705,6 +4125,7 @@ export class NativeClient {
     this.machineSearch.close();
     this.#guest?.close();
     this.#guest = undefined;
+    this.#dialers = undefined;
     this.#stopReconnect?.();
     this.#stopReconnect = undefined;
     this.#unwatchPeers?.();
@@ -3733,12 +4154,19 @@ export class NativeClient {
     const network = this.#network;
     this.#network = undefined;
     this.#device = undefined;
-    if (keepRows) this.#left = network;
+    if (keepRows) this.#left = network ?? this.#left;
     else {
       this.#left = undefined;
       this.#emitNetwork();
     }
-    if (network) await network.close(keepRows);
+    if (network) {
+      // close stops transport and registers outbox writers before it waits
+      // for State. Readers also respect that barrier if close never settles.
+      await within(network.close(keepRows), { ms: 4000, signal }).catch((error) => {
+        if (!(error instanceof TimeoutError)) throw error;
+      });
+    }
+    if (generation !== this.#generation || (keepRows && network !== this.#left)) return;
     const unsent = keepRows && network?.activeNode()?.unsent;
     if (!this.#closed && unsent) this.#update({ unsent });
     if (!this.#closed && this.snapshot.sessionsReady) this.#update({ sessionsReady: false });
@@ -3756,12 +4184,15 @@ export class NativeClient {
   }
 
   async close() {
-    this.#generation++;
     this.#closed = true;
+    this.accountSwitches.prune(() => false);
+    this.#cancelRecovery();
     for (const commands of this.#commandsByNode.values()) commands.clearRecoveries();
     this.#sessionCache.clear();
+    this.plugins.detach();
     this.cancelPairing();
     await this.drafts.flush();
+    await this.sidebarSeen.close();
     await this.#release();
     this.#listeners.clear();
     this.#networkListeners.clear();

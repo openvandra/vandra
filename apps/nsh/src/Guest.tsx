@@ -1,7 +1,5 @@
 import { Button, type ComposerPart, ComposerQueue, MessageError } from "agentui/native";
 import { cleanup, computed, signal, View } from "nsh";
-import { guestActions } from "../../web/src/sessions/guestModel.ts";
-import { queuedRefs } from "../../web/src/sessions/queuedRefs.ts";
 import { GUEST_FILES } from "./client/files.ts";
 import type { NativeGuest } from "./client/guest.ts";
 import { ComposerFiles } from "./composer-files.ts";
@@ -9,13 +7,17 @@ import { composerMessage } from "./composer-suggestions.ts";
 import { fileSuggestions } from "./file-suggestions.ts";
 import { GuestManagement } from "./GuestManagement.tsx";
 import { type FileInput, fileError, pickComposerFiles } from "./pick-composer-files.ts";
+import { queueMessage } from "./queue-message.ts";
+import { isQueuedImageAttachment } from "./queue-thumbnails.ts";
 import { saveFile } from "./save-file.ts";
+import { guestActions, guestSession } from "./shared/guestModel.ts";
 import { catalogModelName } from "./views/agentModels.ts";
 import { GuestConversation } from "./views/GuestConversation.tsx";
 import { NewConversationComposer } from "./views/NewConversationComposer.tsx";
 import { OpenTranscriptImage } from "./views/OpenTranscriptImage.ts";
 import { PermissionView } from "./views/PermissionView.tsx";
 import { QuestionsView } from "./views/QuestionsView.tsx";
+import { queueSender } from "./views/QueueSender.tsx";
 import { previewSource } from "./views/transcriptMedia.ts";
 
 export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
@@ -27,6 +29,7 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
     revision();
     return guest;
   };
+  const renderSender = queueSender(() => held().view?.queued ?? []);
   const previews = computed(() => held().media);
   const suggestions = fileSuggestions(
     (text) => guest.findFiles(text),
@@ -125,9 +128,11 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
         }
         error={error() || held().error}
         session={{
+          session: held().view ? guestSession(held().view!, guest.shared.grant!) : undefined,
           items: held().items,
           attachments: held().transcript.attachments(held().turns),
           media: (blob) => previewSource(held().media?.states[blob]),
+          mediaRevision: () => previews(),
           modelName: (id) => catalogModelName(held().view?.agent, id),
           onNearMedia: (blobs, watcher, visible, recover) =>
             previews()?.near(blobs, watcher, visible, recover),
@@ -143,6 +148,7 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
           itemOffsets: held().transcript.offsets,
           transcriptBase: held().transcript.base,
           transcriptEpoch: held().transcript.epoch,
+          transcriptRevision: held().transcript.revision,
           liveIds: held().transcript.liveIds(held().live),
           catchingUp: held().syncing,
           running: !!held().view?.running,
@@ -152,6 +158,12 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
           historyLimited: held().transcript.limited,
           onLoadEarlier: () => guest.earlier(),
         }}
+        requestCount={
+          held().asks.length +
+          [...held().state].filter(
+            ([key, command]) => key !== "send" && command.phase === "uncertain",
+          ).length
+        }
         request={
           <>
             <Each
@@ -214,14 +226,16 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
             </If>
             <If when={held().view?.queued.length}>
               <ComposerQueue
+                renderFrom={renderSender}
                 items={(held().view?.queued ?? []).map((entry) => ({
                   id: String(entry.id),
-                  text: entry.command ? "Compact conversation" : queuedRefs(entry.text).shown,
-                  editable: !entry.command,
+                  ...queueMessage(entry, true),
                   attachments: entry.attachments.map((file, index) => ({
                     id: String(index),
                     name: file.name,
-                    kind: "file" as const,
+                    kind: isQueuedImageAttachment(file.name, file.mediaType)
+                      ? ("image" as const)
+                      : ("file" as const),
                   })),
                 }))}
                 paused={!held().view?.running}
@@ -243,7 +257,8 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
                 savesEdits
                 onSaveEdit={({ id, text }) => {
                   const entry = guest.view?.queued.find((entry) => String(entry.id) === id);
-                  if (entry) act(guest.editQueued(entry.id, queuedRefs(entry.text).restore(text)));
+                  if (!entry || !queueMessage(entry, true).editable) return;
+                  act(guest.editQueued(entry.id, text));
                 }}
               />
             </If>

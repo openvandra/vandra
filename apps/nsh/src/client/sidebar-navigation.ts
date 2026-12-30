@@ -1,8 +1,9 @@
 import { decodeId, type Project, parseUri, type Request, type Session } from "@vandra/app";
 import { replacements } from "./list-updates.ts";
-import { latest, navigation, sessionRow } from "./navigation.ts";
+import { compareId, compareSessions, latest, navigation, sessionRow } from "./navigation.ts";
 import type { NetworkStore } from "./network-store.ts";
 import type { SidebarNode } from "./sidebar-catalog.ts";
+import type { SeenChange, SidebarSeenStore } from "./sidebar-seen.ts";
 
 const navCache = new WeakMap<
   readonly Session[],
@@ -24,16 +25,39 @@ function cachedNav(
   return value;
 }
 
+export type SidebarSeenReader = {
+  readonly version: number;
+  readonly lastChange: SeenChange | undefined;
+  isUnread(network: string, node: string, session: string): boolean;
+  isFailedSeen(network: string, node: string, session: string, stoppedMs: number): boolean;
+};
+
+export type SidebarSeenOptions = {
+  store: SidebarSeenReader;
+  network: string;
+  activeWindow?: boolean;
+};
+
 type Row = ReturnType<typeof navigation>["loose"][number] & {
   children?: Row[];
   description?: string;
+  localStatus?: boolean;
 };
-type Location = { row: Row; session: Session; parent?: string; project?: string };
+type Location = {
+  row: Row;
+  session: Session;
+  node: string;
+  parent?: string;
+  project?: string;
+};
 type Index = {
   nodes: SidebarNode[];
   here: string;
   rows: Map<string, Location>;
   waiting: Map<string, Set<string>>;
+  store?: SidebarSeenReader;
+  network: string;
+  seenVersion: number;
 };
 type Tree = {
   projects: { id: string; path: string; active: number; conversations: Row[] }[];
@@ -60,17 +84,88 @@ const indexes = new WeakMap<Tree, Index>();
 const waitingFor = (node: SidebarNode) =>
   new Set(node.requests.filter((r) => !r.answer).map((r) => r.sessionId));
 
-function buildSidebar(nodes: SidebarNode[], here: string, previous?: Tree) {
+// Pure read-only derivation of unread and localStatus from per-machine seen state.
+function applyReadState(
+  row: Row,
+  session: Session,
+  nodeKey: string,
+  viewing?: string,
+  seen?: SidebarSeenOptions,
+): void {
+  if (!seen?.network) return;
+  const isViewing = viewing === row.id;
+  if (row.status === "error") {
+    if (
+      isViewing ||
+      seen.store.isFailedSeen(seen.network, nodeKey, session.id, Number(session.stoppedMs))
+    ) {
+      row.localStatus = true;
+    }
+    return;
+  }
+  if (!row.status && !isViewing && seen.store.isUnread(seen.network, nodeKey, session.id)) {
+    row.status = "unread";
+  }
+}
+
+type SeenNetwork = {
+  networkId: string;
+  closed: boolean;
+  node(key: string):
+    | {
+        closed: boolean;
+        inRoster: boolean;
+        sessions: { closed: boolean };
+      }
+    | undefined;
+};
+
+export function connectedSidebarNodes(
+  network: SeenNetwork | undefined,
+  id: string,
+  nodes: readonly SidebarNode[],
+) {
+  if (!network || network.closed || network.networkId !== id) return [];
+  return nodes.filter(({ key }) => {
+    const node = network.node(key);
+    return node?.inRoster && !node.closed && !node.sessions.closed;
+  });
+}
+
+export function syncSidebarSeen(
+  nodes: readonly SidebarNode[],
+  here: string,
+  selected: string | undefined,
+  seen: { store: SidebarSeenStore; network: string; activeWindow?: boolean },
+): void {
+  seen.store.sync(nodes, here, selected, seen.network, seen.activeWindow ?? true);
+}
+
+function buildSidebar(
+  nodes: SidebarNode[],
+  here: string,
+  previous?: Tree,
+  selected?: string,
+  seen?: SidebarSeenOptions,
+) {
+  const old = previous && indexes.get(previous);
+  const network = seen?.network ?? "";
+  const viewing = seen?.activeWindow === false || !selected ? undefined : selected;
   const targets = new Map<string, { node: string; id: string }>();
   const agents = new Map<string, string>();
   const rows = new Map<string, Location>();
+  const allSessions = new Map<string, Session>();
   const resources = new Map(nodes.map((node) => [node.resource, node.key]));
   const idFor = (node: string, id: string) => (node === here ? id : `${node}:${id}`);
   const loose: Row[] = [];
   const projects = nodes.flatMap((node) => {
     const nav = cachedNav(node.sessions, node.projects, node.requests);
     const saved = new Set(node.projects.filter((p) => !p.hidden).map((p) => p.path));
-    const byId = new Map(node.sessions.map((session) => [session.id, session]));
+    const byId = new Map<string, Session>();
+    for (const session of node.sessions) {
+      byId.set(session.id, session);
+      allSessions.set(idFor(node.key, session.id), session);
+    }
     const row = (entry: Row, project?: string): Row => {
       const id = idFor(node.key, entry.id);
       const result: Row = {
@@ -80,10 +175,13 @@ function buildSidebar(nodes: SidebarNode[], here: string, previous?: Tree) {
       };
       targets.set(id, { node: node.key, id: entry.id });
       agents.set(id, entry.agent);
+      const session = byId.get(entry.id)!;
+      applyReadState(result, session, node.key, viewing, seen);
       rows.set(id, {
         row: result,
+        node: node.key,
         project,
-        session: byId.get(entry.id)!,
+        session,
       });
       return result;
     };
@@ -112,9 +210,42 @@ function buildSidebar(nodes: SidebarNode[], here: string, previous?: Tree) {
       return undefined;
     }
   };
+  // Resolve the nearest visible ancestor across archived intermediates and break cycles
+  // by keeping the first listed member of a cycle as a root.
+  const nearest = new Map<string, string | undefined>();
+  const visibleParent = new Map<string, string>();
+  for (const start of rows.keys()) {
+    if (nearest.has(start)) continue;
+    const path = new Set<string>();
+    let id: string | undefined = start;
+    while (id && !nearest.has(id) && !path.has(id)) {
+      path.add(id);
+      const session = allSessions.get(id);
+      id = session ? parentOf(session) : undefined;
+    }
+    let ancestor = id ? nearest.get(id) : undefined;
+    let root: string | undefined;
+    if (id && path.has(id)) {
+      let inCycle = false;
+      for (const member of path) {
+        inCycle ||= member === id;
+        if (inCycle && rows.has(member)) {
+          root = ancestor = member;
+          break;
+        }
+      }
+    }
+    for (const member of [...path].reverse()) {
+      if (rows.has(member)) {
+        if (ancestor && member !== root) visibleParent.set(member, ancestor);
+        ancestor = member;
+      }
+      nearest.set(member, ancestor);
+    }
+  }
   const nest = (list: Row[]) =>
     list.filter((entry) => {
-      const parent = parentOf(rows.get(entry.id)!.session);
+      const parent = visibleParent.get(entry.id);
       if (!parent || parent === entry.id || !rows.has(parent)) return true;
       rows.get(entry.id)!.parent = parent;
       const ancestor = rows.get(parent)!.row;
@@ -125,7 +256,9 @@ function buildSidebar(nodes: SidebarNode[], here: string, previous?: Tree) {
   const compare = (a: Row, b: Row) => {
     const left = rows.get(a.id)!.session,
       right = rows.get(b.id)!.session;
-    return latest(right) - latest(left) || a.id.localeCompare(b.id);
+    return (
+      compareSessions(left, right) || compareId(targets.get(a.id)!.node, targets.get(b.id)!.node)
+    );
   };
   loose.sort(compare);
   const nested = projects.flatMap(({ added, ...project }) => {
@@ -135,17 +268,16 @@ function buildSidebar(nodes: SidebarNode[], here: string, previous?: Tree) {
   const unplaced = nest(loose);
   for (const { row } of rows.values()) row.children?.sort(compare);
   const bases = new Map(
-    nested.map((project) => [project.id, project.path.split(/[\\/]/).at(-1) ?? ""]),
+    nested.map((project) => [project.id, project.path.split(/[\\/]/).at(-1)?.toLowerCase() ?? ""]),
   );
   nested.sort(
     (a, b) =>
-      bases.get(a.id)!.localeCompare(bases.get(b.id)!, undefined, { sensitivity: "base" }) ||
-      a.path.localeCompare(b.path) ||
-      a.id.localeCompare(b.id),
+      compareId(bases.get(a.id)!, bases.get(b.id)!) ||
+      compareId(a.path, b.path) ||
+      compareId(targets.get(a.id)!.node, targets.get(b.id)!.node),
   );
   // Changes to membership or parent links need a fresh topology, but
   // identity is keyed by id even when a sibling was inserted ahead of it.
-  const old = previous && indexes.get(previous);
   const share = (list: Row[], prior?: Row[]): Row[] => {
     for (let i = 0; i < list.length; i++) {
       const row = list[i]!;
@@ -176,6 +308,9 @@ function buildSidebar(nodes: SidebarNode[], here: string, previous?: Tree) {
     nodes: nodes.slice(),
     rows,
     waiting: new Map(nodes.map((n) => [n.key, waitingFor(n)])),
+    store: seen?.store,
+    network,
+    seenVersion: seen?.store.version ?? 0,
   });
   return result;
 }
@@ -185,20 +320,51 @@ function sameRow(a: Row, b: Row) {
     a.title === b.title &&
     a.agent === b.agent &&
     a.status === b.status &&
-    a.completed === b.completed &&
+    a.localStatus === b.localStatus &&
+    a.stoppedMs === b.stoppedMs &&
     a.description === b.description
   );
 }
 
 // Update only the changed row and the containers between it and the
 // root. The index follows the latest immutable tree, never a stale fork.
-export function sidebarNavigation(nodes: SidebarNode[], here: string, previous?: Tree): Tree {
+export function sidebarNavigation(
+  nodes: SidebarNode[],
+  here: string,
+  previous?: Tree,
+  selected?: string,
+  seen?: SidebarSeenOptions,
+): Tree {
   const index = previous && indexes.get(previous);
-  const rebuild = () => buildSidebar(nodes, here, previous);
-  if (!previous || !index || index.here !== here || index.nodes.length !== nodes.length)
+  const network = seen?.network ?? "";
+  const seenVersion = seen?.store.version ?? 0;
+  const viewing = seen?.activeWindow === false || !selected ? undefined : selected;
+  const rebuild = () => buildSidebar(nodes, here, previous, selected, seen);
+  if (
+    !previous ||
+    !index ||
+    index.here !== here ||
+    index.nodes.length !== nodes.length ||
+    index.store !== seen?.store ||
+    index.network !== network
+  )
     return rebuild();
   const changed = new Map<string, { session: Session; waiting: boolean }>();
   const waiting = new Map(index.waiting);
+  if (seen && seenVersion !== index.seenVersion) {
+    const delta = seen.store.lastChange;
+    if (!delta || delta.version !== index.seenVersion + 1 || delta.network !== network) {
+      return rebuild();
+    }
+    const idFor = (id: string) => (delta.node === here ? id : `${delta.node}:${id}`);
+    const nodeWaiting = waiting.get(delta.node);
+    if (!nodeWaiting) return rebuild();
+    for (const rawId of delta.ids) {
+      const id = idFor(rawId);
+      const loc = index.rows.get(id);
+      if (loc) changed.set(id, { session: loc.session, waiting: nodeWaiting.has(rawId) });
+    }
+  }
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i]!,
       old = index.nodes[i]!;
@@ -246,13 +412,34 @@ export function sidebarNavigation(nodes: SidebarNode[], here: string, previous?:
         changed.set(idFor(b.id), { session: b, waiting: waiting.get(node.key)!.has(b.id) });
     }
   }
+  if (viewing && !changed.has(viewing)) {
+    const current = index.rows.get(viewing);
+    if (current) {
+      const needsRowUpdate =
+        current.row.status === "unread" ||
+        (current.row.status === "error" && !current.row.localStatus);
+      if (needsRowUpdate) {
+        const target = previous.targets.get(viewing)!;
+        changed.set(viewing, {
+          session: current.session,
+          waiting: waiting.get(target.node)!.has(target.id),
+        });
+      }
+    }
+  }
   let tree = previous;
   const locations = new Map<string, Location>();
   const get = (id: string) => locations.get(id) ?? index.rows.get(id);
   for (const [id, { session, waiting }] of changed) {
     const current = get(id);
     if (!current) return rebuild();
-    const row = { ...current.row, ...sessionRow(session, waiting), id };
+    const row: Row = {
+      ...current.row,
+      ...sessionRow(session, waiting),
+      id,
+      localStatus: undefined,
+    };
+    applyReadState(row, session, current.node, viewing, seen);
     let move = latest(session) !== latest(current.session);
     if (!move && sameRow(current.row, row)) {
       locations.set(id, { ...current, session });
@@ -275,18 +462,16 @@ export function sidebarNavigation(nodes: SidebarNode[], here: string, previous?:
       const next = list.slice();
       next[at] = entry.row;
       if (move) {
-        // Project ties follow the original mirror order. Rebuild on a
-        // new tie rather than inventing a different tie breaker.
         next.splice(at, 1);
-        const time = latest(entry.session);
         let lo = 0,
           hi = next.length;
         while (lo < hi) {
           const mid = (lo + hi) >>> 1;
           const other = next[mid]!;
-          const rank = latest(get(other.id)!.session);
-          if (time === rank && project && !parent) return rebuild();
-          if (rank > time || (rank === time && other.id.localeCompare(key) < 0)) lo = mid + 1;
+          const order =
+            compareSessions(get(other.id)!.session, entry.session) ||
+            compareId(tree.targets.get(other.id)!.node, tree.targets.get(key)!.node);
+          if (order < 0) lo = mid + 1;
           else hi = mid;
         }
         next.splice(lo, 0, entry.row);
@@ -306,12 +491,12 @@ export function sidebarNavigation(nodes: SidebarNode[], here: string, previous?:
   }
   indexes.delete(previous);
   for (const [id, entry] of locations) index.rows.set(id, entry);
-  indexes.set(tree, { ...index, nodes: nodes.slice(), waiting });
+  indexes.set(tree, { ...index, nodes: nodes.slice(), waiting, seenVersion });
   return tree;
 }
 
 const sidebarSessionSig = (s: Session) =>
-  `${s.unlisted ? 1 : 0}\0${s.title}\0${s.agent}\0${s.state}\0${s.elsewhere?.busy ? 1 : 0}\0${s.lastTurn?.status ?? 0}\0${s.retry ? 1 : 0}\0${s.background.length}\0${s.stoppedMs}\0${s.createdMs}\0${s.scratch ? 1 : 0}\0${s.home ? 1 : 0}\0${s.cwd}\0${s.checkout}\0${s.parent}`;
+  `${s.unlisted ? 1 : 0}\0${s.title}\0${s.agent}\0${s.state}\0${s.elsewhere?.busy ? 1 : 0}\0${s.lastTurn?.status ?? 0}\0${s.retry ? 1 : 0}\0${s.background.length}\0${s.watches.some((w) => w.attention)}\0${s.watches.some((w) => w.hold)}\0${s.stoppedMs}\0${s.createdMs}\0${s.scratch ? 1 : 0}\0${s.home ? 1 : 0}\0${s.cwd}\0${s.checkout}\0${s.parent}`;
 
 // Signatures belong to a subscription. A returning Node can have the same
 // key but different rows, including no rows until its first update.
@@ -342,10 +527,11 @@ export function watchSidebarNodes(net: NetworkStore, bump: () => void, rebound: 
             relevant = true;
           }
         }
-        if (relevant) bump();
+        if (relevant && node.sessions.synced) bump();
       };
       unsubs.push(
         node.sessions.watchChangedIds(onSessionIds),
+        node.sessions.watchMeta(bump),
         node.projects.watchList(bump),
         node.requests.watchList(bump),
         node.connection.watchField("name", bump),

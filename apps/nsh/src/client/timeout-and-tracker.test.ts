@@ -16,7 +16,7 @@ import {
   UpdateState,
 } from "@vandra/app";
 import { expect, test } from "nsh/test";
-import { shareId } from "../../../web/src/sessions/guestModel.ts";
+import { shareId } from "../shared/guestModel.ts";
 import { createBlackholeRemote, installFakeClock } from "./blackhole-remote.ts";
 import { NativeBrowser } from "./browser.ts";
 import { CommandTracker, DeviceCommands } from "./device-commands.ts";

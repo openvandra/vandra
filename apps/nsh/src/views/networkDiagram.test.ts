@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { DeviceSchema } from "@vandra/app";
 import { expect, test } from "nsh/test";
-import { networkGraph } from "../../../web/src/sessions/network.ts";
+import { networkGraph } from "../shared/network.ts";
 import { diagram, labels } from "./networkDiagram.ts";
 
 const gate = "wss://gate.test";

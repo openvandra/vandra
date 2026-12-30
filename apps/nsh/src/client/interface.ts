@@ -38,6 +38,10 @@ export type CompareOptions = {
   // Exact proto field paths (".pkg.Msg.field") known not to be read by nsh
   // for this operation's dependencies.
   unusedReads?: ReadonlySet<string>;
+  // Exact proto field paths that degrade to proto3 zero values on older Nodes.
+  optionalReads?: ReadonlySet<string>;
+  // Enum values (".pkg.Enum" -> names) that older Nodes never send.
+  optionalReadEnums?: ReadonlyMap<string, ReadonlySet<string>>;
 };
 
 function read(files: Iterable<FileDescriptorProto>): Interface {
@@ -109,8 +113,20 @@ function sameFieldMeta(
   );
 }
 
-const unusedKeyOf = (unused?: ReadonlySet<string>) =>
-  unused && unused.size > 0 ? [...unused].sort().join(",") : "";
+const unusedKeyOf = (
+  unused?: ReadonlySet<string>,
+  optional?: ReadonlySet<string>,
+  optionalEnums?: ReadonlyMap<string, ReadonlySet<string>>,
+) => {
+  const fields = [...(unused ?? []), ...(optional ?? [])].sort().join(",");
+  const enums = optionalEnums
+    ? [...optionalEnums]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => `${k}=${[...v].sort().join("|")}`)
+        .join(";")
+    : "";
+  return enums ? `${fields}#${enums}` : fields;
+};
 
 export class ServedInterface {
   readonly #mine: Interface;
@@ -143,16 +159,24 @@ export class ServedInterface {
       return false;
     const overwrite = Boolean(opts.overwrite);
     const unused = opts.unusedReads;
-    const ukey = unusedKeyOf(unused);
+    const optional = opts.optionalReads;
+    const optionalEnums = opts.optionalReadEnums;
+    const ukey = unusedKeyOf(unused, optional, optionalEnums);
     if (!this.#inputSchema(mine.input, overwrite, new Set(), { hit: false })) return false;
     if (opts.payload !== undefined && !this.#checkPayload(mine.input, opts.payload)) return false;
-    if (!this.#readMessage(mine.output, overwrite, unused, ukey, new Set(), { hit: false }))
+    if (
+      !this.#readMessage(mine.output, overwrite, unused, optional, optionalEnums, ukey, new Set(), {
+        hit: false,
+      })
+    )
       return false;
     if (mine.frames) {
       const frame = `.${mine.frames}`;
       if (
         !this.#inputSchema(frame, overwrite, new Set(), { hit: false }) ||
-        !this.#readMessage(frame, overwrite, unused, ukey, new Set(), { hit: false })
+        !this.#readMessage(frame, overwrite, unused, optional, optionalEnums, ukey, new Set(), {
+          hit: false,
+        })
       )
         return false;
     }
@@ -160,7 +184,13 @@ export class ServedInterface {
   }
 
   // shows says whether nsh reads the Node's collection name as it is meant.
-  shows(name: string, opts: Pick<CompareOptions, "overwrite" | "unusedReads"> = {}): boolean {
+  shows(
+    name: string,
+    opts: Pick<
+      CompareOptions,
+      "overwrite" | "unusedReads" | "optionalReads" | "optionalReadEnums"
+    > = {},
+  ): boolean {
     const mine = this.#mine.surfaces.get(name);
     const its = this.#theirs.surfaces.get(name);
     if (
@@ -173,9 +203,20 @@ export class ServedInterface {
       return false;
     const overwrite = Boolean(opts.overwrite);
     const unused = opts.unusedReads;
-    return this.#readMessage(`.${mine.row}`, overwrite, unused, unusedKeyOf(unused), new Set(), {
-      hit: false,
-    });
+    const optional = opts.optionalReads;
+    const optionalEnums = opts.optionalReadEnums;
+    return this.#readMessage(
+      `.${mine.row}`,
+      overwrite,
+      unused,
+      optional,
+      optionalEnums,
+      unusedKeyOf(unused, optional, optionalEnums),
+      new Set(),
+      {
+        hit: false,
+      },
+    );
   }
 
   // #inputSchema checks structural compatibility of a sent message type:
@@ -309,6 +350,8 @@ export class ServedInterface {
     type: string,
     overwrite: boolean,
     unused: ReadonlySet<string> | undefined,
+    optional: ReadonlySet<string> | undefined,
+    optionalEnums: ReadonlyMap<string, ReadonlySet<string>> | undefined,
     unusedKey: string,
     visiting: Set<string>,
     cycle: { hit: boolean },
@@ -332,7 +375,8 @@ export class ServedInterface {
     for (const fa of mine.field) {
       const fb = its.field.find((f) => f.number === fa.number);
       if (!fb) {
-        if (!unused?.has(`${type}.${fa.name}`)) {
+        const path = `${type}.${fa.name}`;
+        if (!unused?.has(path) && !optional?.has(path)) {
           same = false;
           break;
         }
@@ -343,12 +387,23 @@ export class ServedInterface {
         break;
       }
       if (fa.type === FieldDescriptorProto_Type.MESSAGE) {
-        if (!this.#readMessage(fa.typeName, overwrite, unused, unusedKey, visiting, local)) {
+        if (
+          !this.#readMessage(
+            fa.typeName,
+            overwrite,
+            unused,
+            optional,
+            optionalEnums,
+            unusedKey,
+            visiting,
+            local,
+          )
+        ) {
           same = false;
           break;
         }
       } else if (fa.type === FieldDescriptorProto_Type.ENUM) {
-        if (!this.#readEnum(fa.typeName, overwrite)) {
+        if (!this.#readEnum(fa.typeName, overwrite, optionalEnums)) {
           same = false;
           break;
         }
@@ -368,13 +423,22 @@ export class ServedInterface {
     return same;
   }
 
-  #readEnum(type: string, overwrite: boolean): boolean {
+  #readEnum(
+    type: string,
+    overwrite: boolean,
+    optionalEnums?: ReadonlyMap<string, ReadonlySet<string>>,
+  ): boolean {
     const mine = this.#mine.enums.get(type);
     const its = this.#theirs.enums.get(type);
     if (!mine || !its) return false;
+    const optional = optionalEnums?.get(type);
     for (const va of mine.value) {
       const vb = its.value.find((v) => v.number === va.number);
-      if (!vb || vb.name !== va.name) return false;
+      if (!vb) {
+        if (!optional?.has(va.name)) return false;
+        continue;
+      }
+      if (vb.name !== va.name) return false;
     }
     if (overwrite) {
       for (const vb of its.value) {

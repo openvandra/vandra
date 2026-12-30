@@ -11,6 +11,7 @@ import {
   Switch,
 } from "agentui/native";
 import type { JSX } from "nsh";
+import { usesProviders } from "../shared/providers.ts";
 import { sharedText, t } from "./messages.ts";
 
 export type OwnConfigurationState = { pending?: boolean; uncertain?: boolean; error?: string };
@@ -25,12 +26,7 @@ export function OwnConfigurations(props: {
   return (
     <AgentAppPage title={sharedText("providers.own")} description={props.nodeName}>
       <FieldGroup>
-        <Each
-          of={props.agents.filter(
-            (agent) => agent.providerDialects.length > 0 || agent.claudeAccount,
-          )}
-          key={(agent) => agent.id}
-        >
+        <Each of={props.agents.filter(usesProviders)} key={(agent) => agent.id}>
           {(agent) => (
             <Field orientation="horizontal">
               <FieldContent>

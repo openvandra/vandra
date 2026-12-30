@@ -14,13 +14,8 @@ import {
   Text,
 } from "agentui/native";
 import { signal, View } from "nsh";
-import {
-  downloads,
-  installCommand,
-  type JoinWay,
-  joinWays,
-} from "../../../web/src/sessions/addMachine.ts";
-import { linkHost } from "../../../web/src/sessions/devices.ts";
+import { downloads, installCommand, type JoinWay, joinWays } from "../shared/addMachine.ts";
+import { linkHost } from "../shared/devices.ts";
 import { sharedText } from "./messages.ts";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";
 

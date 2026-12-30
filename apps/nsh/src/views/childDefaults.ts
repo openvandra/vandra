@@ -1,5 +1,19 @@
-import type { ChildDefaults, ChildDefaultsInit } from "@vandra/app";
+import {
+  type ChildDefaults,
+  type ChildDefaultsInit,
+  type Provider,
+  ProviderKind,
+} from "@vandra/app";
 import type { ModelSelection } from "./agentModels.ts";
+
+// Child defaults are shared across machines, so machine-local agent accounts
+// and bridges are excluded just as on web.
+export function childDefaultProviders(providers: readonly Provider[]): Provider[] {
+  return providers.filter(
+    (provider) =>
+      provider.kind !== ProviderKind.BRIDGE && provider.kind !== ProviderKind.AGENT_ACCOUNT,
+  );
+}
 
 type Draft = {
   agent: string;

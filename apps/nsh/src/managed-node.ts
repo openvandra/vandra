@@ -38,7 +38,7 @@ export function managedNode(
     new LocalNodeMonitor({
       pollMs: options.pollMs ?? LOCAL_PROBE_POLL_MS,
       probe: options.probe ?? ((probeSignal) => probeLocalNode({ signal: probeSignal })),
-      shouldPoll: () => canDiscover() && current?.snapshot.phase !== "paired",
+      shouldPoll: () => canDiscover() && !!current && current.snapshot.phase !== "paired",
       onChange: (found) => {
         if (!closed) localNode.set(found);
       },
@@ -63,7 +63,7 @@ export function managedNode(
   };
 
   const poll = async () => {
-    if (closed) return;
+    if (closed || !owned()) return;
     try {
       const status = await manager.status();
       if (closed || !owned()) return;
@@ -93,6 +93,7 @@ export function managedNode(
     if (closed) return;
     recovering.set(exists());
     monitor.start();
+    void monitor.refresh();
   };
   const rollback = async (cause: unknown) => {
     appKey = "";
@@ -111,6 +112,7 @@ export function managedNode(
     error.set("");
     busy.set(true);
     const owner = current;
+    owner?.cancelRestore();
     let stage: "checking" | "starting" | "started" = "checking";
     try {
       const saved = await manager.exists();
@@ -129,6 +131,7 @@ export function managedNode(
       if (closed || current !== owner) throw new Error("Network selection changed during startup.");
       // Publish ownership only after the client accepts the helper's identity.
       appKey = key;
+      exists.set(true);
       owned.set(true);
       recovering.set(false);
       monitor.stop();
@@ -187,8 +190,10 @@ export function managedNode(
   });
   return {
     attach: async (next?: NativeClient) => {
+      const detached = !current;
       current = next;
       if (closed || busy() || !next) return;
+      if (detached) void monitor.refresh();
       if (owned() && appKey) {
         busy.set(true);
         try {

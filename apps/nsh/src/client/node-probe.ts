@@ -8,7 +8,6 @@ type ProbeEntry = {
 type NodeProbe = { node?: ProbeEntry };
 
 // Keep the native parser independent of browser sign-in and window bridges.
-// Match the discovery response in apps/web/src/node/nearby.ts.
 export const localNode = "127.0.0.1:7878";
 
 // readProbe reads a Node's answer to GET /vandra.

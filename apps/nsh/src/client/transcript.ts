@@ -12,6 +12,40 @@ const decode = (data: Uint8Array): Entry => {
   if (data.byteLength > MAX_BYTES) throw new Error("A message exceeds the history limit.");
   return { item: measured("decode", () => decodeItem(data)), bytes: data.byteLength };
 };
+// A live reply can migrate to history while the two subscriptions replay in
+// either order. Keep the last visible version until both have caught up.
+// Transcript.items gives a recorded copy precedence over either live copy.
+export class LiveHandoff {
+  incoming: Item[] = [];
+  historyPending = false;
+  livePending = false;
+
+  get syncing() {
+    return this.historyPending || this.livePending;
+  }
+
+  restart(hasLive = true) {
+    this.historyPending = true;
+    this.livePending = hasLive;
+  }
+
+  clear(): Item[] {
+    this.historyPending = this.livePending = false;
+    this.incoming = [];
+    return this.incoming;
+  }
+
+  visible(previous: Item[]): Item[] {
+    if (!this.syncing || !previous.length || previous === this.incoming) return this.incoming;
+    if (this.livePending || !this.incoming.length) return previous;
+    // Updating an existing key keeps its place. The next reset starts from
+    // this exact display, including any replies added during the replay.
+    const shown = new Map(previous.map((item) => [item.id, item]));
+    for (const item of this.incoming) shown.set(item.id, item);
+    return [...shown.values()];
+  }
+}
+
 export class Transcript {
   #entries: Entry[] = [];
   #bytes = 0;
@@ -34,6 +68,10 @@ export class Transcript {
   }
   get nextOffset(): bigint {
     return this.#base + BigInt(this.#entries.length);
+  }
+  /** A new tail can replace all loaded rows without changing the log epoch. */
+  get revision(): number {
+    return this.#revision;
   }
   get epoch(): Uint8Array {
     return this.#epoch;
@@ -63,6 +101,15 @@ export class Transcript {
     this.#activeLoad = 0;
     this.#loadAbort?.abort();
     this.#loadAbort = undefined;
+  }
+  // Build a bounded replacement off-screen. Other mirrors can publish between
+  // batches, so the displayed rows and their revision must change together.
+  replacement(offset: bigint, epoch?: Uint8Array): Transcript {
+    this.cancelLoad();
+    const next = new Transcript();
+    next.#revision = this.#revision;
+    next.reset(offset, epoch);
+    return next;
   }
   reset(offset = 0n, epoch: Uint8Array = new Uint8Array()) {
     this.cancelLoad();

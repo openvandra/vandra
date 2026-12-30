@@ -1,4 +1,4 @@
-import { getMessageLocale } from "../../../web/src/shared/messages.ts";
+import { getMessageLocale } from "./messages.ts";
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 365 * 86400],

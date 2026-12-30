@@ -1,4 +1,4 @@
-import type { ModelChoice } from "../../../web/src/sessions/modelChoice.ts";
+import type { ModelChoice } from "./modelChoice.ts";
 
 // Said is a choice the picker says: the agent a conversation runs on and
 // its model.

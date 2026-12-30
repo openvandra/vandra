@@ -12,6 +12,7 @@ import {
   decodeLan,
   decodePairing,
   decodePassword,
+  decodeUpdate,
   getRelays,
   HTTPS,
   type Https,
@@ -32,6 +33,7 @@ import {
   setPassword,
   setRelays,
   setUpdateAutoCheck,
+  UPDATE,
   type Update,
 } from "@vandra/app";
 import {
@@ -52,6 +54,7 @@ export type NetworkPage =
   | "password"
   | "relays"
   | "pair"
+  | "updates"
   | "add";
 export type NetworkSettingsSnapshot = {
   methods?: readonly AdmissionSettings[];
@@ -169,7 +172,11 @@ export class NetworkSettingsClient {
     this.#page = page;
     const generation = ++this.#generation;
     const remote = this.#remote;
-    this.#update({ syncing: false, error: "" });
+    this.#update({
+      syncing: false,
+      error: "",
+      ...(page === "joining" ? { methods: undefined, password: undefined } : {}),
+    });
     if (!remote || !page) return;
     if (page === "joining") {
       this.#streams.watch(remote, ADMISSION, (mirror) => {
@@ -185,18 +192,20 @@ export class NetworkSettingsClient {
       password: PASSWORD,
       joining: PASSWORD,
       pair: PAIRINGS,
+      updates: UPDATE,
     };
     if (generation !== this.#generation) return;
     if (page in collections) {
       this.#streams.watch(remote, collections[page as keyof typeof collections], (mirror) => {
         if (generation !== this.#generation) return;
-        this.#latest.delete(page === "joining" ? "password" : page);
+        this.#latest.delete(page === "updates" ? "update" : page === "joining" ? "password" : page);
         const rows = Array.from(mirror?.rows() ?? []);
         const row = rows[0];
         if (page === "lan") this.#update({ lan: row ? decodeLan(row.data) : undefined });
         if (page === "https") this.#update({ https: row ? decodeHttps(row.data) : undefined });
         if (page === "password" || page === "joining")
           this.#update({ password: row ? decodePassword(row.data) : undefined });
+        if (page === "updates") this.#update({ update: row ? decodeUpdate(row.data) : undefined });
         if (page === "pair") this.#update({ pairings: rows.map((row) => decodePairing(row.data)) });
       });
     }

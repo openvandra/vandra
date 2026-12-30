@@ -44,6 +44,7 @@ try {
       lan: "devices/lan",
       https: "devices/https",
       password: "devices/password",
+      updates: "settings/updates",
       "add-machine": "nodes/add",
       providers: "providers",
       devices: "devices",

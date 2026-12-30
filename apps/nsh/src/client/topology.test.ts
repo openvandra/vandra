@@ -2,7 +2,7 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import type { Remote } from "@openvandra/keywire/state";
 import { type Connection, ConnectionSchema } from "@vandra/app";
 import { expect, test } from "nsh/test";
-import { networkGraph } from "../../../web/src/sessions/network.ts";
+import { networkGraph } from "../shared/network.ts";
 import { toldMirror, toldOn } from "./told-mirror.ts";
 import { NativeTopology, type TopologyMachine } from "./topology.ts";
 

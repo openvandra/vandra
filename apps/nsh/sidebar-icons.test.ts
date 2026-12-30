@@ -55,7 +55,7 @@ test("unknown agent falls back to robot mark", async () => {
   await expectRowIcon("fffffffffffffffffffffffffa", "custom-unknown");
 });
 
-test("3700 sessions across 2 nodes stay fast on node switch", async () => {
+test("3700 sessions across 2 nodes virtualize icon rendering and stay fast on node switch", async () => {
   const app = await open("./SidebarIconsProbe.tsx", {
     platform: "macos",
     width: 960,
@@ -63,10 +63,22 @@ test("3700 sessions across 2 nodes stay fast on node switch", async () => {
     storage: { mode: "scale" },
   });
   await app.waitFor("text:node:node-a");
+  await app.wait(200);
+  await app.press("id:read-renders");
+  await app.wait(50);
+  const readCount = () => {
+    const entry = app.texts().find((t) => t.startsWith("iconRenders:")) ?? "iconRenders:0";
+    return Number(entry.slice("iconRenders:".length));
+  };
+  const initialRenders = readCount();
+  expect(initialRenders).toBeGreaterThan(0);
+  // Virtualized sidebar must only render visible rows, nowhere near all 3700 rows.
+  expect(initialRenders).toBeLessThan(120);
+
   const t0 = Date.now();
   await app.press("id:switch-node");
   await app.waitFor("text:node:node-b");
   const switchMs = Date.now() - t0;
-  console.log("SIDEBAR_3700_SWITCH_MS=" + switchMs);
+  console.log("SIDEBAR_3700_SWITCH_MS=" + switchMs + " INITIAL_ICON_RENDERS=" + initialRenders);
   expect(switchMs).toBeLessThan(2000);
 });

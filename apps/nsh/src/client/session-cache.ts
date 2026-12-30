@@ -5,7 +5,20 @@ import type { Transcript } from "./transcript.ts";
 export const DEFAULT_MAX_CACHED_SESSIONS = 16;
 export const DEFAULT_MAX_CACHED_BYTES = 32 * 1024 * 1024;
 
-export type ScrollPosition = { atEnd: true } | { atEnd: false; id: string; offset: number };
+type Anchor = { id: string; offset: number };
+// id identifies the row, itemId the original transcript item. item.id is
+// only a layout key: one edit can have a different part for each file.
+export type ScrollPosition =
+  | { atEnd: true }
+  | ({ atEnd: false; itemId?: string; item?: Anchor } & Anchor);
+
+export function readingTarget<T>(at: ScrollPosition, find: (id: string) => T | undefined) {
+  if (at.atEnd) return;
+  const owner = at.itemId && find(at.itemId);
+  if (owner) return { row: owner, item: at.item };
+  const row = find(at.id);
+  if (row) return { row, item: undefined };
+}
 
 export interface SessionCacheOptions {
   maxSessions?: number;
@@ -22,6 +35,7 @@ export interface CachedSession {
   readonly liveItems: Item[];
   media?: TranscriptMedia;
   readonly queued?: number;
+  readonly queueStarting?: QueuedMessage;
   readonly sent?: readonly SentMessage[];
   readonly queueEntries?: readonly QueuedMessage[];
   readonly scrollPosition?: ScrollPosition;
@@ -92,7 +106,10 @@ function estimateQueueBytes(entries: readonly QueuedMessage[] | undefined): numb
 }
 
 function estimateBaseBytes(
-  entry: Pick<CachedSession, "transcript" | "turnRecords" | "liveItems" | "queueEntries" | "sent">,
+  entry: Pick<
+    CachedSession,
+    "transcript" | "turnRecords" | "liveItems" | "queueEntries" | "queueStarting" | "sent"
+  >,
 ): number {
   let liveBytes = 0;
   for (const item of entry.liveItems) liveBytes += estimateItemBytes(item);
@@ -104,7 +121,8 @@ function estimateBaseBytes(
     entry.transcript.bytes +
       liveBytes +
       estimateTurnsBytes(entry.turnRecords) +
-      estimateQueueBytes(entry.queueEntries),
+      estimateQueueBytes(entry.queueEntries) +
+      estimateQueueBytes(entry.queueStarting ? [entry.queueStarting] : undefined),
   );
 }
 

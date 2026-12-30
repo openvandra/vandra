@@ -1,3 +1,5 @@
+import { sharedText } from "./views/messages.ts";
+
 export type ComposerWork = "" | "sending" | "checking" | "attaching";
 
 /** Why a new conversation cannot be sent now, shown beside its disabled composer; "" when it can. */
@@ -7,6 +9,7 @@ export function sendBlocked(state: {
   work: ComposerWork;
   creation?: "pending" | "uncertain" | "accepted" | "rejected";
   ownBlocked: boolean;
+  accountIssue?: "missing" | "signedOut";
   // waiting says what is still to be known of where it starts.
   waiting?: string;
 }) {
@@ -19,5 +22,7 @@ export function sendBlocked(state: {
   if (state.waiting) return state.waiting;
   if (state.disabled) return "Waiting for this project's last change.";
   if (state.ownBlocked) return "Choose another model before sending.";
+  if (state.accountIssue === "signedOut") return sharedText("draft.accountSignedOut");
+  if (state.accountIssue === "missing") return sharedText("draft.accountRemoved");
   return "";
 }

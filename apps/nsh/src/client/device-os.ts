@@ -9,3 +9,9 @@ export function isPhone(): boolean {
 export function deviceOS(): EndpointPolicy {
   return platform.os === "ios" || platform.os === "android" ? platform.os : "macos";
 }
+
+// Android reports an unfolded device as a pad. Its main column can still be
+// narrower than the model, permissions, context and send controls together.
+export function compactControls(): boolean {
+  return platform.idiom === "phone" || platform.os === "android";
+}

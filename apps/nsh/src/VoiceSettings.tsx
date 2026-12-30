@@ -12,13 +12,8 @@ import {
   ToggleGroupItem,
 } from "agentui/native";
 import { cleanup, signal, View } from "nsh";
-import {
-  formOf,
-  savingOf,
-  type VoiceEngine,
-  type VoiceForm,
-} from "../../web/src/sessions/voiceForm.ts";
 import type { TrackedCommand } from "./client/device-commands.ts";
+import { formOf, savingOf, type VoiceEngine, type VoiceForm } from "./shared/voiceForm.ts";
 import { FieldFill } from "./views/FieldRow.tsx";
 import { WorkspaceChoice } from "./views/WorkspaceChoice.tsx";
 

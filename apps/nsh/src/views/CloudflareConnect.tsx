@@ -16,7 +16,7 @@ import {
   deploySteps,
   placeIn,
   WORKERS_DEV,
-} from "../../../web/src/sessions/cloudflare.ts";
+} from "../shared/cloudflare.ts";
 import { sharedText, t } from "./messages.ts";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";
 

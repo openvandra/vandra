@@ -888,5 +888,6 @@ export * from "./antigravity.ts";
 export * from "./exits.ts";
 export type { WatchView, WatchWake } from "./gen/vandra/app/v1/watch_pb.ts";
 export * from "./messages.ts";
+export * from "./plugins.ts";
 export * from "./router.ts";
 export * from "./tokens.ts";

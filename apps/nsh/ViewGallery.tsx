@@ -46,6 +46,7 @@ import {
   ShareState,
   ToolKind,
   TurnSchema,
+  UpdateSchema,
   VoiceEngineKind,
   VoiceReachSchema,
   VoiceSchema,
@@ -102,6 +103,8 @@ import { SharingPage, type SharingView } from "./src/views/SharingPage.tsx";
 import { SharingPersonPage } from "./src/views/SharingPersonPage.tsx";
 import { ShownFiles } from "./src/views/ShownFiles.tsx";
 import { TranscriptAttachments, TranscriptImages } from "./src/views/TranscriptMedia.tsx";
+import type { ImageSource } from "./src/views/transcriptMedia.ts";
+import { UpdatesPage } from "./src/views/UpdatesPage.tsx";
 import { UsagePage } from "./src/views/UsagePage.tsx";
 import { VoiceSettings } from "./src/views/VoiceSettings.tsx";
 import { WorktreePicker } from "./src/views/WorktreePicker.tsx";
@@ -211,6 +214,234 @@ const questions = create(RequestSchema, {
 });
 const sampleImage =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7z8AAAAASUVORK5CYII=";
+const demoBlue =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAYAAABr5z2BAAAAF0lEQVR4nGOwbvr2nxLMMGrAqAHDwwAAiikFn/Pc/8kAAAAASUVORK5CYII=";
+const demoTeal =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAYAAABr5z2BAAAAF0lEQVR4nGMQ2bHsPyWYYdSAUQOGhwEAR7PU0Gp+19UAAAAASUVORK5CYII=";
+const demoAmber =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAYAAABr5z2BAAAAF0lEQVR4nGP4Oo/7PyWYYdSAUQOGhwEAvjD10CgSjxMAAAAASUVORK5CYII=";
+const demoViolet =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAYAAABr5z2BAAAAF0lEQVR4nGPojvn2nxLMMGrAqAHDwwAA1bklH7ZjvcAAAAAASUVORK5CYII=";
+
+const imagesDemoItems = [
+  create(ItemSchema, {
+    id: "demo-user-1",
+    kind: {
+      case: "user",
+      value: {
+        text: "Compare both renders and check the failing chart.",
+        images: [
+          {
+            blob: "image/demo/user-sent",
+            mediaType: "image/png",
+            width: 320,
+            height: 200,
+          },
+        ],
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-read-call",
+    kind: {
+      case: "toolCall",
+      value: {
+        callId: "demo-read",
+        tool: "read",
+        kind: ToolKind.READ,
+        title: "Read layout.css",
+        input: '{"path":"~/code/app/layout.css"}',
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-read-result",
+    kind: {
+      case: "toolResult",
+      value: {
+        callId: "demo-read",
+        output: "body { margin: 0; }",
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-folded-show-call",
+    kind: {
+      case: "toolCall",
+      value: {
+        callId: "demo-folded-show",
+        tool: "other",
+        title: "Run mcp_vandra_file_show",
+        input: '{"paths":["/tmp/before.png","/tmp/after.png"]}',
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-folded-show-result",
+    kind: {
+      case: "toolResult",
+      value: {
+        callId: "demo-folded-show",
+        output: JSON.stringify({
+          shown: [
+            {
+              blob: "image/demo/folded-before",
+              name: "before.png",
+              type: "image/png",
+              size: 18_420,
+              width: 240,
+              height: 150,
+            },
+            {
+              blob: "image/demo/folded-after",
+              name: "after.png",
+              type: "image/png",
+              size: 19_110,
+              width: 240,
+              height: 150,
+            },
+          ],
+        }),
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-bash-call",
+    kind: {
+      case: "toolCall",
+      value: {
+        callId: "demo-bash",
+        tool: "bash",
+        kind: ToolKind.EXECUTE,
+        title: "Verify layout",
+        input: '{"command":"make check"}',
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-bash-result",
+    kind: {
+      case: "toolResult",
+      value: {
+        callId: "demo-bash",
+        output: "All checks passed.",
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-answer-1",
+    kind: {
+      case: "agent",
+      value: {
+        text: "Both comparison captures stay visible outside the folded tool activity above.",
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-user-2",
+    kind: {
+      case: "user",
+      value: {
+        text: "Show the single image, loading, failed, and video states.",
+        images: [
+          {
+            blob: "image/demo/user-failed",
+            mediaType: "image/png",
+            width: 320,
+            height: 200,
+          },
+        ],
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-single-call",
+    kind: {
+      case: "toolCall",
+      value: {
+        callId: "demo-single",
+        tool: "mcp__vandra__file_show",
+        title: "Show overview",
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-single-result",
+    kind: {
+      case: "toolResult",
+      value: {
+        callId: "demo-single",
+        output: JSON.stringify({
+          shown: [
+            {
+              blob: "image/demo/single",
+              name: "overview.png",
+              type: "image/png",
+              size: 12_800,
+              width: 240,
+              height: 140,
+            },
+          ],
+        }),
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-states-call",
+    kind: {
+      case: "toolCall",
+      value: {
+        callId: "demo-states",
+        tool: "file_show",
+        title: "Show diagnostics",
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-states-result",
+    kind: {
+      case: "toolResult",
+      value: {
+        callId: "demo-states",
+        output: JSON.stringify({
+          shown: [
+            {
+              blob: "image/demo/loading",
+              name: "pending-chart.png",
+              type: "image/png",
+              size: 24_500,
+              width: 220,
+              height: 140,
+            },
+            {
+              blob: "image/demo/failed",
+              name: "broken-shot.png",
+              type: "image/png",
+              size: 31_200,
+              width: 220,
+              height: 140,
+            },
+            {
+              blob: "image/demo/video",
+              name: "walkthrough.mp4",
+              type: "video/mp4",
+              size: 4_500_000,
+            },
+          ],
+        }),
+      },
+    },
+  }),
+  create(ItemSchema, {
+    id: "demo-answer-2",
+    kind: {
+      case: "agent",
+      value: {
+        text: "Above: single capture, loading placeholder with dimensions, failed image with reason and retry, and a video download card.",
+      },
+    },
+  }),
+];
 
 mount(() => {
   setColorScheme("light");
@@ -230,6 +461,7 @@ mount(() => {
   const machine = signal<string | null>("linux-box");
   const modelChoice = signal<ModelSelection>({ provider: "", model: "sample-model", effort: "" });
   const chosenModels = signal<Record<string, string[]>>({ openai: ["sample-model"] });
+  const demoFailedState = signal<ImageSource>({ status: "error", error: "timeout" });
   void Storage.setItem("views-ready", "true");
   return (
     <Window id="views" title="View gallery" defaultSize={{ width: 960, height: 760 }}>
@@ -356,6 +588,9 @@ mount(() => {
           <Button testID="gallery-project" onPress={() => page.set("project")}>
             Project
           </Button>
+          <Button testID="gallery-updates" onPress={() => page.set("updates")}>
+            Updates
+          </Button>
           <Button testID="gallery-own-config" onPress={() => page.set("own-config")}>
             Own configuration
           </Button>
@@ -388,6 +623,9 @@ mount(() => {
           </Button>
           <Button testID="gallery-media" onPress={() => page.set("media")}>
             Media
+          </Button>
+          <Button testID="gallery-images" onPress={() => page.set("images")}>
+            Images
           </Button>
           <Button testID="gallery-shown" onPress={() => page.set("shown")}>
             Shown files
@@ -612,6 +850,32 @@ mount(() => {
             machine="linux-box"
             onSession={() => {}}
             onRemove={() => {}}
+          />
+        </If>
+        <If when={page() === "updates"}>
+          <UpdatesPage
+            app={{ installed: "1.0.0", state: "available", available: "1.1.0" }}
+            updateAllCount={1}
+            onInstallApp={() => {
+              void Storage.setItem("fixture-app-update", "true");
+            }}
+            onUpdateAll={() => {
+              void Storage.setItem("fixture-update-all", "true");
+            }}
+            nodes={[
+              {
+                key: "node-example",
+                name: "linux-box",
+                update: create(UpdateSchema, {
+                  version: "1.0.0",
+                  available: "1.1.0",
+                  autoCheck: true,
+                }),
+              },
+            ]}
+            onCheck={() => {}}
+            onInstall={() => {}}
+            onAutoCheck={() => {}}
           />
         </If>
         <If when={page() === "own-config"}>
@@ -1556,6 +1820,36 @@ mount(() => {
               suggestions={[{ id: "readme", label: "README.md", trigger: "@" }]}
             />
           </NewConversation>
+        </If>
+        <If when={page() === "images"}>
+          <SessionView
+            items={imagesDemoItems}
+            media={(blob) => {
+              if (blob === "image/demo/user-sent") return { src: demoBlue, status: "done" };
+              if (blob === "image/demo/user-failed") return { status: "error", error: "too-large" };
+              if (blob === "image/demo/folded-before") return { src: demoTeal, status: "done" };
+              if (blob === "image/demo/folded-after") return { src: demoAmber, status: "done" };
+              if (blob === "image/demo/single") return { src: demoViolet, status: "done" };
+              if (blob === "image/demo/loading") return { status: "pending" };
+              if (blob === "image/demo/failed") return demoFailedState();
+              return undefined;
+            }}
+            onLoadMedia={(blob) => {
+              void Storage.setItem("fixture-images-retry", blob);
+              if (blob === "image/demo/failed")
+                demoFailedState.set({ src: demoTeal, status: "done" });
+            }}
+            onDownloadFile={(file) => {
+              void Storage.setItem("fixture-images-download", file.blob);
+            }}
+            requests={[]}
+            running={false}
+            connected
+            moreHistory={false}
+            loadingHistory={false}
+            historyLimited={false}
+            onLoadEarlier={() => {}}
+          />
         </If>
         <If when={page() === "conversation"}>
           <PermissionView

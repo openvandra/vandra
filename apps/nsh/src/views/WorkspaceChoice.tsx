@@ -25,6 +25,7 @@ export function WorkspaceChoice(props: {
   items: readonly Choice[];
   value?: string | null;
   valueLabel?: string;
+  triggerIcon?: () => JSX.Element;
   disabled?: boolean;
   header?: JSX.Element;
   open?: boolean;
@@ -48,10 +49,13 @@ export function WorkspaceChoice(props: {
         field={props.field}
         chevron={props.chevron}
         testID={props.testID}
-        accessibilityLabel={props.title}
+        accessibilityLabel={
+          props.triggerIcon && selected() ? `${props.title}: ${selected()!.label}` : props.title
+        }
         disabled={props.disabled}
         destructive={selected()?.tone === "destructive"}
       >
+        {props.triggerIcon?.()}
         <If when={selected()?.icon}>
           <Icon name={selected()!.icon!} />
         </If>

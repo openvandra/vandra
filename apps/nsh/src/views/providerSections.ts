@@ -23,7 +23,10 @@ export function providerSections(
     },
     {
       id: "accounts",
-      providers: ordered.filter((provider) => provider.kind === ProviderKind.ACCOUNT),
+      providers: ordered.filter(
+        (provider) =>
+          provider.kind === ProviderKind.ACCOUNT || provider.kind === ProviderKind.AGENT_ACCOUNT,
+      ),
     },
   ].filter((section) => section.providers.length) as ProviderSection[];
 }

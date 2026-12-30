@@ -33,106 +33,134 @@ function SentImages(props: {
   onLoadMedia?: (blob: string) => void;
 }) {
   const open = OpenTranscriptImage();
-  const automatic = !!NearImages().near;
-  const items = () =>
-    transcriptImages(props.images, props.media, props.onLoadMedia, t("media.image"), automatic).map(
-      (image, index) => ({ ...image, title: props.pictures[index]?.name }),
-    );
+  const nearContext = NearImages();
+  const automatic = !!nearContext.near;
+  const online = () => nearContext.connected?.() !== false;
   return (
     <If when={props.images.length > 0}>
       <View class="w-full min-w-0 flex-row flex-wrap justify-end gap-2">
-        <Each of={items()}>
-          {(value, index) => {
-            const guard = previewGuard(() => [value()]);
-            const item = () => guard.items()[0];
+        {/* Key by blob so updating one tile's load state never remounts sibling watchers. */}
+        <Each of={props.images} key={(image, index) => image.blob || `sent-${index}`}>
+          {(image, index) => {
             const name = () => props.pictures[index()]?.name || t("media.image");
+            const guard = previewGuard(() =>
+              transcriptImages(
+                [image()],
+                props.media,
+                props.onLoadMedia,
+                t("media.image"),
+                automatic,
+                online(),
+              ).map((entry) => ({ ...entry, title: props.pictures[index()]?.name })),
+            );
+            const item = () => guard.items()[0];
             const waits = () => item().status === "deferred" && !!item().hasLoadRequest;
+            const retryable = () => item().status === "error" && !!item().hasLoadRequest;
             const download = () => props.pictures[index()]?.image;
             return (
               <NearTranscriptImages guard={guard} blobs={item().id ? [item().id!] : []}>
-                <View class="relative size-16 shrink-0">
-                  <Attachment
-                    variant="tile"
-                    state={
-                      item().status === "error"
-                        ? "error"
-                        : item().status === "pending"
-                          ? "processing"
-                          : item().status === "deferred"
-                            ? "idle"
-                            : "done"
-                    }
-                  >
-                    <If
-                      when={item().status === "done" && item().src}
-                      else={
-                        <AttachmentMedia>
-                          <Icon name={item().status === "error" ? "ImageNotFound01" : "Image01"} />
-                        </AttachmentMedia>
+                <View class="items-end gap-1">
+                  <View class="relative size-16 shrink-0">
+                    <Attachment
+                      variant="tile"
+                      state={
+                        item().status === "error"
+                          ? "error"
+                          : item().status === "pending"
+                            ? "processing"
+                            : item().status === "deferred"
+                              ? "idle"
+                              : "done"
                       }
                     >
-                      <AttachmentMedia variant="image">
-                        {/* Only the native Image binding resolves an in-memory blob URL. */}
-                        <Image
-                          testID="attachment-image"
-                          src={item().src ?? ""}
-                          class="size-full object-cover"
+                      <If
+                        when={item().status === "done" && item().src}
+                        else={
+                          <AttachmentMedia>
+                            <Icon
+                              name={item().status === "error" ? "ImageNotFound01" : "Image01"}
+                            />
+                          </AttachmentMedia>
+                        }
+                      >
+                        <AttachmentMedia variant="image">
+                          {/* Only the native Image binding resolves an in-memory blob URL. */}
+                          <Image
+                            testID="attachment-image"
+                            src={item().src ?? ""}
+                            class="size-full object-cover"
+                          />
+                        </AttachmentMedia>
+                      </If>
+                      <AttachmentContent>
+                        <AttachmentTitle>{name()}</AttachmentTitle>
+                      </AttachmentContent>
+                      <If
+                        when={
+                          waits() ||
+                          retryable() ||
+                          (item().status === "done" && !item().src?.startsWith("blob:") && open)
+                        }
+                      >
+                        <AttachmentTrigger
+                          class={waits() || retryable() ? undefined : "cursor-zoom-in"}
+                          accessibilityLabel={
+                            waits()
+                              ? sharedText("image.load")
+                              : retryable()
+                                ? `${t("dialog.retry")} · ${String(item().description || name())}`
+                                : name()
+                          }
+                          onPress={() =>
+                            waits()
+                              ? requestImage(guard.items(), 0, props.onLoadMedia)
+                              : retryable()
+                                ? guard.retry(item().id!, props.onLoadMedia)
+                                : open?.(item())
+                          }
                         />
-                      </AttachmentMedia>
+                      </If>
+                    </Attachment>
+                    <If when={retryable()}>
+                      <View class="absolute bottom-0 left-0 rounded-full bg-background">
+                        <IconButton
+                          size="xs"
+                          icon="Refresh"
+                          label={t("dialog.retry")}
+                          onPress={() => guard.retry(item().id!, props.onLoadMedia)}
+                        />
+                      </View>
                     </If>
-                    <AttachmentContent>
-                      <AttachmentTitle>{name()}</AttachmentTitle>
-                    </AttachmentContent>
                     <If
                       when={
-                        waits() ||
-                        (item().status === "done" && !item().src?.startsWith("blob:") && open)
+                        download()?.blob &&
+                        !download()?.blob.startsWith("local:") &&
+                        props.onDownloadFile
                       }
                     >
-                      <AttachmentTrigger
-                        accessibilityLabel={waits() ? sharedText("image.load") : name()}
-                        onPress={() =>
-                          waits()
-                            ? requestImage(items(), index(), props.onLoadMedia)
-                            : open?.(item())
-                        }
-                      />
+                      <View class="absolute bottom-0 right-0 rounded-full bg-background">
+                        <IconButton
+                          size="xs"
+                          icon="Download01"
+                          label={`${t("file.download")} ${name()}`}
+                          onPress={() => {
+                            const image = download();
+                            if (image?.blob)
+                              props.onDownloadFile?.({
+                                blob: image.blob,
+                                name: name(),
+                                mediaType: image.mediaType,
+                                size: Number(image.size),
+                              });
+                          }}
+                        />
+                      </View>
                     </If>
-                  </Attachment>
-                  <If when={item().status === "error" && item().hasLoadRequest}>
-                    <View class="absolute bottom-0 left-0 rounded-full bg-background">
-                      <IconButton
-                        size="xs"
-                        icon="Refresh"
-                        label={t("dialog.retry")}
-                        onPress={() => guard.retry(item().id!, props.onLoadMedia)}
-                      />
-                    </View>
-                  </If>
-                  <If
-                    when={
-                      download()?.blob &&
-                      !download()?.blob.startsWith("local:") &&
-                      props.onDownloadFile
-                    }
-                  >
-                    <View class="absolute bottom-0 right-0 rounded-full bg-background">
-                      <IconButton
-                        size="xs"
-                        icon="Download01"
-                        label={`${t("file.download")} ${name()}`}
-                        onPress={() => {
-                          const image = download();
-                          if (image?.blob)
-                            props.onDownloadFile?.({
-                              blob: image.blob,
-                              name: name(),
-                              mediaType: image.mediaType,
-                              size: Number(image.size),
-                            });
-                        }}
-                      />
-                    </View>
+                  </View>
+                  <If when={item().status === "error"}>
+                    <Text size="xs" tone="destructive" class="max-w-44 text-right">
+                      {String(item().description || sharedText("image.failed"))}
+                    </Text>
                   </If>
                 </View>
               </NearTranscriptImages>

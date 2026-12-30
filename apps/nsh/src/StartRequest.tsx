@@ -19,6 +19,7 @@ import {
 } from "agentui/native";
 import { signal, View } from "nsh";
 import { AgentModelPicker } from "./views/AgentModelPicker.tsx";
+import { draftSelectableAgents } from "./views/agentModels.ts";
 import { WorkspaceChoice } from "./views/WorkspaceChoice.tsx";
 
 export function StartRequest(props: {
@@ -85,7 +86,12 @@ export function StartRequest(props: {
           meta={[
             { label: props.nodeName },
             { label: choice()?.agent ?? "" },
-            { label: choice()?.provider || "Agent sign-in" },
+            {
+              label:
+                props.providers.find((p) => p.id === choice()?.provider)?.name ||
+                choice()?.provider ||
+                "Agent sign-in",
+            },
             { label: choice()?.model || "Default model" },
             { label: choice()?.permission || "Default permissions" },
             { label: choice()?.cwd || "Scratch directory" },
@@ -123,7 +129,7 @@ export function StartRequest(props: {
             agents={
               asked()?.copy
                 ? props.agents.filter((a) => a.id === asked()?.choice?.agent)
-                : props.agents
+                : draftSelectableAgents(props.agents)
             }
             providers={props.providers}
             nodeName={props.nodeName}
