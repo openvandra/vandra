@@ -1,5 +1,5 @@
 #!/bin/sh
-# build-macos.sh builds bin/Vandra.app for this Mac: the Swift shell with the vandra
+# build-macos.sh builds bin/Vandra.app for this Mac: the native shell with the vandra
 # binary, web client embedded, as its helper. It signs with the identity in
 # VANDRA_SIGN_IDENTITY, or ad hoc for use on this Mac only; an identity
 # kept apart by scripts/setup-macos-signing.sh is found with
@@ -12,42 +12,40 @@ cd "$(dirname "$0")/.."
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 identity="${VANDRA_SIGN_IDENTITY:--}"
-app=bin/Vandra.app
-flags=""
-build=.build/release
-if [ "${VANDRA_AUTOMATION:-}" = 1 ]; then
-  app=bin/VandraTest.app
-  flags="-Xswiftc -DAUTOMATION"
-  build=.build/automation
-fi
-
 make vandra
-# shellcheck disable=SC2086
-(cd apps/macos && swift build -c release --scratch-path "$build" $flags)
-shell="$(cd apps/macos && swift build -c release --scratch-path "$build" --show-bin-path)/Vandra"
+if [ "${VANDRA_AUTOMATION:-}" != 1 ]; then
+  VANDRA_DESKTOP_HELPER="$PWD/bin/vandra" sh apps/nsh/package-macos.sh
+  stage=$(mktemp -d bin/.desktop.XXXXXX)
+  trap 'rm -rf "$stage"' EXIT
+  ditto apps/nsh/.nsh/out/Vandra.app "$stage/Vandra.app"
+  app="$stage/Vandra.app"
+else
+  app=bin/VandraTest.app
+  build=.build/automation
+  (cd apps/macos && swift build -c release --scratch-path "$build" -Xswiftc -DAUTOMATION)
+  shell="$(cd apps/macos && swift build -c release --scratch-path "$build" --show-bin-path)/Vandra"
 
-rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
-cp apps/macos/Info.plist "$app/Contents/Info.plist"
-# A release names its version (VERSION, as make passes it) and counts its
-# builds by the commit's time, as the Node's own stamp does.
-if [ -n "${VERSION:-}" ]; then
-  plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
-fi
-plutil -replace CFBundleVersion -string "${BUILT:-$(git log -1 --format=%ct)}" "$app/Contents/Info.plist"
-if [ "${VANDRA_AUTOMATION:-}" = 1 ]; then
-  # Its own identity, so its web data stays apart from the real app's.
+  rm -rf "$app"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
+  cp apps/macos/Info.plist "$app/Contents/Info.plist"
+  # A release names its version (VERSION, as make passes it) and counts its
+  # builds by the commit's time, as the Node's own stamp does.
+  if [ -n "${VERSION:-}" ]; then
+    plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
+  fi
+  plutil -replace CFBundleVersion -string "${BUILT:-$(git log -1 --format=%ct)}" "$app/Contents/Info.plist"
   plutil -replace CFBundleIdentifier -string dev.vandra.app.test "$app/Contents/Info.plist"
   plutil -replace CFBundleName -string VandraTest "$app/Contents/Info.plist"
+  cp "$shell" "$app/Contents/MacOS/Vandra"
+  # Its debug symbols name the source and object files by the paths of the
+  # machine that built it.
+  strip -S "$app/Contents/MacOS/Vandra"
+  cp bin/vandra "$app/Contents/Helpers/vandra"
+  cp apps/macos/Resources/* "$app/Contents/Resources/"
+  # Its own copy of the web client, for the first launch before a Node runs.
+  cp -R internal/webui/dist "$app/Contents/Resources/web"
+
 fi
-cp "$shell" "$app/Contents/MacOS/Vandra"
-# Its debug symbols name the source and object files by the paths of the
-# machine that built it.
-strip -S "$app/Contents/MacOS/Vandra"
-cp bin/vandra "$app/Contents/Helpers/vandra"
-cp apps/macos/Resources/* "$app/Contents/Resources/"
-# Its own copy of the web client, for the first launch before a Node runs.
-cp -R internal/webui/dist "$app/Contents/Resources/web"
 
 keychain=""
 if [ -n "${VANDRA_SIGN_KEYCHAIN:-}" ]; then
@@ -71,9 +69,32 @@ sign() {
 # Its identifier named: codesign would make one up from its hash, so the
 # permissions macOS gave it (as to the Documents folder) would not carry
 # over to the next build.
-sign --identifier dev.vandra.node "$app/Contents/Helpers/vandra"
-sign --entitlements apps/macos/Vandra.entitlements "$app"
+if [ "${VANDRA_AUTOMATION:-}" = 1 ]; then
+  sign --identifier dev.vandra.node "$app/Contents/Helpers/vandra"
+  sign --entitlements apps/macos/Vandra.entitlements "$app"
+else
+  sign --identifier org.openvandra.node "$app/Contents/Helpers/vandra"
+  sign --preserve-metadata=entitlements "$app"
+fi
 codesign --verify --deep --strict "$app"
+if [ "${VANDRA_AUTOMATION:-}" != 1 ]; then
+  # Publish the verified bundle in one operation, even while the old app watches it.
+  python3 - "$app" <<'PYTHON'
+import ctypes
+import os
+import sys
+
+source = os.fsencode(sys.argv[1])
+target = b"bin/Vandra.app"
+if os.path.exists(target):
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renamex_np(source, target, 2):  # RENAME_SWAP
+        raise OSError(ctypes.get_errno(), "Cannot swap the desktop bundle")
+else:
+    os.rename(source, target)
+PYTHON
+  app=bin/Vandra.app
+fi
 # The bundle is replaced in place, so Launch Services keeps showing the old
 # icon until it registers the bundle again.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"

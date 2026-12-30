@@ -114,6 +114,19 @@ impl ManagedNode {
             .map_err(|_| "Directory task failed".to_string())?
     }
 
+    /// Only the packaged desktop app resumes the original local Node automatically.
+    pub async fn resume_local() -> Result<bool, String> {
+        blocking(|| {
+            let config = node::Config::installed()?;
+            if config.desktop_dir.is_none() {
+                return Ok(false);
+            }
+            config.exists()
+        })
+        .await
+        .map_err(|_| "Node task failed".to_string())?
+    }
+
     /// Whether this app has already created its own Node identity.
     pub async fn exists() -> Result<bool, String> {
         blocking(|| node::Config::installed()?.exists())
@@ -147,6 +160,9 @@ impl ManagedNode {
 #[cfg(any(target_os = "ios", target_os = "android"))]
 #[module]
 impl ManagedNode {
+    pub async fn resume_local() -> Result<bool, String> {
+        Ok(false)
+    }
     pub async fn claim() -> Result<bool, String> {
         Ok(true)
     }

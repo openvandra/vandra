@@ -40,7 +40,7 @@ cleanup() {
   if [ -n "$second_pid" ]; then kill -INT "$second_pid" 2>/dev/null || true; wait "$second_pid" || true; fi
   if [ -n "$fixture_pid" ]; then kill -INT "$fixture_pid" 2>/dev/null || true; wait "$fixture_pid" || true; fi
   for port in $forwarded; do adb -s "$ANDROID_SERIAL" reverse --remove "tcp:$port" >/dev/null 2>&1 || true; done
-  if [ -n "$account" ] && [ "$android" = false ]; then security delete-generic-password -s org.openvandra.preview.identity -a "$account" >/dev/null 2>&1 || true; fi
+  if [ -n "$account" ] && [ "$android" = false ]; then security delete-generic-password -s org.openvandra.vandra.identity -a "$account" >/dev/null 2>&1 || true; fi
   if [ -n "$account" ] && [ "${VANDRA_NSH_IOS:-}" = 1 ]; then
     python3 - "$account" <<'CLEAN_IDENTITY'
 from pathlib import Path
@@ -199,7 +199,7 @@ fi
 if [ "$keychain" = true ]; then
   cp node-reopen.check.ts .nsh/node-reopen.test.ts
   nsh test .nsh/node-reopen.test.ts "$@"
-  if security find-generic-password -s org.openvandra.preview.identity -a "$account" >/dev/null 2>&1; then
+  if security find-generic-password -s org.openvandra.vandra.identity -a "$account" >/dev/null 2>&1; then
     echo "Forgotten test identity remains in Keychain" >&2
     exit 1
   fi

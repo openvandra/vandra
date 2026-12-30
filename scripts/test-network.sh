@@ -38,7 +38,7 @@ set -eu
 port=${VANDRA_TEST_PORT:-17978}
 releases=${VANDRA_RELEASES:-Bowl42/vandra-releases}
 folder=vandra-test-network
-bundle=dev.vandra.app
+bundle=org.openvandra.vandra
 title="Kept across updates"
 
 fail() { echo "test network: $*" >&2; exit 1; }

@@ -101,7 +101,7 @@ func vandraDiscoveryCancel() {
 // Only the app itself resolves an everyday Node; test and probe hosts see
 // just the disposable Network they name. Datagram discovery asks the same.
 func discoveryAdmits(_ net: String) -> Bool {
-    if Bundle.main.bundleIdentifier == "org.openvandra.preview" { return true }
+    if ["org.openvandra.vandra", "org.openvandra.preview"].contains(Bundle.main.bundleIdentifier ?? "") { return true }
     guard let expected = ProcessInfo.processInfo.environment["VANDRA_NSH_TEST_DISCOVERY_NETWORK"],
           expected.utf8.count == 64 else { return false }
     return net == expected

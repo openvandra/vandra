@@ -14,6 +14,7 @@ import { networkNameError } from "./client/network-name.ts";
 export interface ManagedNodeOptions {
   probe?: (signal: AbortSignal) => Promise<LocalProbeResult>;
   pollMs?: number;
+  resumeLocal?: boolean;
 }
 
 export function managedNode(
@@ -67,6 +68,7 @@ export function managedNode(
     try {
       const status = await manager.status();
       if (closed || !owned()) return;
+      if (status === "external") return;
       if (status !== "running") {
         error.set(
           status === "stopped"
@@ -149,12 +151,17 @@ export function managedNode(
       busy.set(false);
     }
   };
+  const restore = async (client: NativeClient) => {
+    if (options.resumeLocal && exists() && !owned()) {
+      await start("");
+    } else await client.restore({ pendingOnly: exists() });
+  };
   void (async () => {
     try {
       const hasOwn = await manager.exists();
       exists.set(hasOwn);
       if (!hasOwn) monitor.start();
-      await current?.restore({ pendingOnly: hasOwn });
+      if (!closed && current) await restore(current);
     } catch (cause) {
       error.set(String(cause));
     } finally {
@@ -189,6 +196,7 @@ export function managedNode(
     void manager.stop();
   });
   return {
+    resumeLocal: options.resumeLocal,
     attach: async (next?: NativeClient) => {
       const detached = !current;
       current = next;
@@ -203,7 +211,7 @@ export function managedNode(
         } finally {
           busy.set(false);
         }
-      } else await next.restore({ pendingOnly: exists() });
+      } else await restore(next);
     },
     reconnect: async () => {
       if (!closed && !busy()) await current?.restore();

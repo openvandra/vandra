@@ -33,12 +33,16 @@ these patches change. Do not copy generated files between platforms.
 
 ## Mac
 
+The macOS package replaces Vandra.app. It opens the original local Node
+through the bundled helper, using the Node's app device in memory. Quit the
+old app before replacing it. The separate NSH preview keeps its own profile.
+
 Use macOS with Xcode and its command line tools, and Go 1.27.5. Select the
 full Xcode developer directory and complete its initial setup first.
 
 ```sh
 sh ./package-macos.sh
-open ".nsh/out/Vandra NSH.app"
+open ".nsh/out/Vandra.app"
 ```
 
 The script builds the Go helper, packages the app, verifies the patched crates,
@@ -47,13 +51,11 @@ use and has no notarization. For UI development, run
 `python3 prepare-nsh-base.py` and `nsh run --target macos`. Use the packaged
 app to start a Network because the development host lacks the embedded helper.
 
-If a local Node answers on loopback port 7878, choose **Connect to this Mac**
-and complete pairing on that Node. Discovery alone grants no access. You can
-also paste an invite. **New Network** starts a separate helper on loopback
-port 7979 with its own state under
-`~/Library/Application Support/org.openvandra.preview/node`. If pairing
-was interrupted, retry it before creating a Network. Quitting stops the
-helper. An occupied port prevents startup.
+With a saved local Node, Vandra uses the existing app device. It connects
+to a running Node or starts the helper with the original data directory
+(`~/Library/Application Support/vandra`) and loopback port 7878. Quitting
+stops only the helper the app started. To join a different Network, use
+its pairing link.
 
 ## iPhone
 
