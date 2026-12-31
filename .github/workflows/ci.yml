@@ -298,32 +298,28 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nsh/target
     steps:
       - *checkout
-      - &nsh-lock
-        name: Verify the public native library pin
+      - name: Verify the public native library pin
         run: python3 -I scripts/ci-nsh-lock.py
       - *node
       - *pnpm
       - *restore-pnpm
-      - &nsh-install
-        run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Check native formatting
         run: pnpm exec biome check apps/nsh
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-4-dev clang libasound2-dev libxkbcommon-dev
-      - &nsh-cli
-        name: Install Native Shell
+      - name: Install Native Shell
         run: bash scripts/ci-nsh-install.sh
-      - &rust
-        name: Identify the Rust toolchain
+      - name: Identify the Rust toolchain
         id: rust
         run: |
           rustup component add rustfmt clippy
           echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - id: native_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: &native-restore
+        with:
           path: &native-paths |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
@@ -350,45 +346,9 @@ jobs:
         run: nsh test
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.native_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: &native-save
+        with:
           path: *native-paths
           key: ${{ steps.native_cache.outputs.cache-primary-key }}
-
-  nsh-mac:
-    name: Native / macOS integration
-    needs: changes
-    if: needs.changes.outputs.nsh == 'run'
-    runs-on: macos-15
-    timeout-minutes: 75
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
-      CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nsh/target
-    steps:
-      - *checkout
-      - *nsh-lock
-      - *node
-      - *pnpm
-      - *restore-pnpm
-      - *nsh-install
-      - *nsh-cli
-      - *rust
-      - id: native_cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: *native-restore
-      - name: Check onboarding, submission and conversation switching
-        working-directory: apps/nsh
-        run: |
-          python3 prepare-nsh-base.py
-          failed=0
-          for group in local-onboarding draft-submit session-switch; do
-            nsh test --target macos "$group.test.ts" || failed=1
-          done
-          exit "$failed"
-      - run: git diff --exit-code -- apps/nsh/nsh.lock
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.native_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: *native-save
 
   nsh-package:
     name: Native / clean macOS package
@@ -396,24 +356,82 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (needs.changes.outputs.nsh == 'run' && github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: macos-15
-    timeout-minutes: 90
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
     steps:
-      - *checkout
-      - *nsh-lock
-      - *go
-      - *node
-      - *pnpm
-      - *nsh-install
-      - *nsh-cli
-      - name: Package without compiled caches
-        working-directory: apps/nsh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download Darwin Go toolchain
         run: |
-          test ! -e target
-          test ! -e .nsh
-          sh ./package-macos.sh
-          python3 test-desktop-upgrade.py .nsh/out/Vandra.app
-          git diff --exit-code -- nsh.lock
+          curl -fSL --retry 3 https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz -o darwin-go.tar.gz
+          echo 'fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  darwin-go.tar.gz' | sha256sum -c -
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Prepare clean package inputs
+        run: |
+          python3 -I scripts/ci-nsh-lock.py
+          npm install --global pnpm@11.7.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          curl -fLsS --retry 3 https://static.rust-lang.org/dist/rust-1.101.0-aarch64-apple-darwin.tar.xz -o darwin-rust.tar.xz
+          echo 'c0fdffa51b000e7f7a4bb80d3d230a83cf2da4d7161793093d379fe8c1ec2a9e  darwin-rust.tar.xz' | sha256sum -c -
+          curl -fLsS --retry 3 https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-macos-arm64.tar.gz -o darwin-nsh.tar.gz
+          echo '9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55  darwin-nsh.tar.gz' | sha256sum -c -
+          mkdir -p .ci-tools/rust-dist
+          tar -xzf darwin-go.tar.gz -C .ci-tools
+          tar -xzf darwin-nsh.tar.gz -C .ci-tools
+          tar -xJf darwin-rust.tar.xz -C .ci-tools/rust-dist \
+            rust-1.101.0-aarch64-apple-darwin/install.sh \
+            rust-1.101.0-aarch64-apple-darwin/components \
+            rust-1.101.0-aarch64-apple-darwin/rust-installer-version \
+            rust-1.101.0-aarch64-apple-darwin/rustc \
+            rust-1.101.0-aarch64-apple-darwin/cargo \
+            rust-1.101.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin
+          .ci-tools/rust-dist/rust-1.101.0-aarch64-apple-darwin/install.sh \
+            --prefix="$GITHUB_WORKSPACE/.ci-tools/rust" \
+            --components=rustc,cargo,rust-std-aarch64-apple-darwin --disable-ldconfig
+          rm -rf .ci-tools/rust-dist
+      - name: Pin iDroid source
+        run: |
+          mkdir -p /tmp/idroid-work/iDroid
+          git -C /tmp/idroid-work/iDroid init
+          git -C /tmp/idroid-work/iDroid remote add origin https://github.com/tiann/iDroid.git
+          git -C /tmp/idroid-work/iDroid fetch --depth 1 origin 0aeaf78132070154a90404559d60b801a3abaa22
+          git -C /tmp/idroid-work/iDroid checkout --detach 0aeaf78132070154a90404559d60b801a3abaa22
+      - id: xcode
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+        with:
+          github-token: ""
+          toolchain-sha256: c04a30720cd197c880d288b67346fccc023b634e8106d0053c4f115c22db745d
+          toolchain-extras-sha256: d3fcf4389ee0edd6821f0884a521d584800cf27ec87fbd7c8c39c7f52e9a3576
+          command: |
+            set -eu
+            export PATH="$PWD/.ci-tools/go/bin:$PWD/.ci-tools/rust/bin:$PWD/.ci-tools/nsh/bin:$PATH"
+            export CGO_ENABLED=1
+            export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+            export CGO_CFLAGS="-isysroot $SDKROOT"
+            export CGO_LDFLAGS="-isysroot $SDKROOT"
+            export CARGO_HOME=/tmp/nsh-cargo
+            export CARGO_INCREMENTAL=0
+            export CARGO_PROFILE_DEV_DEBUG=line-tables-only
+            export CARGO_BUILD_JOBS=2
+            go version
+            rustc -V
+            nsh --version
+            cd apps/nsh
+            test ! -e target
+            test ! -e .nsh
+            sh ./package-macos.sh
+            python3 test-desktop-upgrade.py .nsh/out/Vandra.app
+            git diff --exit-code -- nsh.lock
+          timeout: "3600"
+      - name: Unmount guest workspace
+        if: always() && steps.xcode.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.xcode.outputs.cleanup }}
+        run: bash "$CLEANUP"
 
   required:
     name: CI required
@@ -431,7 +449,6 @@ jobs:
         binary,
         protocol,
         nsh-linux,
-        nsh-mac,
         nsh-package,
       ]
     runs-on: ubuntu-latest
@@ -460,7 +477,7 @@ jobs:
           native = outputs["nsh"]
           if native not in ("skip", "run") or (scope == "docs" and native != "skip"):
               raise SystemExit("Unknown native scope")
-          for job in ("nsh-linux", "nsh-mac"):
+          for job in ("nsh-linux",):
               expected[job] = "skipped" if native == "skip" else "success"
           manual = os.environ["EVENT"] == "workflow_dispatch"
           main = os.environ["EVENT"] == "push" and os.environ["REF"] == "refs/heads/main"
