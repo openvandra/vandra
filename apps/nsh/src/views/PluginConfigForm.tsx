@@ -18,21 +18,25 @@ import {
   Switch,
   Text,
 } from "agentui/native";
-import { cleanup, signal, View, windowSize } from "nsh";
-import { type PluginDrafts, sameVersion } from "../client/plugin-drafts.ts";
+import { cleanup, computed, signal, View, windowSize } from "nsh";
+import {
+  draftConflicts,
+  keepableDraft,
+  type PluginDrafts,
+  sameVersion,
+  visibleDraft,
+} from "../client/plugin-drafts.ts";
 import { canReviewOperation, operationLocked, type PluginOpRecord } from "../client/plugins.ts";
 import { FieldFill } from "./FieldRow.tsx";
 import { PluginOperation } from "./PluginOperation.tsx";
 import { pt } from "./pluginMessages.ts";
 import {
   decodeConfigScalar,
-  detectConfigConflicts,
   draftDisplayInput,
   effectiveDraftValue,
   type FieldConflict,
   indexConfigFields,
   isSchemaFieldVisible,
-  keepNonConflictingDraft,
   type ParsedPluginSchema,
   type PluginConfigDraft,
   type PluginConfigScalar,
@@ -43,6 +47,7 @@ import {
   setDraftField,
   unsetDraftField,
   validatePluginDraft,
+  visiblePluginGroups,
 } from "./pluginSchema.ts";
 import { formatTokenCount, sanitizePluginText } from "./pluginText.ts";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";
@@ -140,7 +145,7 @@ export function PluginConfigForm(props: {
     version();
     return drafts.full(key);
   };
-  const draft = (): PluginConfigDraft => edit()?.fields ?? {};
+  const draft = (): PluginConfigDraft => visibleDraft(edit(), props.config);
   const setDraft = (fields: PluginConfigDraft) => {
     if (!disposed && props.targetKey === key)
       drafts.update(key, props.config, props.generation, fields);
@@ -160,18 +165,16 @@ export function PluginConfigForm(props: {
       )
     );
   };
-  const conflicts = () => {
-    const original = edit();
-    if (!original) return [];
-    const schema = parsePluginSchema(original.base.schemaJson);
-    if (!schema.ok) return [];
-    return detectConfigConflicts(schema.schema, original.base, props.config, original.fields);
-  };
+  const conflicts = () => draftConflicts(edit(), props.config);
+  const hasKeepable = () => Object.keys(keepableDraft(edit(), props.config)).length > 0;
+  const keepDisabled = () => Boolean(props.disabled || props.offline || props.needsUpdate);
   const resolveConflict = (keep: boolean) => {
-    if (disposed || key !== props.targetKey || !hasConflict() || (keep && props.disabled)) return;
-    const remaining = keep ? keepNonConflictingDraft(conflicts(), draft()) : {};
-    drafts.discard(key);
-    if (keep) setDraft(remaining);
+    if (disposed || key !== props.targetKey || !hasConflict()) return;
+    if (keep) {
+      if (keepDisabled() || !drafts.keepNonConflicting(key, props.config, props.generation)) return;
+    } else {
+      drafts.discard(key);
+    }
     submitted.set(false);
     submitError.set("");
     props.onDismissOp?.();
@@ -203,14 +206,9 @@ export function PluginConfigForm(props: {
     submitted.set(true);
     submitError.set("");
     if (!val.valid) {
-      // Automatically reveal advanced fields if any advanced field has an error.
-      for (const field of res.schema.fields) {
-        if (!val.errors[field.name]) continue;
-        const group = res.schema.groups.find((g) => g.id === field.group);
-        if (field.advanced || group?.advanced) {
-          advancedOpen.set(true);
-          break;
-        }
+      const { advanced } = visiblePluginGroups(res.schema, states(), draft());
+      if (advanced.some((group) => group.fields.some((field) => val.errors[field.name]))) {
+        advancedOpen.set(true);
       }
       return;
     }
@@ -498,10 +496,10 @@ export function PluginConfigForm(props: {
           </Each>
           <If when={hasConflict()}>
             <View class="flex-row flex-wrap gap-2 pt-1">
-              <If when={conflicts().length > 0}>
+              <If when={hasKeepable()}>
                 <Button
                   testID="plugin-conflict-keep"
-                  disabled={props.disabled}
+                  disabled={keepDisabled()}
                   variant="outline"
                   size="sm"
                   onPress={() => resolveConflict(true)}
@@ -539,41 +537,30 @@ export function PluginConfigForm(props: {
         >
           {(entry) => {
             const schema = entry();
-            const groupMap = new Map(schema.groups.map((g) => [g.id, g]));
-            const isAdvancedField = (f: PluginSchemaField) =>
-              f.advanced || Boolean(groupMap.get(f.group)?.advanced);
-            const ungroupedBasic = schema.fields.filter((f) => !f.group && !isAdvancedField(f));
-            const basicGroups = schema.groups.filter((g) => !g.advanced);
-            const advancedFields = schema.fields.filter((f) => isAdvancedField(f));
+            const groups = computed(() => visiblePluginGroups(schema, states(), draft()));
+            const renderGroups = (level: "basic" | "advanced") => (
+              <Each of={groups()[level]} key={(group) => group.id}>
+                {(group) => {
+                  const fields = () => (
+                    <FieldGroup>
+                      <Each of={group().fields} key={(field) => field.name}>
+                        {(field) => renderField(schema, field())}
+                      </Each>
+                    </FieldGroup>
+                  );
+                  if (!group().id) return fields();
+                  return (
+                    <AgentAppProjectSection title={group().title}>
+                      {fields()}
+                    </AgentAppProjectSection>
+                  );
+                }}
+              </Each>
+            );
             return (
               <View class="gap-4">
-                <If when={ungroupedBasic.length > 0}>
-                  <FieldGroup>
-                    <Each of={ungroupedBasic} key={(f) => f.name}>
-                      {(field) => renderField(schema, field())}
-                    </Each>
-                  </FieldGroup>
-                </If>
-
-                <Each of={basicGroups} key={(g) => g.id}>
-                  {(group) => {
-                    const groupFields = () =>
-                      schema.fields.filter((f) => f.group === group().id && !f.advanced);
-                    return (
-                      <If when={groupFields().length > 0}>
-                        <AgentAppProjectSection title={group().title}>
-                          <FieldGroup>
-                            <Each of={groupFields()} key={(f) => f.name}>
-                              {(field) => renderField(schema, field())}
-                            </Each>
-                          </FieldGroup>
-                        </AgentAppProjectSection>
-                      </If>
-                    );
-                  }}
-                </Each>
-
-                <If when={advancedFields.length > 0}>
+                {renderGroups("basic")}
+                <If when={groups().advanced.length > 0}>
                   <Accordion
                     value={advancedOpen() ? ["advanced"] : []}
                     onValueChange={({ value }) => advancedOpen.set(value.includes("advanced"))}
@@ -586,11 +573,7 @@ export function PluginConfigForm(props: {
                         {pt("plugins.section.advanced")}
                       </AccordionTrigger>
                       <AccordionContent>
-                        <FieldGroup>
-                          <Each of={advancedFields} key={(f) => f.name}>
-                            {(field) => renderField(schema, field())}
-                          </Each>
-                        </FieldGroup>
+                        <View class="gap-4">{renderGroups("advanced")}</View>
                       </AccordionContent>
                     </AccordionItem>
                   </Accordion>
@@ -630,7 +613,7 @@ export function PluginConfigForm(props: {
                         testID="plugin-discard"
                         variant="ghost"
                         onPress={() => {
-                          setDraft({});
+                          drafts.discard(key);
                           submitted.set(false);
                           submitError.set("");
                         }}

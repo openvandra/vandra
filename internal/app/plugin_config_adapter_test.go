@@ -113,8 +113,9 @@ func TestPluginConfigSample(t *testing.T) {
 		configEdit(d, `{"account":"south"}`), configEdit(d, `{"engine":"two"}`),
 		configEdit(d, `{"account":"private"}`, "engine"), configEdit(d, "", "account"),
 		configEdit(d, "", "mode"),
-		configEdit(d, `{"mode":"brief","note":"new"}`), configEdit(d, `{"note":"123456789"}`),
-		configEdit(d, `{"path":"text"}`),
+		configEdit(d, `{"mode":"brief","note":"new"}`), configEdit(d, `{"mode":"brief"}`, "note"),
+		configEdit(d, `{"note":"123456789"}`),
+		configEdit(d, `{"path":"text"}`), configEdit(d, "", "path"),
 	} {
 		if _, err := configCall(f, fmt.Sprintf("invalid%d", i), bad); err == nil {
 			t.Fatalf("invalid edit %d accepted", i)
@@ -123,10 +124,24 @@ func TestPluginConfigSample(t *testing.T) {
 	if !proto.Equal(info(), d) {
 		t.Fatal("invalid edit changed sample")
 	}
+	stale := configEdit(d, "", "note")
 	configApply(t, f, "pair", configEdit(d, `{"account":"south","engine":"two","mode":"brief"}`), false)
 	d = info()
 	if v := configField(t, d.Config, "note"); v.Visible || string(v.LocalJson) != `"text"` {
 		t.Fatal("hidden value lost")
+	}
+	if out := configApply(t, f, "stale-unset", stale, true); !proto.Equal(out.Current, d.Config) {
+		t.Fatal("stale edit did not return current settings")
+	}
+	if _, err := configCall(f, "hidden-unset", configEdit(d, "", "note")); err == nil {
+		t.Fatal("cleared a hidden setting")
+	}
+	if !proto.Equal(info(), d) {
+		t.Fatal("rejected edit changed hidden settings")
+	}
+	configApply(t, f, "show-and-unset", configEdit(d, `{"mode":"full"}`, "note"), false)
+	if note := configField(t, info().Config, "note"); !note.Visible || note.LocalJson != nil {
+		t.Fatal("failed to clear a newly visible setting")
 	}
 }
 

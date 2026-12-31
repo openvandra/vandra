@@ -36,6 +36,7 @@ import {
   supportsSessionConfig,
   unsetDraftField,
   validatePluginDraft,
+  visiblePluginGroups,
 } from "./pluginSchema.ts";
 import { pluginGroupOf, sanitizePluginText } from "./pluginText.ts";
 
@@ -151,7 +152,7 @@ function sampleConfig(overrides?: {
         effectiveJson: new Uint8Array(),
         restoreJson: new Uint8Array(),
         editable: true,
-        visible: false,
+        visible: overrides?.modeLocal === "full",
       }),
       create(PluginConfigFieldSchema, {
         name: "provider",
@@ -342,6 +343,90 @@ test("visibleWhen, restore inheritance, provider/model cascade, and secret write
   expect(decodeConfigScalar(states.get("secretKey")?.localJson)).toBeUndefined();
   expect(decodeConfigScalar(states.get("secretKey")?.effectiveJson)).toBeUndefined();
   expect(states.get("secretKey")?.secretSet).toBe(true);
+});
+
+test("group membership follows Node visibility and draft changes along a condition chain", () => {
+  const parsed = parsePluginSchema(
+    enc({
+      type: "object",
+      "x-ui": {
+        version: 1,
+        groups: [
+          { id: "queue", title: "Queue", advanced: true },
+          { id: "main", title: "Main" },
+        ],
+      },
+      properties: {
+        enabled: { type: "boolean", title: "Enabled", "x-ui": { scopes: ["node"] } },
+        limit: {
+          type: "integer",
+          title: "Limit",
+          "x-ui": {
+            group: "main",
+            scopes: ["node"],
+            visibleWhen: { field: "enabled", equals: true },
+          },
+        },
+        mode: {
+          type: "boolean",
+          title: "Mode",
+          "x-ui": { group: "main", scopes: ["node"], advanced: true },
+        },
+        priority: {
+          type: "boolean",
+          title: "Priority",
+          "x-ui": { group: "queue", scopes: ["node"], visibleWhen: { field: "limit", equals: 0 } },
+        },
+      },
+    }),
+  );
+  if (!parsed.ok) throw new Error("Invalid fixture schema");
+  const { schema } = parsed;
+  const states = new Map(
+    schema.fields.map(({ name }) => [
+      name,
+      create(PluginConfigFieldSchema, {
+        name,
+        visible: name === "enabled" || name === "mode",
+        editable: true,
+        effectiveJson: enc(name === "limit" ? 0 : false),
+      }),
+    ]),
+  );
+  const initial = visiblePluginGroups(schema, states, {});
+  expect(initial.basic.map((group) => group.id)).toEqual([""]);
+  expect(initial.advanced.map((group) => group.id)).toEqual(["main"]);
+
+  const enabled = setDraftField(schema, states, {}, "enabled", true);
+  states.get("enabled")!.editable = false;
+  expect(visiblePluginGroups(schema, states, enabled)).toEqual(initial);
+  expect(validatePluginDraft(schema, states, enabled).set).toEqual({});
+  states.get("enabled")!.editable = true;
+  const groups = visiblePluginGroups(schema, states, enabled);
+  expect(groups.basic.map((group) => group.id)).toEqual(["", "main"]);
+  expect(groups.advanced.map((group) => group.id)).toEqual(["queue", "main"]);
+  expect(groups.basic[1]?.fields.map((field) => field.name)).toEqual(["limit"]);
+  expect(groups.advanced[1]?.fields.map((field) => field.name)).toEqual(["mode"]);
+
+  const changed = setDraftField(schema, states, enabled, "priority", true);
+  const hidden = setDraftField(schema, states, changed, "limit", "1");
+  expect(visiblePluginGroups(schema, states, hidden).advanced).toEqual(initial.advanced);
+  expect(validatePluginDraft(schema, states, hidden).set).toEqual({ enabled: true, limit: 1 });
+});
+
+test("drafts cannot reveal or submit fields omitted or hidden by the Node", () => {
+  const parsed = parsePluginSchema(FULL_SCHEMA);
+  if (!parsed.ok) throw new Error("Invalid fixture schema");
+  const { schema } = parsed;
+  const states = new Map(indexConfigFields(sampleConfig()));
+  const draft = setDraftField(schema, states, {}, "limit", "0");
+  states.get("limit")!.editable = false;
+  expect(validatePluginDraft(schema, states, draft).set).toEqual({});
+  states.get("limit")!.editable = true;
+  states.get("limit")!.visible = false;
+  states.delete("enabled");
+  expect(isSchemaFieldVisible(schema, states, draft, "enabled")).toBe(false);
+  expect(validatePluginDraft(schema, states, draft).set).toEqual({});
 });
 
 test("conflict detection separates conflicted edits from non-conflicting edits", () => {
