@@ -174,24 +174,49 @@ fn replacement_is_checked_again_after_exit() {
     fs::rename(root.join("next.app"), &path).unwrap();
     assert!(ready());
     let original = replacement(false).unwrap();
-    let mut desktop = Command::new("/bin/sleep").arg("15").spawn().unwrap();
-    let mut pending = relaunch_command(original, desktop.id(), "/bin/echo")
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut command = relaunch_command(original, desktop.id(), "/bin/echo");
-    assert!(pending.try_wait().unwrap().is_none());
-    desktop.kill().unwrap();
-    desktop.wait().unwrap();
-    let output = pending.wait_with_output().unwrap();
-    assert!(output.status.success());
-    assert!(
-        String::from_utf8(output.stdout)
+    for corrupt in [false, true] {
+        let mut desktop = Command::new("/bin/sleep").arg("15").spawn().unwrap();
+        let mut pending = relaunch_command(original, desktop.id(), "/bin/echo")
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Only the PID wait spawns sleep before the first successful open.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !Command::new("/usr/bin/pgrep")
+            .args(["-P", &pending.id().to_string(), "-x", "sleep"])
+            .output()
             .unwrap()
-            .trim_end()
-            .ends_with(path.to_str().unwrap())
-    );
-    fs::write(path.join("Contents/Helpers/vandra"), b"invalid").unwrap();
-    assert!(!command.status().unwrap().success());
-    assert!(!schedule_relaunch().unwrap());
+            .status
+            .success()
+        {
+            assert!(
+                pending.try_wait().unwrap().is_none(),
+                "relaunch skipped the PID wait"
+            );
+            assert!(
+                std::time::Instant::now() < deadline,
+                "relaunch did not wait"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+        if corrupt {
+            fs::write(path.join("Contents/Helpers/vandra"), b"invalid").unwrap();
+        }
+        desktop.kill().unwrap();
+        desktop.wait().unwrap();
+        let output = pending.wait_with_output().unwrap();
+        if corrupt {
+            assert!(!output.status.success());
+            assert!(output.stdout.is_empty());
+            assert!(!schedule_relaunch().unwrap());
+        } else {
+            assert!(output.status.success());
+            assert!(
+                String::from_utf8(output.stdout)
+                    .unwrap()
+                    .trim_end()
+                    .ends_with(path.to_str().unwrap())
+            );
+        }
+    }
 }
