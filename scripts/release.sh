@@ -166,7 +166,7 @@ Vandra $version.
 | Windows ARM64 | \`Vandra-Setup-arm64.exe\` |
 | Windows x64, the command only | \`vandra-windows-amd64.zip\` |
 | Windows ARM64, the command only | \`vandra-windows-arm64.zip\` |
-| Android 11 or later | \`Vandra.apk\` |
+| Android 11 or later, ARM64 or ARMv7 | \`Vandra.apk\` |
 
 \`Vandra.app.zip\`, \`vandra-app-windows-*.zip\` and \`stable.json\` are for updates in place; \`SHA256SUMS\` lists every file's digest.
 NOTES
