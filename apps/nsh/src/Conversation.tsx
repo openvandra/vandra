@@ -48,7 +48,7 @@ import { type LocalSend, localSendsFor } from "./local-sends.ts";
 import { askForNotices, openMade } from "./notifications.ts";
 import { PermissionRequest } from "./PermissionRequest.tsx";
 import { type FileInput, fileError, pickComposerFiles } from "./pick-composer-files.ts";
-import { enterSends } from "./preferences.ts";
+import { enterSends, followUpBehavior } from "./preferences.ts";
 import { QuestionRequest } from "./QuestionRequest.tsx";
 import { editableRefs, queueMessage } from "./queue-message.ts";
 import {
@@ -1362,6 +1362,7 @@ export function Conversation(props: {
                 tools={compactControls() ? undefined : <Options />}
                 trailing={compactControls() ? undefined : <Context />}
                 followUps={!editing()}
+                followUpMode={followUpBehavior()}
                 onSubmit={(next, options) =>
                   void send(next, options.followUp === "steer", options.talk)
                 }

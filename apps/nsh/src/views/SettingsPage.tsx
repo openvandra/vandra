@@ -5,7 +5,6 @@ import {
   FieldLabel,
   IconButton,
   Select,
-  Switch,
   Text,
   ToggleGroup,
   ToggleGroupItem,
@@ -16,6 +15,7 @@ import { sharedText, t } from "./messages.ts";
 
 export type ThemePreference = "system" | "light" | "dark";
 export type PictureQuality = "auto" | "save-data" | "sharp";
+export type FollowUpPreference = "queue" | "steer";
 
 export function SettingsPage(props: {
   /** Opens the settings' list, from the title's row, where no header has it. */
@@ -28,9 +28,12 @@ export function SettingsPage(props: {
   onPictureQualityChange?: (value: PictureQuality) => void;
   enterSends?: boolean;
   onEnterSendsChange?: (value: boolean) => void;
+  followUp?: FollowUpPreference;
+  onFollowUpChange?: (value: FollowUpPreference) => void;
   /** Why the system shows none of the app's notifications, where it does not. */
   noticesTrouble?: "off" | "unavailable";
 }) {
+  const modEnterLabel = platform.os === "macos" || platform.os === "ios" ? "⌘+Enter" : "Ctrl+Enter";
   return (
     <AgentAppPage
       title={t("settings.general")}
@@ -94,18 +97,46 @@ export function SettingsPage(props: {
             </ToggleGroup>
           </Field>
         </If>
-        <If
-          when={
-            platform.idiom === "phone" && props.enterSends !== undefined && props.onEnterSendsChange
-          }
-        >
+        <If when={props.enterSends !== undefined && props.onEnterSendsChange}>
           <Field orientation="responsive">
-            <FieldLabel text={t("enter.sends")} />
-            <Switch
-              accessibilityLabel={t("enter.sends")}
-              checked={props.enterSends}
-              onCheckedChange={(e) => props.onEnterSendsChange?.(e.checked)}
-            />
+            <FieldLabel text={t("send.title")} />
+            <ToggleGroup
+              value={[props.enterSends ? "enter" : "mod-enter"]}
+              onValueChange={({ value }) => {
+                if (value[0]) props.onEnterSendsChange?.(value[0] === "enter");
+              }}
+              accessibilityLabel={t("send.title")}
+              variant="outline"
+              size="sm"
+            >
+              <ToggleGroupItem testID="settings-send-enter" value="enter">
+                Enter
+              </ToggleGroupItem>
+              <ToggleGroupItem testID="settings-send-mod-enter" value="mod-enter">
+                {modEnterLabel}
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </Field>
+        </If>
+        <If when={props.followUp !== undefined && props.onFollowUpChange}>
+          <Field orientation="responsive">
+            <FieldLabel text={t("followUp.title")} />
+            <ToggleGroup
+              value={[props.followUp!]}
+              onValueChange={({ value }) => {
+                if (value[0]) props.onFollowUpChange?.(value[0] as FollowUpPreference);
+              }}
+              accessibilityLabel={t("followUp.title")}
+              variant="outline"
+              size="sm"
+            >
+              <ToggleGroupItem testID="settings-followup-queue" value="queue">
+                {t("followUp.queue")}
+              </ToggleGroupItem>
+              <ToggleGroupItem testID="settings-followup-steer" value="steer">
+                {t("followUp.steer")}
+              </ToggleGroupItem>
+            </ToggleGroup>
           </Field>
         </If>
         <If when={props.noticesTrouble}>

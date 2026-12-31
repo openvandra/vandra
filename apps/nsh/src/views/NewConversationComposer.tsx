@@ -22,6 +22,7 @@ import type { dictation } from "../dictation.ts";
 import { droppedText, type FileInput, type NativeFiles } from "../pick-composer-files.ts";
 import type { MentionSuggestion } from "./mentionSuggestions.ts";
 import { sharedText, t } from "./messages.ts";
+import type { FollowUpPreference } from "./SettingsPage.tsx";
 
 function voiceStartFailure(cause: unknown): "denied" | "missing" | "unavailable" {
   const name = cause instanceof Error ? cause.name : "";
@@ -45,6 +46,7 @@ export function NewConversationComposer(props: {
     options: { followUp: "send" | "queue" | "steer"; talk: boolean },
   ) => void;
   followUps?: boolean;
+  followUpMode?: FollowUpPreference;
   status: ComposerStatus;
   onStop?: () => void;
   disabled?: boolean;
@@ -120,7 +122,7 @@ export function NewConversationComposer(props: {
               awaitingClear = !submission.talk;
               props.onSubmit(submission.value, submission);
             }}
-            followUp={props.followUps ? "queue" : "send"}
+            followUp={props.followUps ? (props.followUpMode ?? "queue") : "send"}
             status={props.status}
             onStop={props.onStop}
             disabled={props.disabled}

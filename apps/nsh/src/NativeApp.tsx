@@ -123,7 +123,13 @@ import { Plugins } from "./Plugins.tsx";
 import { ProjectComposer } from "./ProjectComposer.tsx";
 import { ProjectDetails } from "./ProjectDetails.tsx";
 import { pageMentions } from "./pageMentions.ts";
-import { enterSends, pictureQuality, savePreferences, themePreference } from "./preferences.ts";
+import {
+  enterSends,
+  followUpBehavior,
+  pictureQuality,
+  savePreferences,
+  themePreference,
+} from "./preferences.ts";
 import { providerNavigation } from "./provider-navigation.ts";
 import { RelayPairing } from "./RelayPairing.tsx";
 import { ShareConversation, Sharing } from "./Sharing.tsx";
@@ -3212,6 +3218,7 @@ export function NativeApp(props: {
                     theme={themePreference()}
                     noticesTrouble={trouble()}
                     enterSends={platform.idiom === "phone" ? undefined : enterSends()}
+                    followUp={followUpBehavior()}
                     onThemeChange={(theme) => {
                       void savePreferences(theme, enterSends()).catch((cause) =>
                         error.set(String(cause)),
@@ -3221,6 +3228,15 @@ export function NativeApp(props: {
                       void savePreferences(themePreference(), sends).catch((cause) =>
                         error.set(String(cause)),
                       );
+                    }}
+                    onFollowUpChange={(followUp) => {
+                      void savePreferences(
+                        themePreference(),
+                        enterSends(),
+                        pictureQuality(),
+                        languagePreference(),
+                        followUp,
+                      ).catch((cause) => error.set(String(cause)));
                     }}
                   />
                   <View class="px-4">
