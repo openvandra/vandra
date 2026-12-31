@@ -399,3 +399,23 @@ A Node exits for systemd to restart it only under a unit that marks it as
 the service (`VANDRA_SERVICE=systemd`). Units installed before 0.1.0 lack
 the mark; run `vandra service install` again on those machines, or the
 Node asks to be restarted by hand after each update.
+
+## Native macOS acceptance
+
+Actions do not schedule macOS runners; existing Windows jobs remain unchanged.
+Before distributing a release, check out the
+exact release candidate on a native Apple Silicon macOS machine with Xcode command-line tools,
+the Go version from `go.mod`, Node 26, pnpm 11.7.0 and Rust 1.101.0 installed.
+Run `bash scripts/verify-macos-release.sh` from a graphical login session.
+It retains the original five filesystem alias assertions, RAM disk ownership
+checks, and all 32 NSH onboarding, draft submission and session switching cases.
+Alias skips fail acceptance. Keep the complete NSH output and verify all 32 cases
+execute without skips before release. Clipboard/file paste, composition input
+and macOS host interactions require this native acceptance; Linux headless and
+experimental GTK results do not establish their macOS behavior.
+
+Daily required CI still enforces Linux business/security/headless tests, Darwin
+guest portable Go and data-volume assertions, Swift, and Linux-hosted packaging
+under their existing trigger conditions. Native-only acceptance is not a daily
+merge gate. The manual NSH migration probe records GTK portability separately;
+its skipped or unsupported assertions are not successful release coverage.

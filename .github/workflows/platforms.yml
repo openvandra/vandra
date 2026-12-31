@@ -30,26 +30,102 @@ jobs:
       - name: Process handling, storage and protocol tests on native ARM
         run: go test -count=1 ./internal/app/internal/agentprocess ./internal/node/transcriptcache ./test/pair-dial
 
-  darwin:
+  darwin-guest:
     name: Darwin Go
-    runs-on: macos-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
     steps:
       - *checkout
       - *go
-      - run: go build ./...
-      - name: File identity, memory, RAM volumes and local network hints
+      - name: Download Darwin Go toolchain
         run: |
-          go test -count=1 ./internal/app -run '^TestPathGuard(DarwinAliases|FileNumber)$'
-          go test -count=1 ./internal/app/internal/agentprocess -run '^TestDarwinFootprint$'
-          go test -count=1 ./cmd/vandra -run '^Test(ExitRAMOwnership|JoinLocalNetworkHintKeepsExitStatus|OnLocalNetwork)$'
-          go test -count=1 ./internal/apiclient -run '^Test(MCPHintsOnlyForBlockedLocalConnections|LocalNetworkHintUsesTheDialAddress)$'
+          filename="$(go env GOVERSION).darwin-arm64.tar.gz"
+          checksum="$(curl -fSL --retry 3 'https://go.dev/dl/?mode=json&include=all' |
+            jq -er --arg filename "$filename" '[.[].files[] | select(.filename == $filename) | .sha256] |
+              if length == 1 then .[0] else error("Go archive not found") end')"
+          [[ "$checksum" =~ ^[0-9a-f]{64}$ ]]
+          curl -fSL --retry 3 "https://go.dev/dl/$filename" -o darwin-go.tar.gz
+          echo "$checksum  darwin-go.tar.gz" | sha256sum -c -
+      - &idroid
+        name: Pin iDroid source
+        run: |
+          mkdir -p /tmp/idroid-work/iDroid
+          git -C /tmp/idroid-work/iDroid init
+          git -C /tmp/idroid-work/iDroid remote add origin https://github.com/tiann/iDroid.git
+          git -C /tmp/idroid-work/iDroid fetch --depth 1 origin 3dd654081bf6a4cb8f3869ed5f1e8b7ddf13c7e6
+          git -C /tmp/idroid-work/iDroid checkout --detach 3dd654081bf6a4cb8f3869ed5f1e8b7ddf13c7e6
+          test "$(git -C /tmp/idroid-work/iDroid rev-parse HEAD)" = 3dd654081bf6a4cb8f3869ed5f1e8b7ddf13c7e6
+          git -C /tmp/idroid-work/iDroid show -s --format=fuller
+      - name: Check out fixed action for disk-extension probe
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: owngoal-dev/xcodebuild-linux-action-arm64
+          ref: 06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+          path: .ci-kernel-action
+          persist-credentials: false
+      - name: Preserve disk extensions without enabling graphical services
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          path = Path('.ci-kernel-action/patches/fwprep-headless-macos.py')
+          source = path.read_text()
+          for entry in ['"Extensions", ', '"DriverExtensions", ']:
+              assert source.count(entry) == 1
+              source = source.replace(entry, '', 1)
+          path.write_text(source)
+          PYTHON
+      - id: xcode
+        uses: ./.ci-kernel-action
+        with:
+          github-token: ""
+          toolchain-sha256: c04a30720cd197c880d288b67346fccc023b634e8106d0053c4f115c22db745d
+          toolchain-extras-sha256: d3fcf4389ee0edd6821f0884a521d584800cf27ec87fbd7c8c39c7f52e9a3576
+          command: |
+            set -euo pipefail
+            tar -xzf darwin-go.tar.gz -C /tmp
+            export PATH="/tmp/go/bin:$PATH"
+            export CGO_ENABLED=1
+            export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+            export CGO_CFLAGS="-isysroot $SDKROOT"
+            export CGO_LDFLAGS="-isysroot $SDKROOT"
+            go version
+            go build ./...
+            alias_tmp="$(mktemp -d "$HOME/vandra-aliases.XXXXXX")"
+            GOTMPDIR=/tmp TMPDIR="$alias_tmp" go test -v -count=1 ./internal/app -run '^TestPathGuardDarwinAliases$/^data-volume$' | tee /tmp/data-volume.log
+            grep -Fq -- '--- PASS: TestPathGuardDarwinAliases/data-volume ' /tmp/data-volume.log
+            if grep -q -- '--- SKIP' /tmp/data-volume.log; then
+              exit 1
+            fi
+            rm -rf "$alias_tmp"
+            go test -v -count=1 ./internal/app -run '^TestPathGuardFileNumber$'
+            go test -v -count=1 ./internal/app/internal/agentprocess -run '^TestDarwinFootprint$'
+            go test -v -count=1 ./cmd/vandra -run '^Test(JoinLocalNetworkHintKeepsExitStatus|OnLocalNetwork)$'
+            go test -v -count=1 ./internal/apiclient -run '^Test(MCPHintsOnlyForBlockedLocalConnections|LocalNetworkHintUsesTheDialAddress)$'
+          timeout: "1200"
+      - name: Unmount guest workspace
+        if: always() && steps.xcode.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.xcode.outputs.cleanup }}
+        run: bash "$CLEANUP"
 
   swift:
     name: macOS shell
     if: github.event_name == 'workflow_dispatch' || inputs.macos_shell
-    runs-on: macos-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
     steps:
       - *checkout
-      - run: swift test --package-path apps/macos
+      - *idroid
+      - id: xcode
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+        with:
+          github-token: ""
+          toolchain-sha256: c04a30720cd197c880d288b67346fccc023b634e8106d0053c4f115c22db745d
+          toolchain-extras-sha256: d3fcf4389ee0edd6821f0884a521d584800cf27ec87fbd7c8c39c7f52e9a3576
+          command: swift test --package-path apps/macos
+          timeout: "1200"
+      - name: Unmount guest workspace
+        if: always() && steps.xcode.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.xcode.outputs.cleanup }}
+        run: bash "$CLEANUP"
