@@ -558,14 +558,16 @@ mount(() => {
               void never();
             }}
           >
-            <Field>
-              <FieldLabel text="Title" />
-              <Input
-                testID="conversation-title"
-                value={renameValue()}
-                onValueChange={(e) => renameValue.set(e.value)}
-              />
-            </Field>
+            <If when={renameOpen()}>
+              <Field>
+                <FieldLabel text="Title" />
+                <Input
+                  testID="conversation-title"
+                  value={renameValue()}
+                  onValueChange={(e) => renameValue.set(e.value)}
+                />
+              </Field>
+            </If>
           </FieldDialog>
           <If when={renamePending() && !renameOpen()}>
             <Text>Rename still running in background</Text>

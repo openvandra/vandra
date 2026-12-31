@@ -241,47 +241,51 @@ export function DevicesPage(props: {
         }
         onSave={submitField}
       >
-        <Field>
-          <FieldLabel text={t("devices.name")} />
-          <Input
-            testID="device-name"
-            value={typed()}
-            onValueChange={(e) => typed.set(e.value)}
-            onSubmit={submitField}
-          />
-          <If when={dialogError()}>
-            <FieldError>{dialogError()}</FieldError>
-          </If>
-          <WriteRecoveryPanel
-            actions={recoveries(renaming()?.key, "rename")}
-            connected={!!props.onCheckCommand}
-            onSuccess={recovered}
-          />
-          <If when={renaming() && slotCommand(renaming()?.key, "rename")?.phase === "uncertain"}>
-            <View class="flex-row gap-2">
-              <If when={props.onCheckCommand && !slotCommand(renaming()?.key, "rename")?.recovery}>
-                <Button
-                  variant="outline"
-                  disabled={checkingKeys().has(`${renaming()!.key}:rename`)}
-                  onPress={() => check(renaming()!.key, "rename")}
+        <If when={!!renaming()}>
+          <Field>
+            <FieldLabel text={t("devices.name")} />
+            <Input
+              testID="device-name"
+              value={typed()}
+              onValueChange={(e) => typed.set(e.value)}
+              onSubmit={submitField}
+            />
+            <If when={dialogError()}>
+              <FieldError>{dialogError()}</FieldError>
+            </If>
+            <WriteRecoveryPanel
+              actions={recoveries(renaming()?.key, "rename")}
+              connected={!!props.onCheckCommand}
+              onSuccess={recovered}
+            />
+            <If when={renaming() && slotCommand(renaming()?.key, "rename")?.phase === "uncertain"}>
+              <View class="flex-row gap-2">
+                <If
+                  when={props.onCheckCommand && !slotCommand(renaming()?.key, "rename")?.recovery}
                 >
-                  {t("devices.checkAgain")}
-                </Button>
-              </If>
-              <If when={props.onDismissCommand && slotCommand(renaming()?.key, "rename")?.error}>
-                <Button
-                  variant="ghost"
-                  onPress={() => {
-                    props.onDismissCommand?.(renaming()!.key, "rename");
-                    dialogError.set("");
-                  }}
-                >
-                  {t("devices.dismiss")}
-                </Button>
-              </If>
-            </View>
-          </If>
-        </Field>
+                  <Button
+                    variant="outline"
+                    disabled={checkingKeys().has(`${renaming()!.key}:rename`)}
+                    onPress={() => check(renaming()!.key, "rename")}
+                  >
+                    {t("devices.checkAgain")}
+                  </Button>
+                </If>
+                <If when={props.onDismissCommand && slotCommand(renaming()?.key, "rename")?.error}>
+                  <Button
+                    variant="ghost"
+                    onPress={() => {
+                      props.onDismissCommand?.(renaming()!.key, "rename");
+                      dialogError.set("");
+                    }}
+                  >
+                    {t("devices.dismiss")}
+                  </Button>
+                </If>
+              </View>
+            </If>
+          </Field>
+        </If>
       </FieldDialog>
       <AlertDialog
         open={!!revoking()}
