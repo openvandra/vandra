@@ -13,7 +13,19 @@ mkdir -p bin
 stage=$(mktemp -d "$PWD/bin/.android.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build"
+# Cargo splits plain RUSTFLAGS at spaces, including spaces in a checkout path.
+CARGO_ENCODED_RUSTFLAGS=$(python3 - <<'PYTHON'
+import os
+
+separator = "\x1f"
+flags = os.environ.get("CARGO_ENCODED_RUSTFLAGS")
+args = flags.split(separator) if flags else os.environ.get("RUSTFLAGS", "").split()
+args.extend([f"--remap-path-prefix={os.environ['HOME']}=/build/home",
+             f"--remap-path-prefix={os.getcwd()}=/build/vandra"])
+print(separator.join(args))
+PYTHON
+)
+export CARGO_ENCODED_RUSTFLAGS
 python3 apps/nsh/android.py package --name Vandra --id org.openvandra.vandra \
   --app-version "$version" --build "$built" --out "$stage"
 apk="$stage/Vandra.apk"
