@@ -66,12 +66,12 @@ test("stops dialing the saved entry URL once the entry Node leaves the roster", 
     cluster.connections[0]!.tell();
     await restoring;
     await toldOn();
-    expect(client.snapshot.machines.map((m) => m.id)).toEqual([hex(genesis.key), hex(beta.key)]);
+    expect(client.snapshot.machines.map((m) => m.node)).toEqual([hex(genesis.key), hex(beta.key)]);
     // Removing the paired entry (e.g. genesis) Node drops it from the UI and stops
     // reconnecting to its saved URL.
     machines.shift();
     cluster.roster();
-    expect(client.snapshot.machines.map((m) => m.id)).toEqual([hex(beta.key)]);
+    expect(client.snapshot.machines.map((m) => m.node)).toEqual([hex(beta.key)]);
     expect(client.snapshot.nodeId).toBe(hex(beta.key));
     const afterRemoval = connects;
     await new Promise((resolve) => setTimeout(resolve, 700));

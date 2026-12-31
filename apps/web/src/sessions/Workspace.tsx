@@ -235,9 +235,9 @@ export function Workspace({
         );
   const selected = nodes.find((n) => n.entry.key === key) ?? entry;
   useEffect(() => {
-    if (selected.entry.key && ["conversation", "project", "new"].includes(route.kind))
+    if (key && selected.entry.key && ["conversation", "project", "new"].includes(route.kind))
       rememberNode(selected.entry.key);
-  }, [selected.entry.key, route.kind]);
+  }, [key, selected.entry.key, route.kind]);
   const routeNode = selected.entry.key === entryKey ? {} : { node: selected.entry.key };
   const [railLabels, setRailLabels] = useState(readRailLabels);
   // searching is the search dialog open, from the sidebar or command-K.
