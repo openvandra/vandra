@@ -135,6 +135,8 @@ export function managedNode(
     if (closed) return;
     try {
       if ((await ManagedNode.upgradeReady()) && !closed) {
+        // Invalidate status reads that may finish after a cancelled relaunch.
+        generation++;
         upgrading = true;
         if (timer !== undefined) clearTimeout(timer);
         await ManagedNode.drainForUpgrade();
