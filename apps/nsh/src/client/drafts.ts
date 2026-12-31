@@ -38,6 +38,7 @@ export class Drafts {
   #held = new Map<string, Held>();
   #storedRecoveries = new Set<string>();
   #loadFailed = false;
+  #removedNetworks = new Set<string>();
   #touched = new Set<string>();
   #version = 0;
   #timer?: ReturnType<typeof setTimeout>;
@@ -155,11 +156,23 @@ export class Drafts {
     await this.#tail;
   }
 
+  async clearNetwork(network: string): Promise<void> {
+    await this.loaded;
+    for (const key of this.#held.keys()) {
+      if (key.startsWith(`${network}/`)) this.#held.delete(key);
+    }
+    // A later successful read must not bring revoked drafts back.
+    if (this.#loadFailed) this.#removedNetworks.add(network);
+    this.#dirty = true;
+    await this.#store();
+  }
+
   // clear forgets every draft. It fails when they could not be taken off the
   // device, and storing anything after that takes them off.
   async clear(): Promise<void> {
     await this.loaded;
     this.#loadFailed = false;
+    this.#removedNetworks.clear();
     this.#held.clear();
     this.#dirty = true;
     await this.#store();
@@ -172,6 +185,10 @@ export class Drafts {
     await this.loaded;
     const stored = this.#tail.then(async () => {
       if (!this.#dirty) return;
+      if (this.#loadFailed) {
+        await this.#load(() => true);
+        if (this.#loadFailed) throw new Error("Cannot preserve unread drafts");
+      }
       this.#dirty = false;
       try {
         const recovered = new Set<string>();
@@ -239,10 +256,12 @@ export class Drafts {
     const newer = this.#held;
     this.#held = new Map();
     for (const { key, ms, value, recovered } of rows) {
+      if (this.#removedNetworks.has(key.split("/", 1)[0])) continue;
       for (const id of recovered ?? []) this.#storedRecoveries.add(id);
       if (!this.#touched.has(key))
         this.#held.set(key, { value, files: new Map(), ms, version: ++this.#version, recovered });
     }
+    this.#removedNetworks.clear();
     for (const [key, draft] of newer) this.#held.set(key, draft);
     this.#bound();
   }

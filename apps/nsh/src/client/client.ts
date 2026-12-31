@@ -1912,7 +1912,7 @@ export class NativeClient {
       if (standing === "ok" || this.#network !== network || this.#forgetting) return;
       this.#restoring = false;
       this.#cancelRecovery();
-      void this.drafts.clear().catch(() => {
+      void this.drafts.clearNetwork(networkId).catch(() => {
         console.warn("Revoked drafts could not be removed from storage.");
       });
       const nodes = [...network.nodeKeys, hex(device.node), ...this.#pendingRemovals.keys()];

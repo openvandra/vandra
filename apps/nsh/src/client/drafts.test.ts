@@ -159,3 +159,33 @@ test("as many drafts as are kept are stored well within what quitting allows", a
   // nsh stops waiting at 200 ms.
   expect(took < 100).toBe(true);
 });
+
+test("revocation preserves other Networks across a failed read and retry", async () => {
+  const { kept, storage } = memory(
+    JSON.stringify([
+      { key: "a/node/session", ms: 1, value: [{ text: "gone" }] },
+      { key: "ab/node/session", ms: 2, value: [{ text: "saved" }] },
+    ]),
+  );
+  const original = kept.text;
+  let locked = true;
+  const drafts = new Drafts({
+    ...storage,
+    read: async () => {
+      if (locked) throw new Error("Storage locked");
+      return kept.text;
+    },
+  });
+  drafts.keep("a/new", [{ text: "local" }], none);
+  await expect(drafts.clearNetwork("a")).rejects.toThrow("Cannot preserve unread drafts");
+  expect(drafts.take("a/new")).toBe(undefined);
+  expect(kept.text).toBe(original);
+  locked = false;
+  await drafts.flush();
+  const again = new Drafts(storage);
+  await again.loaded;
+  expect(again.take("a/node/session")).toBe(undefined);
+  expect(again.take("ab/node/session")?.value).toEqual([{ text: "saved" }]);
+  await again.clearNetwork("ab");
+  expect(kept.text).toBe("[]");
+});
