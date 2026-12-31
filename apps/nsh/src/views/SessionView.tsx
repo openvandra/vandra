@@ -633,365 +633,374 @@ export function SessionView(props: {
           if (update.changed) viewportLayout.set(viewportLayout() + 1);
         }}
       >
-        <MessageScroller
-          ref={(ref) => {
-            scrollerRef = ref;
-          }}
-          instance={scroller}
-          testID="transcript"
-          initialPosition={
-            props.savedScrollPosition && !props.savedScrollPosition.atEnd
-              ? {
-                  id: props.savedScrollPosition.id,
-                  offset: props.savedScrollPosition.offset,
-                }
-              : undefined
-          }
-          reportsPosition
-          onReaderInput={({ intent: next, end: following }) => {
-            if (next <= intent) return;
-            intent = next;
-            restoredStart = undefined;
-            reachedTail = undefined;
-            restoring = undefined;
-            // Invalidate local restores without erasing the last confirmed
-            // place in the session cache while a new measurement is pending.
-            if (following) remember(end);
-            else {
-              reading = undefined;
-              scrolledUp.set(true);
+        {/* One selectable area across the virtualized transcript lets selection span
+            paragraphs, code blocks, and adjacent turns while keeping the floating button out. */}
+        <View selectable class="flex-1 min-h-0">
+          <MessageScroller
+            ref={(ref) => {
+              scrollerRef = ref;
+            }}
+            instance={scroller}
+            testID="transcript"
+            initialPosition={
+              props.savedScrollPosition && !props.savedScrollPosition.atEnd
+                ? {
+                    id: props.savedScrollPosition.id,
+                    offset: props.savedScrollPosition.offset,
+                  }
+                : undefined
             }
-          }}
-          onPositionChange={({ state }) => {
-            if (state.intent !== intent) return;
-            underfilled.set(state.underfilled);
-            if (!restoring && rows().length > 0) {
-              const at = state.position;
-              if (restoredStart) {
-                // The old offset may overshoot a shorter replacement list and
-                // re-enable follow while the saved first row is being placed.
-                if (state.following && state.distance < 0) return;
-                const id = restoredStart;
-                restoredStart = undefined;
-                if (state.following && state.distance > 0 && at?.id === id) {
-                  scrollerRef?.restore({ id, offset: 0, intent });
-                  return;
+            reportsPosition
+            onReaderInput={({ intent: next, end: following }) => {
+              if (next <= intent) return;
+              intent = next;
+              restoredStart = undefined;
+              reachedTail = undefined;
+              restoring = undefined;
+              // Invalidate local restores without erasing the last confirmed
+              // place in the session cache while a new measurement is pending.
+              if (following) remember(end);
+              else {
+                reading = undefined;
+                scrolledUp.set(true);
+              }
+            }}
+            onPositionChange={({ state }) => {
+              if (state.intent !== intent) return;
+              underfilled.set(state.underfilled);
+              if (!restoring && rows().length > 0) {
+                const at = state.position;
+                if (restoredStart) {
+                  // The old offset may overshoot a shorter replacement list and
+                  // re-enable follow while the saved first row is being placed.
+                  if (state.following && state.distance < 0) return;
+                  const id = restoredStart;
+                  restoredStart = undefined;
+                  if (state.following && state.distance > 0 && at?.id === id) {
+                    scrollerRef?.restore({ id, offset: 0, intent });
+                    return;
+                  }
+                }
+                // On release the last row's estimate can disagree with the
+                // list's actual scroll range. Only resume at an unchanged edge.
+                const edge = state.scrollOffset + state.viewportHeight;
+                const atLimit =
+                  !state.following &&
+                  state.scrollOffset > 0 &&
+                  edge >= state.contentHeight &&
+                  at?.id === lastRowId();
+                if (atLimit && reachedTail === edge && state.distance > 0) {
+                  scrollerRef?.followEnd(intent);
+                }
+                reachedTail = atLimit && state.distance === 0 ? edge : undefined;
+                if (state.following) remember(end);
+                else if (at && byId().has(at.id)) {
+                  const item = state.item ?? undefined;
+                  const owners = byId().get(at.id)?.projected?.partOwners;
+                  remember({
+                    atEnd: false,
+                    id: at.id,
+                    offset: at.offset,
+                    itemId: item && (owners?.get(item.id) ?? item.id),
+                    item,
+                  });
                 }
               }
-              // On release the last row's estimate can disagree with the
-              // list's actual scroll range. Only resume at an unchanged edge.
-              const edge = state.scrollOffset + state.viewportHeight;
-              const atLimit =
-                !state.following &&
-                state.scrollOffset > 0 &&
-                edge >= state.contentHeight &&
-                at?.id === lastRowId();
-              if (atLimit && reachedTail === edge && state.distance > 0) {
-                scrollerRef?.followEnd(intent);
-              }
-              reachedTail = atLimit && state.distance === 0 ? edge : undefined;
-              if (state.following) remember(end);
-              else if (at && byId().has(at.id)) {
-                const item = state.item ?? undefined;
-                const owners = byId().get(at.id)?.projected?.partOwners;
-                remember({
-                  atEnd: false,
-                  id: at.id,
-                  offset: at.offset,
-                  itemId: item && (owners?.get(item.id) ?? item.id),
-                  item,
-                });
-              }
+              props.onFollowChange?.(state.following ?? false);
+            }}
+            keys={rowKeys()}
+            autoScroll
+            followOnDisjoint
+            onLoadMoreAtStart={
+              props.moreHistory &&
+              props.connected &&
+              !props.catchingUp &&
+              props.turnsReady !== false &&
+              !autoStopped() &&
+              scrolledUp()
+                ? () => triggerEarlier(true)
+                : undefined
             }
-            props.onFollowChange?.(state.following ?? false);
-          }}
-          keys={rowKeys()}
-          autoScroll
-          followOnDisjoint
-          onLoadMoreAtStart={
-            props.moreHistory &&
-            props.connected &&
-            !props.catchingUp &&
-            props.turnsReady !== false &&
-            !autoStopped() &&
-            scrolledUp()
-              ? () => triggerEarlier(true)
-              : undefined
-          }
-          loadingEarlier={loadingEarlier()}
-          header={
-            <If
-              when={
-                !props.connected || props.catchingUp || props.moreHistory || props.historyLimited
-              }
-            >
-              <View class="px-4 py-2">
-                <If when={!props.connected}>
-                  <Text testID="session-offline" size="xs" tone="muted">
-                    {t("devices.offline")}
-                  </Text>
-                </If>
-                <If when={props.connected && props.catchingUp}>
-                  <CatchingUp />
-                </If>
-                <If when={props.moreHistory}>
-                  <Button
-                    testID="older-messages"
-                    variant="ghost"
-                    disabled={loadingEarlier() || !props.connected}
-                    onPress={() => triggerEarlier(true)}
-                  >
-                    {loadingEarlier() ? t("session.loadingEarlier") : t("session.earlier")}
-                  </Button>
-                </If>
-                <If when={props.historyLimited}>
-                  <Text size="xs" tone="muted">
-                    {t("session.historyLimit")}
-                  </Text>
-                </If>
-              </View>
-            </If>
-          }
-          footer={
-            <>
-              <If when={request()}>
-                <View class="w-full max-w-196 self-center px-4 py-3">
-                  <GuestAttribution guest={request()?.guest} />
-                  <AgentRequest
-                    title={request() ? requestSummary(request()!) : ""}
-                    icon={
-                      request()?.kind.case === "permission"
-                        ? "Shield01"
-                        : request()?.kind.case === "start"
-                          ? "Play"
-                          : "HelpCircle"
-                    }
-                    waiting={{
-                      summary: request() ? requestSummary(request()!) : "",
-                      meta: sharedText("request.waiting"),
-                    }}
-                  />
-                </View>
-              </If>
-              <If when={pending()}>
-                <View class="w-full max-w-196 self-center px-4 py-3">
-                  <AgentTurn id="pending" status="running" parts={[]} startedAt={pendingSince()} />
-                </View>
-              </If>
-              <If when={failure()}>
-                <View class="w-full max-w-196 self-center px-4 py-3">
-                  <MessageError
-                    title={sharedText(
-                      failure()?.outcome.status === TurnStatus.INTERRUPTED
-                        ? "turn.interrupted"
-                        : "turn.failed",
-                    )}
-                    descriptionSlot={
-                      <View>
-                        <If when={failure()?.outcome.error}>
-                          <Text>{failure()?.outcome.error}</Text>
-                        </If>
-                        <If when={failure()?.via && props.nameVia?.(failure()!.via!)}>
-                          <Text>
-                            {sharedText("turn.viaTooltip").replace(
-                              "{where}",
-                              props.nameVia?.(failure()!.via!)?.full ?? "",
-                            )}
-                          </Text>
-                        </If>
-                      </View>
-                    }
-                  />
-                </View>
-              </If>
-              <Each of={messages()} key={(entry) => entry.key}>
-                {(entry) => (
-                  <View
-                    testID={`pending-message:${entry().status}`}
-                    class="w-full max-w-196 self-center px-4 py-3"
-                  >
-                    <UserMessage>
-                      <TranscriptAttachments
-                        attachments={entry().attachments}
-                        media={props.media}
-                        onLoadMedia={props.onLoadMedia}
-                        onDownloadFile={props.onDownloadFile}
-                      />
-                      <If when={entry().text.trim().length > 0}>
-                        <UserMessageText>{entry().text}</UserMessageText>
-                      </If>
-                    </UserMessage>
-                    <View class="mt-1 items-end gap-1">
-                      <View class="flex-row flex-wrap items-center justify-end gap-2">
-                        <Text
-                          size="xs"
-                          tone={entry().status === "sending" ? "muted" : "destructive"}
-                        >
-                          {entry().statusLabel}
-                        </Text>
-                        <If when={entry().onViewCard}>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onPress={() => entry().onViewCard?.()}
-                          >
-                            View card
-                          </Button>
-                        </If>
-                        <If when={entry().onRetry}>
-                          <Button size="sm" variant="outline" onPress={() => entry().onRetry?.()}>
-                            {sharedText("voice.retry")}
-                          </Button>
-                        </If>
-                        <If when={entry().onCheck}>
-                          <Button size="sm" variant="outline" onPress={() => entry().onCheck?.()}>
-                            Check again
-                          </Button>
-                        </If>
-                        <If when={entry().onPutBack}>
-                          <Button size="sm" variant="ghost" onPress={() => entry().onPutBack?.()}>
-                            {sharedText("queue.edit")}
-                          </Button>
-                        </If>
-                        <If when={entry().onDismiss}>
-                          <Button size="sm" variant="ghost" onPress={() => entry().onDismiss?.()}>
-                            {entry().localCard ? "Remove" : "Dismiss notice"}
-                          </Button>
-                        </If>
-                      </View>
-                      <If when={entry().detail}>
-                        <Text size="xs" tone="destructive">
-                          {entry().detail}
-                        </Text>
-                      </If>
-                      <If when={entry().note}>
-                        <Text size="xs" tone="muted">
-                          {entry().note}
-                        </Text>
-                      </If>
-                    </View>
-                  </View>
-                )}
-              </Each>
-            </>
-          }
-          label={t("session.conversation")}
-          empty={
-            <If
-              when={
-                !props.running &&
-                !request() &&
-                !messages().length &&
-                props.connected &&
-                !props.catchingUp
-              }
-            >
-              <View class="p-6">
-                <Text tone="muted">{t("session.empty")}</Text>
-              </View>
-            </If>
-          }
-          renderItem={({ key }) => {
-            const initial = byId().get(key);
-            if (!initial) return null;
-            const row = () => byId().get(key) ?? initial;
-            // Until the running turn shows something, the last one stays as it ended.
-            const running = () => props.running && key === lastRowId() && !bounds()?.before;
-            const envelope = () => receivedEnvelope(row().prompt);
-            return (
+            loadingEarlier={loadingEarlier()}
+            header={
               <If
-                when={row().prompt}
-                else={
-                  <TurnView
-                    scroller={scroller}
-                    readingHistory={scrolledUp()}
-                    row={row().projected!.row}
-                    guest={
-                      row().projected!.row.user
-                        ? records().get(row().projected!.row.user!.id)?.guest
-                        : undefined
-                    }
-                    selection={props.selection}
-                    startedAt={
-                      (running() ? runningSince() : undefined) ?? row().projected!.startedAt
-                    }
-                    timing={(() => {
-                      const record = row()
-                        .projected!.row.items.map((item) => records().get(item.id))
-                        .find((item) => !!item?.startedMs);
-                      return record?.startedMs
-                        ? {
-                            startedAt: Number(record.startedMs),
-                            endedAt: record.endedMs ? Number(record.endedMs) : undefined,
-                          }
-                        : undefined;
-                    })()}
-                    index={row().projected!.index}
-                    projectedPlans={row().projected!.projectedPlans}
-                    liveIds={props.liveIds ?? []}
-                    attachments={
-                      props.attachments?.[key] ?? placement().matches.get(key)?.attachments ?? []
-                    }
-                    media={props.media}
-                    onLoadMedia={props.onLoadMedia}
-                    onDownloadFile={props.onDownloadFile}
-                    modelName={props.modelName}
-                    via={(() => {
-                      const record = row()
-                        .projected!.row.items.map((item) => records().get(item.id))
-                        .find((item) => !!item?.via);
-                      return record?.via ? props.nameVia?.(record.via) : undefined;
-                    })()}
-                    onFork={props.onFork}
-                    forkableIds={props.forkableIds}
-                    forkBusy={props.forkBusy}
-                    onEdit={
-                      props.editableIds?.includes(row().projected!.row.id)
-                        ? props.onEdit
-                        : undefined
-                    }
-                    canOpenMessageParty={props.canOpenMessageParty}
-                    onOpenMessageParty={props.onOpenMessageParty}
-                    onShowLocalPath={props.onShowLocalPath}
-                    connected={props.connected}
-                    cancelling={props.session?.state === SessionState.CANCELLING}
-                    running={running()}
-                    a2ui={a2uiContext}
-                  />
+                when={
+                  !props.connected || props.catchingUp || props.moreHistory || props.historyLimited
                 }
               >
-                <View
-                  class={`w-full max-w-196 self-center px-4 pb-3 ${rows()[0]?.id === key ? "pt-4" : "pt-3"}`}
-                >
-                  <If
-                    when={envelope()}
-                    else={
+                <View class="px-4 py-2">
+                  <If when={!props.connected}>
+                    <Text testID="session-offline" size="xs" tone="muted">
+                      {t("devices.offline")}
+                    </Text>
+                  </If>
+                  <If when={props.connected && props.catchingUp}>
+                    <CatchingUp />
+                  </If>
+                  <If when={props.moreHistory}>
+                    <Button
+                      testID="older-messages"
+                      variant="ghost"
+                      disabled={loadingEarlier() || !props.connected}
+                      onPress={() => triggerEarlier(true)}
+                    >
+                      {loadingEarlier() ? t("session.loadingEarlier") : t("session.earlier")}
+                    </Button>
+                  </If>
+                  <If when={props.historyLimited}>
+                    <Text size="xs" tone="muted">
+                      {t("session.historyLimit")}
+                    </Text>
+                  </If>
+                </View>
+              </If>
+            }
+            footer={
+              <>
+                <If when={request()}>
+                  <View class="w-full max-w-196 self-center px-4 py-3">
+                    <GuestAttribution guest={request()?.guest} />
+                    <AgentRequest
+                      title={request() ? requestSummary(request()!) : ""}
+                      icon={
+                        request()?.kind.case === "permission"
+                          ? "Shield01"
+                          : request()?.kind.case === "start"
+                            ? "Play"
+                            : "HelpCircle"
+                      }
+                      waiting={{
+                        summary: request() ? requestSummary(request()!) : "",
+                        meta: sharedText("request.waiting"),
+                      }}
+                    />
+                  </View>
+                </If>
+                <If when={pending()}>
+                  <View class="w-full max-w-196 self-center px-4 py-3">
+                    <AgentTurn
+                      id="pending"
+                      status="running"
+                      parts={[]}
+                      startedAt={pendingSince()}
+                    />
+                  </View>
+                </If>
+                <If when={failure()}>
+                  <View class="w-full max-w-196 self-center px-4 py-3">
+                    <MessageError
+                      title={sharedText(
+                        failure()?.outcome.status === TurnStatus.INTERRUPTED
+                          ? "turn.interrupted"
+                          : "turn.failed",
+                      )}
+                      descriptionSlot={
+                        <View>
+                          <If when={failure()?.outcome.error}>
+                            <Text>{failure()?.outcome.error}</Text>
+                          </If>
+                          <If when={failure()?.via && props.nameVia?.(failure()!.via!)}>
+                            <Text>
+                              {sharedText("turn.viaTooltip").replace(
+                                "{where}",
+                                props.nameVia?.(failure()!.via!)?.full ?? "",
+                              )}
+                            </Text>
+                          </If>
+                        </View>
+                      }
+                    />
+                  </View>
+                </If>
+                <Each of={messages()} key={(entry) => entry.key}>
+                  {(entry) => (
+                    <View
+                      testID={`pending-message:${entry().status}`}
+                      class="w-full max-w-196 self-center px-4 py-3"
+                    >
                       <UserMessage>
-                        <GuestAttribution guest={row().prompt?.guest} />
                         <TranscriptAttachments
-                          attachments={row().prompt?.attachments ?? []}
+                          attachments={entry().attachments}
                           media={props.media}
                           onLoadMedia={props.onLoadMedia}
                           onDownloadFile={props.onDownloadFile}
                         />
-                        <If when={row().prompt?.prompt.trim()}>
-                          <UserMessageText>{row().prompt?.prompt ?? ""}</UserMessageText>
+                        <If when={entry().text.trim().length > 0}>
+                          <UserMessageText>{entry().text}</UserMessageText>
                         </If>
                       </UserMessage>
-                    }
-                  >
-                    <ReceivedMessage
-                      envelope={envelope()!}
-                      canOpenParty={props.canOpenMessageParty}
-                      onOpenParty={props.onOpenMessageParty}
-                      atMs={Number(row().prompt?.startedMs) || undefined}
-                    />
-                  </If>
+                      <View class="mt-1 items-end gap-1">
+                        <View class="flex-row flex-wrap items-center justify-end gap-2">
+                          <Text
+                            size="xs"
+                            tone={entry().status === "sending" ? "muted" : "destructive"}
+                          >
+                            {entry().statusLabel}
+                          </Text>
+                          <If when={entry().onViewCard}>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onPress={() => entry().onViewCard?.()}
+                            >
+                              View card
+                            </Button>
+                          </If>
+                          <If when={entry().onRetry}>
+                            <Button size="sm" variant="outline" onPress={() => entry().onRetry?.()}>
+                              {sharedText("voice.retry")}
+                            </Button>
+                          </If>
+                          <If when={entry().onCheck}>
+                            <Button size="sm" variant="outline" onPress={() => entry().onCheck?.()}>
+                              Check again
+                            </Button>
+                          </If>
+                          <If when={entry().onPutBack}>
+                            <Button size="sm" variant="ghost" onPress={() => entry().onPutBack?.()}>
+                              {sharedText("queue.edit")}
+                            </Button>
+                          </If>
+                          <If when={entry().onDismiss}>
+                            <Button size="sm" variant="ghost" onPress={() => entry().onDismiss?.()}>
+                              {entry().localCard ? "Remove" : "Dismiss notice"}
+                            </Button>
+                          </If>
+                        </View>
+                        <If when={entry().detail}>
+                          <Text size="xs" tone="destructive">
+                            {entry().detail}
+                          </Text>
+                        </If>
+                        <If when={entry().note}>
+                          <Text size="xs" tone="muted">
+                            {entry().note}
+                          </Text>
+                        </If>
+                      </View>
+                    </View>
+                  )}
+                </Each>
+              </>
+            }
+            label={t("session.conversation")}
+            empty={
+              <If
+                when={
+                  !props.running &&
+                  !request() &&
+                  !messages().length &&
+                  props.connected &&
+                  !props.catchingUp
+                }
+              >
+                <View class="p-6">
+                  <Text tone="muted">{t("session.empty")}</Text>
                 </View>
               </If>
-            );
-          }}
-        />
+            }
+            renderItem={({ key }) => {
+              const initial = byId().get(key);
+              if (!initial) return null;
+              const row = () => byId().get(key) ?? initial;
+              // Until the running turn shows something, the last one stays as it ended.
+              const running = () => props.running && key === lastRowId() && !bounds()?.before;
+              const envelope = () => receivedEnvelope(row().prompt);
+              return (
+                <If
+                  when={row().prompt}
+                  else={
+                    <TurnView
+                      scroller={scroller}
+                      readingHistory={scrolledUp()}
+                      row={row().projected!.row}
+                      guest={
+                        row().projected!.row.user
+                          ? records().get(row().projected!.row.user!.id)?.guest
+                          : undefined
+                      }
+                      selection={props.selection}
+                      startedAt={
+                        (running() ? runningSince() : undefined) ?? row().projected!.startedAt
+                      }
+                      timing={(() => {
+                        const record = row()
+                          .projected!.row.items.map((item) => records().get(item.id))
+                          .find((item) => !!item?.startedMs);
+                        return record?.startedMs
+                          ? {
+                              startedAt: Number(record.startedMs),
+                              endedAt: record.endedMs ? Number(record.endedMs) : undefined,
+                            }
+                          : undefined;
+                      })()}
+                      index={row().projected!.index}
+                      projectedPlans={row().projected!.projectedPlans}
+                      liveIds={props.liveIds ?? []}
+                      attachments={
+                        props.attachments?.[key] ?? placement().matches.get(key)?.attachments ?? []
+                      }
+                      media={props.media}
+                      onLoadMedia={props.onLoadMedia}
+                      onDownloadFile={props.onDownloadFile}
+                      modelName={props.modelName}
+                      via={(() => {
+                        const record = row()
+                          .projected!.row.items.map((item) => records().get(item.id))
+                          .find((item) => !!item?.via);
+                        return record?.via ? props.nameVia?.(record.via) : undefined;
+                      })()}
+                      onFork={props.onFork}
+                      forkableIds={props.forkableIds}
+                      forkBusy={props.forkBusy}
+                      onEdit={
+                        props.editableIds?.includes(row().projected!.row.id)
+                          ? props.onEdit
+                          : undefined
+                      }
+                      canOpenMessageParty={props.canOpenMessageParty}
+                      onOpenMessageParty={props.onOpenMessageParty}
+                      onShowLocalPath={props.onShowLocalPath}
+                      connected={props.connected}
+                      cancelling={props.session?.state === SessionState.CANCELLING}
+                      running={running()}
+                      a2ui={a2uiContext}
+                    />
+                  }
+                >
+                  <View
+                    class={`w-full max-w-196 self-center px-4 pb-3 ${rows()[0]?.id === key ? "pt-4" : "pt-3"}`}
+                  >
+                    <If
+                      when={envelope()}
+                      else={
+                        <UserMessage>
+                          <GuestAttribution guest={row().prompt?.guest} />
+                          <TranscriptAttachments
+                            attachments={row().prompt?.attachments ?? []}
+                            media={props.media}
+                            onLoadMedia={props.onLoadMedia}
+                            onDownloadFile={props.onDownloadFile}
+                          />
+                          <If when={row().prompt?.prompt.trim()}>
+                            <UserMessageText>{row().prompt?.prompt ?? ""}</UserMessageText>
+                          </If>
+                        </UserMessage>
+                      }
+                    >
+                      <ReceivedMessage
+                        envelope={envelope()!}
+                        canOpenParty={props.canOpenMessageParty}
+                        onOpenParty={props.onOpenMessageParty}
+                        atMs={Number(row().prompt?.startedMs) || undefined}
+                      />
+                    </If>
+                  </View>
+                </If>
+              );
+            }}
+          />
+        </View>
         <View
           class="absolute left-0 right-0 bottom-4 items-center"
           style={{ pointerEvents: "box-none" }}

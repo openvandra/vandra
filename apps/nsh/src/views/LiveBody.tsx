@@ -248,9 +248,16 @@ export function LiveBody(props: {
     };
   });
   cleanup(() => stop?.());
-  if (!body) return <Text>{tail()}</Text>;
+  if (!body)
+    return (
+      <View selectable>
+        <Text>{tail()}</Text>
+      </View>
+    );
+  // ReplyFlow mounts each Markdown block as its own TextView; a single outer
+  // selectable View lets selection span across paragraphs and code fences.
   return (
-    <View class="gap-3">
+    <View selectable class="gap-3">
       <Each of={body.visible()} key={(g) => g.first}>
         {(g) => (
           <View class="gap-3">
