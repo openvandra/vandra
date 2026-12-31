@@ -977,11 +977,6 @@ export function NativeApp(props: {
     if (state().phase !== "paired" || covered) return;
     if (page() !== "new" || state().selected) startDraft();
   });
-  if (platform.os === "macos") {
-    // Native macOS apps have no browser reload; consume Cmd+R in packaged
-    // builds so it neither beeps nor falls through (dev reload still runs first).
-    keymap.bind("mod+r", () => {});
-  }
   const openSession = (id: string) => {
     readerMoved();
     showSession(id);

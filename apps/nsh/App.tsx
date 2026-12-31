@@ -1,5 +1,5 @@
 import "./src/runtime/message-channel.ts";
-import { cleanup, mount } from "nsh";
+import { cleanup, keymap, mount, platform } from "nsh";
 import { Application, Window, type WindowRef } from "nsh/desktop";
 import { isPhone } from "./src/client/device-os.ts";
 import { DesktopStart } from "./src/DesktopStart.tsx";
@@ -19,6 +19,11 @@ mount(() => {
   // in it is what notifies; the Dock tells that it was asked for again.
   let main: WindowRef | undefined;
   cleanup(Application.on("reopen", () => main?.focus()));
+  if (platform.os === "macos") {
+    // Native macOS apps have no browser reload; consume Cmd+R in packaged
+    // builds so it neither beeps nor falls through (dev reload still runs first).
+    keymap.bind("mod+r", () => {});
+  }
   return (
     <Window
       ref={(node) => {
