@@ -139,18 +139,6 @@ export function Conversation(props: {
   const value = () => (editing() ? edited() : draft.value());
   const setValue = (next: ComposerPart[]) => (editing() ? edited : draft.value).set(next);
   const editable = computed(() => editablePoints(props.snapshot));
-  const composerHistory = computed((previous: readonly string[] | undefined) => {
-    const next = sentMessageHistory({
-      session: session(),
-      items: props.snapshot.items,
-      liveIds: props.snapshot.liveIds,
-      turnRecords: props.snapshot.turnRecords,
-      itemOffsets: props.snapshot.itemOffsets,
-      transcriptBase: props.snapshot.transcriptBase,
-      transcriptEpoch: props.snapshot.transcriptEpoch,
-    });
-    return sameHistory(previous, next) ? previous! : next;
-  });
   const beginEdit = (id: string) => {
     if (attaching() || editingBusy() || editing()?.phase === "uncertain") return;
     const point = editable().get(id);
@@ -240,6 +228,19 @@ export function Conversation(props: {
     if (!id) return undefined;
     const node = props.client.network?.node(props.snapshot.nodeId);
     return node ? node.sessions.get(id) : list.find((s) => s.id === id);
+  });
+  const composerHistory = computed((previous: readonly string[] | undefined) => {
+    const next = sentMessageHistory({
+      session: session(),
+      items: props.snapshot.items,
+      liveIds: props.snapshot.liveIds,
+      turnRecords: props.snapshot.turnRecords,
+      turnsReady: props.snapshot.turnsReady,
+      itemOffsets: props.snapshot.itemOffsets,
+      transcriptBase: props.snapshot.transcriptBase,
+      transcriptEpoch: props.snapshot.transcriptEpoch,
+    });
+    return sameHistory(previous, next) ? previous! : next;
   });
   const usage = computed(() => {
     const list = props.snapshot.usage;

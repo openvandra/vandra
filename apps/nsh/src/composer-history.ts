@@ -3,12 +3,14 @@ import { promptPlacements } from "./views/turnPrompts.ts";
 import { turnRecordsForItems } from "./views/turnTiming.ts";
 
 const limit = 100;
+const attachedLine = /^\[Attached: (.+)\]$/;
 
 export type ComposerHistoryInput = {
   session?: Session;
   items: readonly Item[];
   liveIds?: readonly string[];
   turnRecords?: readonly Turn[];
+  turnsReady: boolean;
   itemOffsets?: ReadonlyMap<string, bigint>;
   transcriptBase?: bigint;
   transcriptEpoch?: Uint8Array;
@@ -17,10 +19,12 @@ export type ComposerHistoryInput = {
 
 type UserEntry = { text: string; guest?: Guest };
 
-function withoutMention(text: string, mention: string): string {
-  const at = text.indexOf(mention);
-  if (!mention || at < 0 || /\S/.test(text[at + mention.length] ?? " ")) return text;
-  return `${text.slice(0, at).trimEnd()} ${text.slice(at + mention.length).trimStart()}`.trim();
+// Drop trailing "[Attached: path]" lines the Node appends for non-image files.
+function withoutAttachedLines(text: string): string {
+  const lines = text.split("\n");
+  let end = lines.length;
+  while (end > 0 && attachedLine.test(lines[end - 1] ?? "")) end--;
+  return end === lines.length ? text : lines.slice(0, end).join("\n").replace(/\n+$/, "");
 }
 
 export function sameHistory(
@@ -39,11 +43,14 @@ export function sentMessageHistory({
   items,
   liveIds,
   turnRecords,
+  turnsReady,
   itemOffsets,
   transcriptBase,
   transcriptEpoch,
   ownsGuest,
 }: ComposerHistoryInput): string[] {
+  // Guest attribution and watch filtering depend on synced turn records.
+  if (!turnsReady) return [];
   const live = new Set(liveIds);
   const records =
     turnRecords && itemOffsets && transcriptEpoch
@@ -58,12 +65,10 @@ export function sentMessageHistory({
           itemOffsets,
           transcriptBase ?? 0n,
           transcriptEpoch,
-        ).filter((placement) => Boolean(placement.turn.outcome))
+        ).filter((placement) => Boolean(placement.turn.outcome) && !placement.turn.watch)
       : [];
 
   const entries: UserEntry[] = [];
-  const byId = new Map<string, UserEntry>();
-  const joined = new Map<string, string>();
   let placementIndex = 0;
 
   const pushPlacementsBefore = (index: number) => {
@@ -79,27 +84,22 @@ export function sentMessageHistory({
     const item = items[i]!;
     if (item.kind.case !== "user" || live.has(item.id)) continue;
     const user = item.kind.value;
-    if (user.attachedTo) {
-      const targetId = joined.get(user.attachedTo) ?? user.attachedTo;
-      const target = byId.get(targetId);
-      if (target) {
-        joined.set(item.id, targetId);
-        target.text = withoutMention(target.text, user.text);
-      }
-      continue;
-    }
-    const entry: UserEntry = { text: user.text, guest: records?.get(item.id)?.guest };
-    byId.set(item.id, entry);
-    entries.push(entry);
+    // Skip duplicate agent-read attachment items while preserving the original
+    // mention text in the message that triggered them.
+    if (user.attachedTo) continue;
+    const turn = records?.get(item.id);
+    if (turn?.watch && !user.steer && itemOffsets?.get(item.id) === turn.start) continue;
+    entries.push({ text: user.text, guest: turn?.guest });
   }
   pushPlacementsBefore(items.length);
 
   const history: string[] = [];
   for (let i = entries.length - 1; i >= 0 && history.length < limit; i--) {
     const entry = entries[i]!;
-    if (!entry.text.trim()) continue;
+    const text = withoutAttachedLines(entry.text);
+    if (!text.trim()) continue;
     const guest = entry.guest;
-    if (ownsGuest ? guest && ownsGuest(guest) : !guest) history.push(entry.text);
+    if (ownsGuest ? guest && ownsGuest(guest) : !guest) history.push(text);
   }
   return history;
 }

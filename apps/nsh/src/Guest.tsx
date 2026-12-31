@@ -115,6 +115,7 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
       items: current.items,
       liveIds: current.transcript.liveIds(current.live),
       turnRecords: current.turns,
+      turnsReady: current.turnsReady,
       itemOffsets: current.transcript.offsets,
       transcriptBase: current.transcript.base,
       transcriptEpoch: current.transcript.epoch,

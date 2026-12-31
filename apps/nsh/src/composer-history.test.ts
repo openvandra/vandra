@@ -15,12 +15,20 @@ import { sameHistory, sentMessageHistory } from "./composer-history.ts";
 
 const epoch = new Uint8Array([1, 2, 3, 4]);
 
-function userItem(id: string, text: string, attachedTo = "") {
+function userItem(
+  id: string,
+  text: string,
+  options: { attachedTo?: string; steer?: boolean } = {},
+) {
   return create(ItemSchema, {
     id,
     kind: {
       case: "user",
-      value: create(UserMessageSchema, { text, attachedTo }),
+      value: create(UserMessageSchema, {
+        text,
+        attachedTo: options.attachedTo ?? "",
+        steer: options.steer ?? false,
+      }),
     },
   });
 }
@@ -32,19 +40,39 @@ test("sentMessageHistory recalls only committed user messages with text, newest 
     userItem("u3", "   "),
     userItem("u4", "streaming"),
   ];
-  expect(sentMessageHistory({ items, liveIds: ["u4"] })).toEqual(["second", "first"]);
+  expect(sentMessageHistory({ items, liveIds: ["u4"], turnsReady: true })).toEqual([
+    "second",
+    "first",
+  ]);
 });
 
-test("sentMessageHistory folds attachedTo mention reads instead of recalling them separately", () => {
+test("sentMessageHistory skips attachedTo reads while preserving original file mentions", () => {
   const items = [
     userItem("u1", "check @shot.png please"),
-    userItem("u2", "@shot.png", "u1"),
-    userItem("u3", "@orphan.png", "before-window"),
+    userItem("u2", "@shot.png", { attachedTo: "u1" }),
+    userItem("u3", "@only.png"),
+    userItem("u4", "@only.png", { attachedTo: "u3" }),
+    userItem("u5", "@orphan.png", { attachedTo: "before-window" }),
   ];
-  expect(sentMessageHistory({ items })).toEqual(["check please"]);
+  expect(sentMessageHistory({ items, turnsReady: true })).toEqual([
+    "@only.png",
+    "check @shot.png please",
+  ]);
 });
 
-test("sentMessageHistory filters host and guest messages by ownership", () => {
+test("sentMessageHistory strips trailing Node-added attachment lines and skips attachment-only messages", () => {
+  const items = [
+    userItem("u1", "[Attached: /tmp/only.pdf]"),
+    userItem("u2", "review this\n\n[Attached: /tmp/a.pdf]\n[Attached: /tmp/b.txt]"),
+    userItem("u3", "[Attached: /tmp/inline.txt]\nfollowed by text"),
+  ];
+  expect(sentMessageHistory({ items, turnsReady: true })).toEqual([
+    "[Attached: /tmp/inline.txt]\nfollowed by text",
+    "review this",
+  ]);
+});
+
+test("sentMessageHistory filters host and guest messages by ownership and waits for turnsReady", () => {
   const items = [userItem("u1", "host"), userItem("u2", "my message"), userItem("u3", "other")];
   const itemOffsets = new Map<string, bigint>([
     ["u1", 0n],
@@ -81,6 +109,17 @@ test("sentMessageHistory filters host and guest messages by ownership", () => {
     sentMessageHistory({
       items,
       turnRecords,
+      turnsReady: false,
+      itemOffsets,
+      transcriptEpoch: epoch,
+    }),
+  ).toEqual([]);
+
+  expect(
+    sentMessageHistory({
+      items,
+      turnRecords,
+      turnsReady: true,
       itemOffsets,
       transcriptEpoch: epoch,
       ownsGuest: (guest) => guest.name === "me",
@@ -91,20 +130,29 @@ test("sentMessageHistory filters host and guest messages by ownership", () => {
     sentMessageHistory({
       items,
       turnRecords,
+      turnsReady: true,
       itemOffsets,
       transcriptEpoch: epoch,
     }),
   ).toEqual(["host"]);
 });
 
-test("sentMessageHistory includes completed prompt-only turns and skips running ones", () => {
+test("sentMessageHistory includes completed prompt-only turns, skips running ones, and excludes watch wakes", () => {
   const session = create(SessionSchema, {
     id: "s1",
     state: SessionState.RUNNING,
-    turns: 3n,
+    turns: 5n,
   });
-  const items = [userItem("u1", "recorded")];
-  const itemOffsets = new Map<string, bigint>([["u1", 0n]]);
+  const items = [
+    userItem("u1", "recorded"),
+    userItem("u2", "watch wake text"),
+    userItem("u3", "user steer during watch", { steer: true }),
+  ];
+  const itemOffsets = new Map<string, bigint>([
+    ["u1", 0n],
+    ["u2", 2n],
+    ["u3", 3n],
+  ]);
   const turnRecords = [
     create(TurnSchema, {
       id: turnId(1n),
@@ -127,7 +175,27 @@ test("sentMessageHistory includes completed prompt-only turns and skips running 
       id: turnId(3n),
       epoch,
       start: 2n,
+      end: 4n,
       startedMs: 3n,
+      prompt: "watch wake text",
+      watch: {},
+      outcome: create(TurnOutcomeSchema, { status: TurnStatus.COMPLETED }),
+    }),
+    create(TurnSchema, {
+      id: turnId(4n),
+      epoch,
+      start: 4n,
+      end: 5n,
+      startedMs: 4n,
+      prompt: "unrecorded watch wake",
+      watch: {},
+      outcome: create(TurnOutcomeSchema, { status: TurnStatus.FAILED }),
+    }),
+    create(TurnSchema, {
+      id: turnId(5n),
+      epoch,
+      start: 5n,
+      startedMs: 5n,
       prompt: "still running",
     }),
   ];
@@ -137,16 +205,17 @@ test("sentMessageHistory includes completed prompt-only turns and skips running 
       session,
       items,
       turnRecords,
+      turnsReady: true,
       itemOffsets,
       transcriptBase: 0n,
       transcriptEpoch: epoch,
     }),
-  ).toEqual(["failed before recording", "recorded"]);
+  ).toEqual(["user steer during watch", "failed before recording", "recorded"]);
 });
 
 test("sentMessageHistory bounds recall to the latest 100 messages", () => {
   const items = Array.from({ length: 110 }, (_, i) => userItem(`u${i}`, `Message ${i}`));
-  const history = sentMessageHistory({ items });
+  const history = sentMessageHistory({ items, turnsReady: true });
   expect(history).toHaveLength(100);
   expect(history[0]).toBe("Message 109");
   expect(history.at(-1)).toBe("Message 10");
