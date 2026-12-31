@@ -180,6 +180,9 @@ const en = {
   "plugins.confirm.admissionAlt": "Alternative sign-in available: {methods}.",
   "plugins.confirm.typePhrase": 'Type "{phrase}" to confirm',
   "plugins.confirm.confirm": "Confirm",
+  "plugins.install.custom": "Custom",
+  "plugins.install.agy":
+    "{machine} needs vandra-agy-plugin, agy and {backend}. Enter the plugin path if it is outside PATH.",
   "plugins.custom.hint":
     "Custom assistants run an existing plugin executable on the selected machine.",
   "plugins.demo.title": "Plugins demo",
@@ -362,6 +365,9 @@ const zhHans: Record<PluginMessageKey, string> = {
   "plugins.confirm.admissionAlt": "其他可用登录方式：{methods}。",
   "plugins.confirm.typePhrase": "请输入「{phrase}」以确认",
   "plugins.confirm.confirm": "确认",
+  "plugins.install.custom": "自定义",
+  "plugins.install.agy":
+    "请先在 {machine} 上安装 vandra-agy-plugin、agy 和 {backend}。若插件不在 PATH 中，请填写完整路径。",
   "plugins.custom.hint": "自定义助手会运行所选机器上已有的插件程序。",
   "plugins.demo.title": "插件演示",
   "plugins.demo.width": "宽度",
@@ -547,6 +553,9 @@ const ja: Record<PluginMessageKey, string> = {
   "plugins.confirm.admissionAlt": "利用可能な代替サインイン: {methods}。",
   "plugins.confirm.typePhrase": "確認のため「{phrase}」と入力してください",
   "plugins.confirm.confirm": "確認",
+  "plugins.install.custom": "カスタム",
+  "plugins.install.agy":
+    "{machine} に vandra-agy-plugin、agy と {backend} が必要です。プラグインが PATH にない場合はフルパスを入力してください。",
   "plugins.custom.hint": "カスタムアシスタントは選択したマシン上の既存のプラグインを実行します。",
   "plugins.demo.title": "プラグインデモ",
   "plugins.demo.width": "幅",
@@ -733,6 +742,9 @@ const ko: Record<PluginMessageKey, string> = {
   "plugins.confirm.admissionAlt": "사용 가능한 대체 로그인: {methods}.",
   "plugins.confirm.typePhrase": '확인하려면 "{phrase}"을(를) 입력하세요',
   "plugins.confirm.confirm": "확인",
+  "plugins.install.custom": "사용자 지정",
+  "plugins.install.agy":
+    "{machine}에 vandra-agy-plugin, agy 및 {backend}가 필요합니다. 플러그인이 PATH에 없으면 전체 경로를 입력하세요.",
   "plugins.custom.hint": "사용자 지정 어시스턴트는 선택한 머신에 있는 플러그인을 실행합니다.",
   "plugins.demo.title": "플러그인 데모",
   "plugins.demo.width": "너비",

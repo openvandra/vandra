@@ -8,7 +8,7 @@ import {
   InstallMethod,
 } from "@vandra/app";
 import { expect, test } from "nsh/test";
-import { type AssistantData, assistantRows } from "./assistant-install.ts";
+import { type AssistantData, assistantRows, customAssistant } from "./assistant-install.ts";
 
 function machine(): AssistantData {
   return {
@@ -90,4 +90,13 @@ test("only retry a matching permission failure with a supported user prefix", ()
   failure.revision = 3n;
   method.userPrefix = false;
   expect(assistantRows(data)[0]?.userPrefix).toBe(false);
+});
+
+test("AGY uses an explicit backend independent of ID and keeps paths with spaces intact", () => {
+  const path = "/opt/Agent Tools/vandra-agy-plugin";
+  for (const backend of ["herdr", "rex"] as const) {
+    const config = customAssistant("work", path, backend);
+    expect(config.source.value).toEqual({ executable: path, args: [`--backend=${backend}`] });
+  }
+  expect(customAssistant("agy-rex", path, "custom").source.value.args).toEqual([]);
 });
