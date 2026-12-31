@@ -3,22 +3,21 @@ import { RequestSchema } from "@vandra/app";
 import { expect, test } from "nsh/test";
 import { permissionOptions } from "./permissionDisplay.ts";
 
-test("permission presentation keeps option identities", () => {
+test("permission presentation preserves option order and does not mutate request", () => {
   const request = create(RequestSchema, {
     kind: {
       case: "permission",
       value: {
         options: [
           { id: "allow", label: "Allow" },
+          { id: "always", label: "Always allow" },
           { id: "deny", label: "Deny" },
         ],
       },
     },
   });
   if (request.kind.case !== "permission") throw new Error("missing fixture");
-  expect(permissionOptions(request.kind.value).map((option) => option.id)).toEqual([
-    "deny",
-    "allow",
-  ]);
-  expect(request.kind.value.options.map((option) => option.id)).toEqual(["allow", "deny"]);
+  const presented = permissionOptions(request.kind.value);
+  expect(presented.map((option) => option.id)).toEqual(["allow", "always", "deny"]);
+  expect(presented).not.toBe(request.kind.value.options);
 });

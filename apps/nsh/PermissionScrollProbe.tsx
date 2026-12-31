@@ -213,6 +213,34 @@ function makeRequests(mode: string, guestExtra: boolean): Request[] {
           },
         }),
       ];
+    case "long-label-options-permission":
+      return [
+        create(RequestSchema, {
+          id: "req-long-labels",
+          sessionId: SESSION_KEY,
+          kind: {
+            case: "permission",
+            value: {
+              tool: "shell",
+              title: "Run command with long approval choices",
+              detail: "Verify long option labels wrap cleanly inside the card.",
+              options: [
+                { id: "allow-once", label: "Allow once", kind: OptionKind.ALLOW_ONCE },
+                {
+                  id: "allow-remember",
+                  label:
+                    "Always allow running git status, git diff, and build verification scripts in this workspace without asking again",
+                },
+                {
+                  id: "deny",
+                  label: "Deny and tell the agent to choose a different approach",
+                  kind: OptionKind.REJECT,
+                },
+              ],
+            },
+          },
+        }),
+      ];
     case "twenty-options-permission":
       return [
         create(RequestSchema, {

@@ -129,7 +129,9 @@ export function VandraModelPicker(props: {
   const leadAgent = () => props.agent;
   const leadText = () => {
     const m = model();
-    const base = showLead() && leadAgent() ? leadAgent()!.name || leadAgent()!.id : "";
+    const lead = leadAgent();
+    const scopedLabel = lead ? m?.scopes.find((s) => s.id === lead.id)?.label : undefined;
+    const base = showLead() && lead ? scopedLabel || lead.name || lead.id : "";
     const acct = m?.triggerAccount;
     return [base, acct].filter(Boolean).join(" · ") || undefined;
   };
@@ -235,6 +237,12 @@ export function VandraModelPicker(props: {
             }
       }
       groupHeader={(id) => {
+        const scopeLabel = () => {
+          const m = model();
+          if (!m || m.scopes.length <= 1) return undefined;
+          const agentId = m.groupAgent.get(id);
+          return agentId ? m.scopes.find((s) => s.id === agentId)?.label : undefined;
+        };
         const title = () => model()?.groupTitles.get(id);
         const subtitle = () => model()?.groupSubtitles.get(id);
         const isSignedOutGroup = () => Boolean(model()?.groupSignedOut.has(id));
@@ -246,9 +254,14 @@ export function VandraModelPicker(props: {
         const emptyModels = () =>
           (model()?.groups.find((g) => g.id === id)?.models.length ?? 0) === 0;
         const lockedSingle = () => Boolean(model()?.hasLockedHeader);
+        const headerScope = () => {
+          const label = scopeLabel();
+          return label && label !== title() ? label : undefined;
+        };
         const hasHeader = () =>
           Boolean(
-            title() ||
+            headerScope() ||
+              title() ||
               subtitle() ||
               signedOut() ||
               notice() ||
@@ -266,8 +279,13 @@ export function VandraModelPicker(props: {
                     : "gap-1 pb-1"
               }
             >
-              <If when={title() || subtitle()}>
+              <If when={headerScope() || title() || subtitle()}>
                 <View class="gap-0.5 pt-1 pb-1">
+                  <If when={headerScope()}>
+                    <Text size={title() ? "xs" : "sm"} tone={title() ? "muted" : "default"}>
+                      {headerScope()!}
+                    </Text>
+                  </If>
                   <If when={title()}>
                     <Text size="sm">{title()!}</Text>
                   </If>

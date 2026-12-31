@@ -802,8 +802,20 @@ export function buildModelPicker(input: {
   }));
   const places = placesForScope(fallbackRunner.id);
 
+  const scopeNameCounts = new Map<string, number>();
+  for (const runner of choosing) {
+    const base = runner.name || runner.id;
+    scopeNameCounts.set(base, (scopeNameCounts.get(base) ?? 0) + 1);
+  }
+  const scopeLabelFor = (runner: Agent) => {
+    const base = runner.name || runner.id;
+    if ((scopeNameCounts.get(base) ?? 0) > 1 && base.toLowerCase() !== runner.id.toLowerCase()) {
+      return `${base} (${runner.id})`;
+    }
+    return base;
+  };
   const scopes: ModelScope[] = multiScope
-    ? choosing.map((a) => ({ id: a.id, label: a.name || a.id }))
+    ? choosing.map((a) => ({ id: a.id, label: scopeLabelFor(a) }))
     : [];
 
   const rawPicked =

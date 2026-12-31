@@ -163,3 +163,33 @@ test("a borrowed plan never uses the runner's local sign-in or its previous acco
   expect(pick().triggerWindow?.usedFraction).toBe(0.23);
   expect(pick().groupLimits.get(exit.id)?.window?.usedFraction).toBe(0.23);
 });
+
+test("agents sharing a display name disambiguate scope labels by id", () => {
+  const herdr = create(AgentSchema, {
+    id: "agy-herdr",
+    name: "Antigravity",
+    models: [{ id: "neon", name: "Gemini Neon" }],
+  });
+  const rex = create(AgentSchema, {
+    id: "agy-rex",
+    name: "Antigravity",
+    models: [{ id: "neon", name: "Gemini Neon" }],
+  });
+  const claude = create(AgentSchema, {
+    id: "claude",
+    name: "Claude",
+    models: [{ id: "sonnet", name: "Sonnet" }],
+  });
+  const picker = buildModelPicker({
+    ...words,
+    agent: herdr,
+    agents: [herdr, rex, claude],
+    providers: [],
+    value: { provider: "", model: "neon", effort: "" },
+  });
+  expect(picker.scopes).toEqual([
+    { id: "agy-herdr", label: "Antigravity (agy-herdr)" },
+    { id: "agy-rex", label: "Antigravity (agy-rex)" },
+    { id: "claude", label: "Claude" },
+  ]);
+});

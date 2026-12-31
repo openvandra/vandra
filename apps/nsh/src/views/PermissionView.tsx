@@ -3,11 +3,12 @@ import {
   AgentRequest,
   AgentRequestError,
   AgentRequestTitle,
+  Button,
   Markdown,
   Text,
   ToolCallData,
 } from "agentui/native";
-import { View } from "nsh";
+import { platform, View } from "nsh";
 import { replyDocument } from "./AnswerMarkdown.tsx";
 import { GuestAttribution } from "./GuestAttribution.tsx";
 import { sharedText, t } from "./messages.ts";
@@ -31,10 +32,20 @@ export function PermissionView(props: {
     props.accepted ||
     props.uncertain ||
     !!props.request.answer;
+  const touch = platform.idiom === "phone" || platform.idiom === "pad";
   const title = () =>
     permission()
       ? sharedText("request.permission").replace("{tool}", permission()!.tool)
       : t("request.title");
+  const shortcutFor = (index: number) => {
+    const all = options();
+    const option = all[index];
+    if (!option) return undefined;
+    if (all.findIndex((candidate) => candidate.kind === option.kind) !== index) return undefined;
+    if (option.kind === OptionKind.REJECT) return "Esc";
+    if (option.kind === OptionKind.ALLOW_ONCE) return "↵";
+    return undefined;
+  };
   return (
     <AgentRequest
       testID="permission-request"
@@ -51,25 +62,47 @@ export function PermissionView(props: {
       }
       decision={props.request.answer ? { summary: t("request.recorded") } : undefined}
       waiting={props.accepted ? { summary: t("request.waiting") } : undefined}
-      actions={options().map((option, index, all) => ({
-        label: option.label,
-        shortcut:
-          all.findIndex((candidate) => candidate.kind === option.kind) === index
-            ? option.kind === OptionKind.REJECT
-              ? "Esc"
-              : option.kind === OptionKind.ALLOW_ONCE
-                ? "↵"
-                : undefined
-            : undefined,
-        testID: `answer-${option.id}`,
-        variant: index === all.length - 1 ? ("default" as const) : ("ghost" as const),
-        disabled: disabled(),
-      }))}
-      onAction={({ index }) => {
-        if (disabled()) return;
-        const option = options()[index];
-        if (option) props.onAnswer(option.id);
-      }}
+      footer={
+        options().length > 0 ? (
+          <View class="w-full gap-1.5">
+            <Each of={options()} key={(option) => option.id}>
+              {(option, index) => {
+                const shortcut = () => shortcutFor(index());
+                return (
+                  <Button
+                    testID={`answer-${option().id}`}
+                    accessibilityLabel={option().label}
+                    size="sm"
+                    variant={index() === 0 ? "default" : "outline"}
+                    disabled={disabled()}
+                    class={
+                      touch
+                        ? "w-full h-auto min-h-11 py-2 px-3 justify-between items-center whitespace-normal"
+                        : "w-full h-auto min-h-8 py-1.5 px-3 justify-between items-center whitespace-normal"
+                    }
+                    onPress={() => {
+                      if (!disabled()) props.onAnswer(option().id);
+                    }}
+                  >
+                    <Text
+                      tone="inherit"
+                      size={touch ? "md" : "2sm"}
+                      class="flex-1 min-w-0 whitespace-normal text-left"
+                    >
+                      {option().label}
+                    </Text>
+                    <If when={!touch && shortcut()}>
+                      <Text tone="inherit" size="xs" class="shrink-0 opacity-60 font-medium">
+                        {shortcut()}
+                      </Text>
+                    </If>
+                  </Button>
+                );
+              }}
+            </Each>
+          </View>
+        ) : undefined
+      }
     >
       <If when={permission()} else={<Text tone="muted">{t("request.unsupported")}</Text>}>
         <View class="gap-2">

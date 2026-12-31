@@ -1048,6 +1048,39 @@ test("switching preserves open terminals, rejects late opens and isolates slots"
   }
 });
 
+test("agentTerminal opens native live terminal, guards session selection, and blocks upload after switch", async () => {
+  const { nodeA, nodeB, client, close } = terminalPair();
+  try {
+    await client.restore();
+    await toldOn();
+    await expect(client.agentTerminal("sess-a")).rejects.toThrow(
+      "Select the terminal's conversation",
+    );
+    client.open("sess-a");
+    const live = await client.agentTerminal("sess-a", {
+      cols: 120,
+      rows: 36,
+      observe: false,
+      history: 1500,
+      resumed: true,
+      display: { fg: "#ededed", bg: "#141414", cursor: "#ededed", cellWidth: 8, cellHeight: 18 },
+    });
+    expect(nodeA.channels).toHaveLength(1);
+    expect(nodeA.channels[0]!.ended).toBe(false);
+    const blob = await live.upload(new Blob(["hi"], { type: "text/plain" }));
+    expect(blob).toMatch(/^blob-/);
+    expect(nodeA.blobUploads).toHaveLength(1);
+    await client.selectNode(nodeB.keyHex, "sess-b");
+    await expect(live.upload(new Blob(["late"]))).rejects.toThrow(
+      "selected Node or conversation changed",
+    );
+    live.end();
+    expect(nodeA.channels[0]!.ended).toBe(true);
+  } finally {
+    await close();
+  }
+});
+
 test("WriteGuard uses each Node's own probe result across switches and removed/conflicted Nodes close their remote", async () => {
   const nodeA = makeFakeNode(51, "Node A");
   const nodeB = makeFakeNode(52, "Node B");
