@@ -199,6 +199,10 @@ fn replacement_is_checked_again_after_exit() {
             );
             thread::sleep(Duration::from_millis(20));
         }
+        assert!(
+            pending.try_wait().unwrap().is_none(),
+            "relaunch opened the bundle before the target exited"
+        );
         if corrupt {
             fs::write(path.join("Contents/Helpers/vandra"), b"invalid").unwrap();
         }
