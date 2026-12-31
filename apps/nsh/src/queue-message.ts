@@ -24,7 +24,8 @@ export function receivedEnvelope(entry: Delivery | undefined) {
   received.set(entry, null);
 }
 
-export const canEditQueued = (entry: QueuedMessage) => !entry.command && !receivedEnvelope(entry);
+export const canEditQueued = (entry: QueuedMessage) =>
+  !entry.command && !entry.watch && !entry.translation && !receivedEnvelope(entry);
 
 // An edited row finds its mentions by name. When one name could be read
 // inside another, or in the words around it, deleting one may hand its
@@ -53,6 +54,7 @@ export function queueMessage(entry: QueuedMessage, guest = false): Row {
   const envelope = receivedEnvelope(entry);
   let row: Row;
   if (entry.command) row = { text: "Compact conversation", editable: false };
+  else if (entry.watch) row = { text: entry.watch.name, editable: false };
   else if (envelope) {
     const { title, project, agent } = envelope.from;
     row = {
@@ -60,6 +62,8 @@ export function queueMessage(entry: QueuedMessage, guest = false): Row {
       text: queuedRefs(envelope.body).shown,
       editable: false,
     };
+  } else if (entry.translation) {
+    row = { text: editableRefs(entry.text).shown, editable: false };
   } else if (guest) {
     const text = queuedRefs(entry.text).shown;
     row = { text, editable: text === entry.text };

@@ -114,6 +114,27 @@ test("streaming reuses each parsed row but a replacement with the same ID is rea
   expect(queueMessage(next).text).toBe("Updated");
 });
 
+test("watch wakes and translation drafts are not editable", async () => {
+  const watch = create(QueuedMessageSchema, {
+    id: 8n,
+    text: "wake payload",
+    watch: { name: "Build monitor" },
+  });
+  const translation = create(QueuedMessageSchema, {
+    id: 9n,
+    text: "Hola",
+    translation: { attempt: "t1" },
+  });
+  expect(queueMessage(watch)).toEqual({ text: "Build monitor", editable: false });
+  expect(canEditQueued(watch)).toBe(false);
+  expect(queueMessage(translation)).toEqual({ text: "Hola", editable: false });
+  expect(canEditQueued(translation)).toBe(false);
+  const client = new NativeClient();
+  client.snapshot.queueEntries = [watch, translation];
+  await expect(client.editQueued(8n, "Changed")).rejects.toThrow("cannot be edited");
+  await expect(client.editQueued(9n, "Changed")).rejects.toThrow("cannot be edited");
+});
+
 test("an edit event cannot replace an inbox message", async () => {
   const client = new NativeClient();
   client.snapshot.queueEntries = [queued(ask)];

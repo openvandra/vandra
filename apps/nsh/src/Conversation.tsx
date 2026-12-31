@@ -51,12 +51,18 @@ import { PermissionRequest } from "./PermissionRequest.tsx";
 import { type FileInput, fileError, pickComposerFiles } from "./pick-composer-files.ts";
 import { enterSends, followUpBehavior } from "./preferences.ts";
 import { QuestionRequest } from "./QuestionRequest.tsx";
-import { editableRefs, queueMessage } from "./queue-message.ts";
+import { canEditQueued, editableRefs, queueMessage } from "./queue-message.ts";
 import {
   createQueueThumbnails,
   isQueuedImageAttachment,
   type QueueThumbnailBinding,
 } from "./queue-thumbnails.ts";
+import {
+  draftAfterQueuedEdit,
+  draftAfterQueuedSave,
+  isUnchangedQueuedEdit,
+  shouldReleaseQueuedEdit,
+} from "./queued-edit.ts";
 import { SessionRecovery } from "./SessionRecovery.tsx";
 import { StartMention } from "./StartMention.tsx";
 import { saveFile } from "./save-file.ts";
@@ -126,6 +132,18 @@ export function Conversation(props: {
       }
     | undefined
   >(undefined);
+  const queuedEdit = signal<
+    | {
+        key: string;
+        node: string;
+        session: string;
+        owns: () => boolean;
+        id: bigint;
+        originalText: string;
+        initialShown: string;
+      }
+    | undefined
+  >(undefined);
   const draft = draftBox({
     drafts: props.client.drafts,
     files,
@@ -136,13 +154,19 @@ export function Conversation(props: {
   // The editor never owns the underlying draft. A put-back, even during
   // another edit, goes to that draft and survives Cancel edit.
   const edited = signal<ComposerPart[]>([]);
-  const value = () => (editing() ? edited() : draft.value());
-  const setValue = (next: ComposerPart[]) => (editing() ? edited : draft.value).set(next);
+  const activeEdit = () => Boolean(editing() || queuedEdit());
+  const value = () => (activeEdit() ? edited() : draft.value());
+  const setValue = (next: ComposerPart[]) => (activeEdit() ? edited : draft.value).set(next);
   const editable = computed(() => editablePoints(props.snapshot));
   const beginEdit = (id: string) => {
     if (attaching() || editingBusy() || editing()?.phase === "uncertain") return;
     const point = editable().get(id);
     if (!point) return;
+    if (queuedEdit()) {
+      leaveQueuedEdit(
+        isUnchangedQueuedEdit(edited(), queuedEdit()!.initialShown) ? "discard" : "keep",
+      );
+    }
     if (editing()) leaveEdit();
     edited.set([{ text: point.text }]);
     editing.set({
@@ -152,6 +176,53 @@ export function Conversation(props: {
       phase: "ready",
     });
     error.set("");
+  };
+  const beginQueuedEdit = (
+    id: string,
+    originNode: string,
+    originSession: string,
+    originScope: string,
+  ) => {
+    if (
+      currentScope() !== originScope ||
+      attaching() ||
+      editingBusy() ||
+      editing()?.phase === "uncertain"
+    )
+      return;
+    const entry = sends().entries.find((item) => String(item.id) === id);
+    if (!entry || !canEditQueued(entry)) return;
+    const prevQueued = queuedEdit();
+    if (prevQueued?.id === entry.id) {
+      composerActions?.focus();
+      return;
+    }
+    if (prevQueued) {
+      leaveQueuedEdit(
+        isUnchangedQueuedEdit(edited(), prevQueued.initialShown) ? "discard" : "keep",
+      );
+    }
+    if (editing()) leaveEdit();
+    const shown = editableRefs(entry.text).shown;
+    edited.set([{ text: shown }]);
+    queuedEdit.set({
+      key: originScope,
+      node: originNode,
+      session: originSession,
+      owns: localSends.ownership(props.snapshot.networkId, originNode),
+      id: entry.id,
+      originalText: entry.text,
+      initialShown: shown,
+    });
+    error.set("");
+    unattached.set("");
+    composerActions?.focus();
+  };
+  const cancelQueuedEdit = () => {
+    if (!queuedEdit()) return;
+    leaveQueuedEdit("discard");
+    error.set("");
+    unattached.set("");
   };
   effect(() => {
     const held = editing();
@@ -169,7 +240,24 @@ export function Conversation(props: {
   let routerScope = currentScope();
   let attachmentEpoch = 0;
   let editAttempt: (EditSend & { controller: AbortController; newer?: boolean }) | undefined;
+  let queuedEditAttempt: { typed: ComposerPart[]; spoken?: ComposerPart[] } | undefined;
+  const leaveQueuedEdit = (reason: "keep" | "discard" = "keep") => {
+    const held = queuedEdit();
+    const attempt = queuedEditAttempt;
+    queuedEditAttempt = undefined;
+    if (held?.owns() && reason !== "discard") {
+      const recovered = draftAfterQueuedEdit(edited(), held.initialShown, attempt?.spoken);
+      if (recovered.length) recoverDraft(props.client.drafts, held.key, recovered);
+    }
+    editingBusy.set(false);
+    queuedEdit.set(undefined);
+    edited.set([]);
+  };
   const leaveEdit = (reason: "keep" | "discard" | "sent" = "keep") => {
+    if (queuedEdit()) {
+      leaveQueuedEdit(reason === "discard" ? "discard" : "keep");
+      return;
+    }
     const held = editing();
     const attempt = editAttempt;
     editAttempt = undefined;
@@ -363,6 +451,12 @@ export function Conversation(props: {
     requestId = next;
   });
   const sends = sentMedia(localSends, () => props.snapshot);
+  effect(() => {
+    const held = queuedEdit();
+    if (!held || held.key !== currentScope()) return;
+    const entries = props.snapshot.queueEntries === undefined ? undefined : sends().entries;
+    if (shouldReleaseQueuedEdit(entries, held.id)) leaveQueuedEdit("keep");
+  });
   const renderSender = queueSender(() => sends().entries);
   const queueThumbs = createQueueThumbnails();
   effect(() => {
@@ -396,7 +490,7 @@ export function Conversation(props: {
     });
   };
   const pick = async (images: FileInput) => {
-    if (attaching() || editing()) return;
+    if (attaching() || activeEdit()) return;
     attaching.set(true);
     error.set("");
     unattached.set("");
@@ -432,11 +526,54 @@ export function Conversation(props: {
     recoverDraft(props.client.drafts, currentScope(), parts, attachments);
   };
   const send = async (next: ComposerPart[], steer = false, talk = false) => {
+    const heldQueued = queuedEdit();
     const held = editing();
     const editValue = edited();
     const keepTalk = () => {
       if (talk && !disposed) setValue(appendDraftParts(next, value()));
     };
+    if (heldQueued) {
+      if (!props.snapshot.connected || queueBusy() || editingBusy()) {
+        keepTalk();
+        return;
+      }
+      const originNetwork = props.snapshot.networkId;
+      const originNode = heldQueued.node;
+      const originSession = heldQueued.session;
+      const originKey = heldQueued.key;
+      const text = composerMessage(next.filter((part) => !part.attachment));
+      const restored = editableRefs(heldQueued.originalText).restore(text);
+      const attempt = { typed: editValue, spoken: talk ? next : undefined };
+      queuedEditAttempt = attempt;
+      const current = () =>
+        queuedEditAttempt === attempt &&
+        heldQueued.owns() &&
+        sameScope(originNetwork, originNode, originSession);
+      editingBusy.set(true);
+      error.set("");
+      unattached.set("");
+      switches.dismiss(originKey);
+      try {
+        await props.client.editQueued(heldQueued.id, restored, originNode, originSession);
+      } catch (cause) {
+        if (current()) {
+          queuedEditAttempt = undefined;
+          editingBusy.set(false);
+          keepTalk();
+          error.set(
+            cause instanceof Uncertain
+              ? `${t("devices.uncertain")}. ${cause.message}`
+              : String(cause),
+          );
+        }
+        return;
+      }
+      if (!current()) return;
+      const leftover = draftAfterQueuedSave(edited(), editValue, heldQueued.initialShown, talk);
+      leaveQueuedEdit("discard");
+      if (leftover.length) recoverDraft(props.client.drafts, originKey, leftover);
+      return;
+    }
     if (sendDisabled() || (held && (editingBusy() || held.phase === "uncertain"))) {
       keepTalk();
       return;
@@ -1206,7 +1343,14 @@ export function Conversation(props: {
                       }))}
                       paused={!running()}
                       pausedReason="Waiting for you"
+                      editing={queuedEdit() ? String(queuedEdit()!.id) : undefined}
                       sending={!props.snapshot.connected || queueBusy()}
+                      edits
+                      onEdit={({ id }) =>
+                        beginQueuedEdit(id, originNode, originSession, originScope)
+                      }
+                      cancelsEdit={!!queuedEdit()}
+                      onCancelEdit={cancelQueuedEdit}
                       removable
                       onRemove={({ ids }) => {
                         switches.dismiss(originScope);
@@ -1228,7 +1372,7 @@ export function Conversation(props: {
                       onSaveEdit={({ id, text }) => {
                         if (currentScope() !== originScope) return;
                         const entry = sends().entries.find((item) => String(item.id) === id);
-                        if (!entry) return;
+                        if (!entry || !canEditQueued(entry)) return;
                         switches.dismiss(originScope);
                         void props.client
                           .editQueued(
@@ -1237,6 +1381,16 @@ export function Conversation(props: {
                             originNode,
                             originSession,
                           )
+                          .then(() => {
+                            const held = queuedEdit();
+                            if (!disposed && held?.id === entry.id && held.key === originScope) {
+                              leaveQueuedEdit(
+                                isUnchangedQueuedEdit(edited(), held.initialShown)
+                                  ? "discard"
+                                  : "keep",
+                              );
+                            }
+                          })
                           .catch((cause) => {
                             ops.setErrorFor(originScope, String(cause));
                           });
@@ -1269,11 +1423,11 @@ export function Conversation(props: {
                 history={editing() ? undefined : composerHistory()}
                 value={value()}
                 onValueChange={(next) => {
-                  if (!editing()) files.sync(next);
+                  if (!activeEdit()) files.sync(next);
                   setValue(next);
                   unattached.set("");
                 }}
-                onAttach={editing() ? undefined : pick}
+                onAttach={activeEdit() ? undefined : pick}
                 maxFiles={MAX_FILES}
                 toolItems={[
                   ...((agent()?.providerDialects.length ?? 0) > 0
@@ -1376,15 +1530,21 @@ export function Conversation(props: {
                 ]}
                 tools={compactControls() ? undefined : <Options />}
                 trailing={compactControls() ? undefined : <Context />}
-                followUps={!editing()}
+                followUps={!activeEdit()}
                 followUpMode={followUpBehavior()}
+                editingQueued={!!queuedEdit()}
+                onCancelEdit={queuedEdit() ? cancelQueuedEdit : undefined}
                 onSubmit={(next, options) =>
                   void send(next, options.followUp === "steer", options.talk)
                 }
                 disabled={false}
                 attachDisabled={attaching()}
                 submitDisabled={
-                  attaching() || sendDisabled() || editingBusy() || editing()?.phase === "uncertain"
+                  attaching() ||
+                  editingBusy() ||
+                  (queuedEdit()
+                    ? !props.snapshot.connected || queueBusy()
+                    : sendDisabled() || editing()?.phase === "uncertain")
                 }
                 status={
                   session()?.state === SessionState.CANCELLING
