@@ -252,7 +252,20 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
             .try_exists()
             .map_err(|_| "Cannot check the background service")?
         {
-            return Err("Check the Vandra background service before starting a local Node.".into());
+            let target = format!("gui/{}/vandra.node", unsafe { libc::getuid() });
+            let status = Command::new("/bin/launchctl")
+                .args(["print", &target])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map_err(|_| "Cannot check the background service")?;
+            // launchctl print reports a missing service separately from other errors.
+            const SERVICE_NOT_FOUND: i32 = 113;
+            if status.code() != Some(SERVICE_NOT_FOUND) {
+                return Err(
+                    "Check the Vandra background service before starting a local Node.".into(),
+                );
+            }
         }
     }
     fs::create_dir_all(config.dir()).map_err(|_| "Cannot create the native Node directory")?;
