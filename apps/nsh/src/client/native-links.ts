@@ -17,7 +17,7 @@ export type NativeLink =
   | { kind: "session"; target: SessionDestination }
   | { kind: "invite"; text: string; target?: SessionDestination };
 export const pendingInvite = () =>
-  signal<Extract<NativeLink, { kind: "invite" }> | undefined>(undefined);
+  signal<Extract<NativeLink, { kind: "invite" | "relay" }> | undefined>(undefined);
 export function readNativeLink(text: string): NativeLink {
   if (new TextEncoder().encode(text).length > 4096) throw new Error("This link is too long.");
   const value = text.trim().replace(/^vandra:/i, "vandra:");

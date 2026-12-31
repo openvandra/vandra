@@ -390,6 +390,35 @@ test("refuses starting or connecting an owned Network when a pending recovery id
   }
 });
 
+test("only explicit desktop startup can use a local device beside another saved Node", async () => {
+  const { device, records } = parseAppKey(SYNTHETIC_APP_KEY);
+  const original = { ...device, node: new Uint8Array(32).fill(11) };
+  const persistent = {
+    load: async () => ({ device: original, records }),
+    save: async () => {
+      throw new Error("Unexpected persistent write");
+    },
+    saveRecords: async () => {},
+    clear: async () => {},
+  };
+  const client = new NativeClient(persistent);
+  const verify = KeptDevice.of;
+  try {
+    KeptDevice.of = async (_device, _records, store) => {
+      if (store === persistent) throw new Error("Unexpected persistent store");
+      throw new Error("Reached local verification");
+    };
+    await expect(client.connectOwned(SYNTHETIC_APP_KEY, true)).rejects.toThrow("another Node");
+    await expect(client.connectOwned(SYNTHETIC_APP_KEY, true, true)).rejects.toThrow(
+      "Reached local verification",
+    );
+    expect((await client.store.load())?.device.node).toEqual(original.node);
+  } finally {
+    KeptDevice.of = verify;
+    await client.close();
+  }
+});
+
 test("a helper cannot replace a different device on the same Network and Node", async () => {
   const { device, records } = parseAppKey(SYNTHETIC_APP_KEY);
   const original = { ...device, sealed: await generateIdentity() };

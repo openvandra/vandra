@@ -974,7 +974,7 @@ export class NativeClient {
     }
   }
 
-  async connectOwned(key: string, desktop = false): Promise<void> {
+  async connectOwned(key: string, desktop = false, explicitLocal = false): Promise<void> {
     if (!this.#canPair || this.#settlingPairing) throw new Error("Connecting is unavailable");
     this.cancelRestore();
     const { pairing, store, finish } = this.#beginPairing();
@@ -986,7 +986,7 @@ export class NativeClient {
     const admission = withinControl(
       async () => {
         const { device, records } = parseAppKey(key, desktop);
-        const saved = await store.load();
+        let saved = await store.load();
         check();
         const sameBytes = (a: Uint8Array, b: Uint8Array) =>
           a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -995,9 +995,14 @@ export class NativeClient {
           (!sameBytes(saved.device.network, device.network) ||
             !sameBytes(saved.device.node, device.node))
         ) {
-          throw new Error(
-            "A pairing identity is already saved for another Node. Retry pairing to recover it, or revoke and forget it before starting a new Network.",
-          );
+          if (!desktop || !explicitLocal || !saved.records.length) {
+            throw new Error(
+              "A pairing identity is already saved for another Node. Retry pairing to recover it, or revoke and forget it before starting a new Network.",
+            );
+          }
+          // Start saved Network selects the bundled app device for this run only.
+          // Leave the unrelated persistent pairing available for reconnect.
+          saved = undefined;
         }
         if (saved && !sameBytes(saved.device.sealed.publicKey, device.sealed.publicKey)) {
           throw new Error(

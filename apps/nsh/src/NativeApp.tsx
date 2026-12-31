@@ -1022,10 +1022,16 @@ export function NativeApp(props: {
   }
   const invitation = props.invitation ?? pendingInvite();
   const offeredRelay = signal<string | undefined>(undefined);
-  const pendingRelay = signal<string | undefined>(undefined);
   effect(() => {
     const link = invitation();
     if (!link || props.network?.busy()) return;
+    if (link.kind === "relay") {
+      if (state().phase !== "paired") return;
+      invitation.set(undefined);
+      offeredRelay.set(link.relay);
+      showNetwork("relays");
+      return;
+    }
     if (state().phase === "paired") {
       error.set("Add a Network to use the pairing link.");
     } else if (state().phase === "unpaired") {
@@ -1035,13 +1041,6 @@ export function NativeApp(props: {
       invite.set(link.text);
       destination.set(link.target);
     }
-  });
-  effect(() => {
-    const relay = pendingRelay();
-    if (!relay || state().phase !== "paired") return;
-    pendingRelay.set(undefined);
-    offeredRelay.set(relay);
-    showNetwork("relays");
   });
   const hereWindow = isPhone() ? undefined : currentWindow();
   if (isPhone() || platform.os === "macos")
@@ -1053,10 +1052,9 @@ export function NativeApp(props: {
           error.set("");
           destination.set(undefined);
           invitation.set(undefined);
-          pendingRelay.set(undefined);
           if (link.kind === "relay") {
             if (state().phase !== "paired") error.set("Join a Network to review this relay.");
-            pendingRelay.set(link.relay);
+            invitation.set(link);
             return;
           }
           if (link.kind === "app") {

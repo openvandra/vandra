@@ -29,6 +29,7 @@ export function managedNode(
   let current = client;
   let appKey = "";
   let restorePairing = false;
+  let localOverride = false;
   const busy = signal(true);
   const owned = signal(false);
   const exists = signal(false);
@@ -186,7 +187,7 @@ export function managedNode(
     }
     await recoverDiscovery();
   };
-  const start = async (name: string, previous?: StoredDevice) => {
+  const start = async (name: string, previous?: StoredDevice, explicit = false) => {
     error.set("");
     const owner = current;
     owner?.cancelRestore();
@@ -204,16 +205,21 @@ export function managedNode(
       stage = "starting";
       const key = await manager.start(name);
       stage = "started";
-      if (previous && owner && !closed && current === owner) {
-        const { device } = parseAppKey(key, true);
+      const device = previous ? parseAppKey(key, true).device : undefined;
+      if (previous && device && owner && !closed && current === owner) {
         if (
           hex(previous.network) !== hex(device.network) ||
           hex(previous.node) !== hex(device.node)
         ) {
-          await manager.stop();
-          if (!closed && current === owner) await owner?.restore();
-          return;
+          if (!explicit) {
+            await manager.stop();
+            if (!closed && current === owner) await owner.restore();
+            return;
+          }
+          previous = undefined;
         }
+      }
+      if (previous && device && owner && !closed && current === owner) {
         // A manually paired device can belong to this Node without being its app device.
         if (previous.url !== device.url) {
           const saved = await within(() => owner.store.load(), { ms: STORE_TIMEOUT_MS });
@@ -230,10 +236,12 @@ export function managedNode(
           await owner.store.save({ ...saved.device, url: device.url }, saved.records);
         }
         if (!closed && current === owner) await owner.restore();
-      } else if (!closed && current === owner) await owner?.connectOwned(key, options.resumeLocal);
+      } else if (!closed && current === owner)
+        await owner?.connectOwned(key, options.resumeLocal, explicit);
       if (closed || current !== owner) throw new Error("Network selection changed during startup.");
       // Publish ownership only after the client accepts the helper's identity.
       restorePairing = !!previous;
+      localOverride = explicit && !previous;
       appKey = key;
       exists.set(true);
       owned.set(true);
@@ -281,8 +289,8 @@ export function managedNode(
       if (closed || current !== client) return;
       if (!saved) await start("");
       else if (saved.records.length && saved.device.url.startsWith("ws://127.0.0.1:"))
-        await start("", saved.device);
-      else if (explicitStart) await start("");
+        await start("", saved.device, explicitStart);
+      else if (explicitStart) await start("", undefined, true);
       else await client.restore();
     } else await client.restore({ pendingOnly: exists() });
   };
@@ -306,7 +314,7 @@ export function managedNode(
     try {
       if (owned() && appKey) {
         if (restorePairing) await next.restore();
-        else await next.connectOwned(appKey, options.resumeLocal);
+        else await next.connectOwned(appKey, options.resumeLocal, localOverride);
       } else await restore(next);
     } catch (cause) {
       if (closed || current !== next) return;
