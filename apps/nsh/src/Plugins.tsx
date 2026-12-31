@@ -1,4 +1,5 @@
 import { cleanup, computed, effect, signal } from "nsh";
+import { addAgent, InstallMethod, installAgent, newOperationId, updateAgent } from "@vandra/app";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { pluginMachines, pluginSessions } from "./client/plugin-target.ts";
 import {
@@ -73,6 +74,63 @@ export function Plugins(props: {
   const runtimeAccess = (action: PluginActionKind) => {
     const caller = props.state.devices.find((device) => device.key === props.state.ownKey);
     return !caller?.temporary && writes(action) !== "refused";
+  };
+
+  const pendingInstalls = new Map<string, string>();
+  const installPlugin = async (recipeId: string) => {
+    const remote = currentRemote();
+    const recipe = (props.state.agentCatalog ?? []).find((item) => item.id === recipeId);
+    if (!remote || !recipe || !recipe.methods.length) return;
+    const existing = (props.state.agentConfigs ?? []).find((item) => item.id === recipeId);
+    if (existing) {
+      const method = recipe.methods.find((item) => item.method !== InstallMethod.UNSPECIFIED);
+      if (method) {
+        await installAgent(remote, {
+          operationId: newOperationId(),
+          agent: recipeId,
+          expectedRevision: existing.revision,
+          method: method.method,
+          userPrefix: method.userPrefix,
+        });
+      }
+      return;
+    }
+    const out = await addAgent(remote, {
+      id: recipe.id,
+      name: recipe.name,
+      source: { case: "recipe", value: recipe.id },
+      enabled: true,
+    });
+    if (out.accepted) pendingInstalls.set(recipeId, recipeId);
+  };
+  effect(() => {
+    const remote = currentRemote();
+    if (!remote || pendingInstalls.size === 0) return;
+    for (const recipeId of pendingInstalls.keys()) {
+      const config = (props.state.agentConfigs ?? []).find((item) => item.id === recipeId);
+      const recipe = (props.state.agentCatalog ?? []).find((item) => item.id === recipeId);
+      const method = recipe?.methods.find((item) => item.method !== InstallMethod.UNSPECIFIED);
+      if (!config || !method) continue;
+      pendingInstalls.delete(recipeId);
+      void installAgent(remote, {
+        operationId: newOperationId(),
+        agent: recipeId,
+        expectedRevision: config.revision,
+        method: method.method,
+        userPrefix: method.userPrefix,
+      });
+    }
+  });
+  const updatePlugin = (agentId: string, installation: string) => {
+    const remote = currentRemote();
+    const config = (props.state.agentConfigs ?? []).find((item) => item.id === agentId);
+    if (!remote || !config) return;
+    void updateAgent(remote, {
+      operationId: newOperationId(),
+      agent: agentId,
+      expectedRevision: config.revision,
+      installation,
+    });
   };
 
   const refreshList = () => {
@@ -163,6 +221,11 @@ export function Plugins(props: {
           onSelectMachine={(id) => props.onSelect(id)}
           onRefresh={refreshList}
           onOpenUpdates={isSelectedActiveNode() ? props.onOpenUpdates : undefined}
+          agentCatalog={isSelectedActiveNode() ? props.state.agentCatalog ?? [] : []}
+          agentConfigs={isSelectedActiveNode() ? props.state.agentConfigs ?? [] : []}
+          installations={isSelectedActiveNode() ? props.state.installations : new Map()}
+          onInstallAgent={installPlugin}
+          onUpdateAgent={updatePlugin}
         />
       }
     >

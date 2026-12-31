@@ -4,6 +4,10 @@ export type PluginLocale = "en" | "zh-Hans" | "ja" | "ko";
 
 const en = {
   "plugins.title": "Plugins",
+  "plugins.install.title": "Install assistants",
+  "plugins.install.body": "Install the reviewed assistant on this machine.",
+  "plugins.install.action": "Install",
+  "plugins.install.update": "Update",
   "plugins.refresh": "Refresh",
   "plugins.refreshing": "Refreshing…",
   "plugins.back": "Plugins",
@@ -181,6 +185,10 @@ export type PluginMessageKey = keyof typeof en;
 
 const zhHans: Record<PluginMessageKey, string> = {
   "plugins.title": "插件",
+  "plugins.install.title": "安装助手",
+  "plugins.install.body": "在这台机器上安装已审核的助手。",
+  "plugins.install.action": "安装",
+  "plugins.install.update": "更新",
   "plugins.refresh": "刷新",
   "plugins.refreshing": "正在刷新…",
   "plugins.back": "插件",
@@ -349,6 +357,10 @@ const zhHans: Record<PluginMessageKey, string> = {
 
 const ja: Record<PluginMessageKey, string> = {
   "plugins.title": "プラグイン",
+  "plugins.install.title": "アシスタントをインストール",
+  "plugins.install.body": "確認済みのアシスタントをこのマシンにインストールします。",
+  "plugins.install.action": "インストール",
+  "plugins.install.update": "更新",
   "plugins.refresh": "更新",
   "plugins.refreshing": "更新中…",
   "plugins.back": "プラグイン",
@@ -524,6 +536,10 @@ const ja: Record<PluginMessageKey, string> = {
 
 const ko: Record<PluginMessageKey, string> = {
   "plugins.title": "플러그인",
+  "plugins.install.title": "어시스턴트 설치",
+  "plugins.install.body": "검토된 어시스턴트를 이 컴퓨터에 설치합니다.",
+  "plugins.install.action": "설치",
+  "plugins.install.update": "업데이트",
   "plugins.refresh": "새로고침",
   "plugins.refreshing": "새로고침 중…",
   "plugins.back": "플러그인",
