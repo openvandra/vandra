@@ -3,6 +3,7 @@ import {
   ComposerAttachments,
   ComposerButton,
   ComposerEditor,
+  ComposerHistoryHint,
   type ComposerPart,
   ComposerPinned,
   type ComposerRef,
@@ -16,7 +17,7 @@ import {
   type ComposerVoiceRef,
   Icon,
 } from "agentui/native";
-import { batch, type JSX, keyboardFrame, platform, signal, View } from "nsh";
+import { batch, computed, type JSX, keyboardFrame, platform, signal, View } from "nsh";
 import { compactControls } from "../client/device-os.ts";
 import type { dictation } from "../dictation.ts";
 import { droppedText, type FileInput, type NativeFiles } from "../pick-composer-files.ts";
@@ -73,10 +74,12 @@ export function NewConversationComposer(props: {
   attachDisabled?: boolean;
   maxFiles?: number;
   voiceInput?: ReturnType<typeof dictation>;
+  history?: readonly string[];
 }) {
   const tool = (id: string) => props.toolItems?.find((item) => item.id === id);
   const full = () =>
     props.value.filter((part) => part.attachment).length >= (props.maxFiles ?? Infinity);
+  const historyValues = computed(() => props.history?.map((text): ComposerPart[] => [{ text }]));
   return (
     <Each of={[props.scopeKey ?? ""]} key={(id) => id}>
       {() => {
@@ -106,6 +109,7 @@ export function NewConversationComposer(props: {
               props.actions?.(ref);
             }}
             revisionedValue={{ value: props.value, revision: revision() }}
+            history={historyValues()}
             onValueChange={(event) =>
               batch(() => {
                 revision.set(event.revision);
@@ -184,6 +188,7 @@ export function NewConversationComposer(props: {
                   </ComposerPinned>
                 </View>
               </If>
+              <ComposerHistoryHint />
               {/* On one line the toolbar lies over the editor: the spacer keeps
                   the microphone and send at the end, clear of the text. */}
               <If when={!props.measureTools}>

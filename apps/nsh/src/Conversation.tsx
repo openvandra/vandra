@@ -39,6 +39,7 @@ import {
 import { runningSince } from "./client/session-actions.ts";
 import { nameTurnVia } from "./client/turn-via.ts";
 import { ComposerFiles } from "./composer-files.ts";
+import { sameHistory, sentMessageHistory } from "./composer-history.ts";
 import { composerMessage, composerSuggestions } from "./composer-suggestions.ts";
 import { conversationOps } from "./conversation-ops.ts";
 import { dictation } from "./dictation.ts";
@@ -227,6 +228,19 @@ export function Conversation(props: {
     if (!id) return undefined;
     const node = props.client.network?.node(props.snapshot.nodeId);
     return node ? node.sessions.get(id) : list.find((s) => s.id === id);
+  });
+  const composerHistory = computed((previous: readonly string[] | undefined) => {
+    const next = sentMessageHistory({
+      session: session(),
+      items: props.snapshot.items,
+      liveIds: props.snapshot.liveIds,
+      turnRecords: props.snapshot.turnRecords,
+      turnsReady: props.snapshot.turnsReady,
+      itemOffsets: props.snapshot.itemOffsets,
+      transcriptBase: props.snapshot.transcriptBase,
+      transcriptEpoch: props.snapshot.transcriptEpoch,
+    });
+    return sameHistory(previous, next) ? previous! : next;
   });
   const usage = computed(() => {
     const list = props.snapshot.usage;
@@ -1252,6 +1266,7 @@ export function Conversation(props: {
                 onSuggestionQueryChange={suggestions.query}
                 onSuggestionPathChange={suggestions.path}
                 enterSends={enterSends()}
+                history={editing() ? undefined : composerHistory()}
                 value={value()}
                 onValueChange={(next) => {
                   if (!editing()) files.sync(next);
