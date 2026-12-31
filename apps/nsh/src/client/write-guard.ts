@@ -194,6 +194,7 @@ export const SETTING_OPS: ReadonlyMap<string, SettingDependency> = new Map([
     surfaces: [PROVIDERS, AGENTS],
     queries: [nameOf(API.providerCatalog), nameOf(API.providerResolve), nameOf(API.providerModels)],
   }),
+  op(API.providerSignIn, { overwrite: false, surfaces: [PROVIDERS, AGENTS], queries: [] }),
   op(API.providerDelete, { overwrite: false, surfaces: [PROVIDERS, AGENTS], queries: [] }),
   op(API.childDefaultsSave, {
     overwrite: true,
@@ -312,7 +313,7 @@ function unusedFor(operation: string, dependency?: string): ReadonlySet<string> 
 }
 
 // Local agent account fields default cleanly on older Nodes that lack them;
-// nsh never writes AGENT_ACCOUNT providers, so existing setting writes stay safe.
+// The payload check still refuses account writes to Nodes lacking the enum.
 const OPTIONAL_SURFACE_READS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [
     AGENTS,

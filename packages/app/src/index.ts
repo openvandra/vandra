@@ -121,6 +121,7 @@ export * from "./gen/vandra/app/v1/prompts_pb.ts";
 export { type RelaySource, RelaySourceKind } from "./gen/vandra/app/v1/relay_sync_pb.ts";
 export * from "./links.ts";
 export * from "./live.ts";
+export * from "./provider-link.ts";
 export * from "./refs.ts";
 export * from "./shown.ts";
 export * from "./update.ts";

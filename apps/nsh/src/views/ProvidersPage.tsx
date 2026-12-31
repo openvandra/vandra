@@ -36,7 +36,7 @@ export function ProvidersPage(props: {
   nodeName?: string;
   onSelect: (id: string) => void;
   onAdd?: () => void;
-  onAddPreset?: (id: string) => void;
+  onAddPreset?: (id: string, agent?: string) => void;
   onOwnConfiguration?: () => void;
 }) {
   const localReach = () =>
@@ -140,15 +140,22 @@ export function ProvidersPage(props: {
                   pressable
                   size="compact"
                   onPress={() =>
-                    props.onAddPreset ? props.onAddPreset(preset().id) : props.onAdd?.()
+                    props.onAddPreset
+                      ? props.onAddPreset(preset().id, preset().agent)
+                      : props.onAdd?.()
                   }
                 >
                   <ItemContent>
                     <ItemTitle
                       text={
-                        preset().id === "endpoint"
-                          ? sharedText("providers.endpointName")
-                          : preset().name
+                        preset().agent
+                          ? sharedText("providers.agentAccountName").replace(
+                              "{agent}",
+                              preset().name,
+                            )
+                          : preset().id === "endpoint"
+                            ? sharedText("providers.endpointName")
+                            : preset().name
                       }
                     />
                   </ItemContent>

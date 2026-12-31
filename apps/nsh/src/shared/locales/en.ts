@@ -641,6 +641,18 @@ export const en = {
   "providers.services": "Services",
   "providers.compatible": "Compatible",
   "providers.accounts": "Accounts",
+  "providers.agentAccountName": "{agent} account",
+  "providers.accountSignIn": "Sign-in",
+  "providers.reSignIn": "Re-sign in",
+  "providers.signInStarting": "Starting sign-in…",
+  "providers.signInStepOpen":
+    "Open the sign-in link in your browser, then paste the authorization code or callback URL below.",
+  "providers.signInCodePlaceholder": "Authorization code or callback URL",
+  "providers.signInSubmit": "Continue",
+  "providers.signInSubmitting": "Signing in…",
+  "providers.signInFailedGeneric": "Sign-in failed.",
+  "providers.deleteAgentAccount":
+    "This removes the local account and its sign-in data from this machine.",
   "providers.agentAccountLocalHint":
     "Stays on this machine only and is never shared with other machines.",
   "providers.add": "Add",

@@ -126,7 +126,11 @@ function catalogue02104() {
     const svc = service(set);
     svc.method = svc.method.filter((m) => {
       const name = m.options ? getExtension(m.options, declaredMethod).name : "";
-      return name !== "session.archiveLeaf" && name !== "session.archiveReviewed";
+      return (
+        name !== "session.archiveLeaf" &&
+        name !== "session.archiveReviewed" &&
+        name !== "provider.signIn"
+      );
     });
   });
 }
@@ -535,8 +539,8 @@ test("0.2.104 compatibility: unused reads and per-request payload checks", async
   guard.want("settings", true);
   go("connected");
   await ticks();
-  // All 8 previously blocked settings are now allowed on 0.2.104.
-  expect(guard.writes).toBe("allowed");
+  // A missing sign-in channel must not block the older settings.
+  expect(guard.status(["provider.signIn"])).toBe("refused");
   for (const op of [
     "provider.save",
     "provider.delete",
@@ -1673,4 +1677,19 @@ test("archiveSession refuses while sessionsReady is false and handles 0.2.104 re
       Object.assign(KeptDevice, { open: openKept });
     }
   }
+});
+
+test("local account sign-in requires the matching provider channel", async () => {
+  const current = node("same");
+  guardWrites(current.remote);
+  current.go("connected");
+  await current.remote.openChannel("provider.signIn", new Uint8Array(), {});
+  expect(current.sent).toEqual(["provider.signIn"]);
+  const old = node(catalogue((set) => renamed(set, "provider.signIn", "provider.other")));
+  guardWrites(old.remote);
+  old.go("connected");
+  await expect(old.remote.openChannel("provider.signIn", new Uint8Array(), {})).rejects.toThrow(
+    MISMATCH,
+  );
+  expect(old.sent).toEqual([]);
 });

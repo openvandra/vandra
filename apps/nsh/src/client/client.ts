@@ -57,6 +57,7 @@ import {
   saveVoice,
   setProjectChildDefaults,
   setRouter,
+  signInProvider,
   type Turn,
   transcriptLog,
   turnId,
@@ -2838,6 +2839,17 @@ export class NativeClient {
     if (locked.node.activeCollections?.providers.closed)
       throw new Error("Provider access has ended.");
     return locked;
+  }
+
+  async signInProvider(id: string) {
+    const locked = this.#lockProvider();
+    const provider = this.snapshot.providers.find((entry) => entry.id === id);
+    if (
+      !provider?.agent ||
+      !this.snapshot.agents.some((agent) => agent.id === provider.agent && agent.agentAccounts)
+    )
+      throw new Error("Local account sign-in is unavailable on this Node.");
+    return signInProvider(locked.remote, id);
   }
 
   async saveProvider(input: Parameters<AppCommands["saveProvider"]>[0]): Promise<void> {

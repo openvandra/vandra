@@ -18,7 +18,7 @@ export function providerNavigation(props: {
   selected: () => string | undefined;
   onOwn: () => void;
   onProvider: (id: string) => void;
-  onPreset: (id: string) => void;
+  onPreset: (id: string, agent?: string) => void;
   onError: (error: string) => void;
 }): () => AreaSection[] {
   const providerCatalog = signal<ProviderCatalog | undefined>(undefined);
@@ -72,7 +72,7 @@ export function providerNavigation(props: {
         providerCatalog()!.providers,
         props.snapshot().agents,
       )[0];
-      if (preset) props.onPreset(preset.id);
+      if (preset) props.onPreset(preset.id, preset.agent);
     }
   });
   const mark = (id: string) => {
@@ -129,19 +129,21 @@ export function providerNavigation(props: {
       ],
     },
     {
-      label: "Add",
+      label: sharedText("providers.add"),
       items: providerPresets(
         props.snapshot().providers,
         providerCatalog()?.providers ?? [],
         props.snapshot().agents,
       ).map((preset) => ({
         id: `preset:${preset.id}`,
-        label: preset.id === "endpoint" ? "Compatible endpoint" : preset.name,
-        ...mark(preset.id),
+        label: preset.agent
+          ? sharedText("providers.agentAccountName").replace("{agent}", preset.name)
+          : preset.id === "endpoint"
+            ? "Compatible endpoint"
+            : preset.name,
+        ...(preset.agent ? { mark: providerMark(agentMark(preset.agent)) } : mark(preset.id)),
         disabled: !props.snapshot().connected,
-        onSelect: () => {
-          props.onPreset(preset.id);
-        },
+        onSelect: () => props.onPreset(preset.id, preset.agent),
       })),
     },
   ];
