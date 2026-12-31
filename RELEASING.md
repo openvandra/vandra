@@ -8,20 +8,20 @@ themselves; vandra.live links to the same files. Nothing else hosts them.
 
 ## What a release is
 
-| File                                                     | For                                                                          |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `Vandra.dmg`                                             | installing on a Mac (Apple silicon, macOS 14 or later), signed and notarized |
-| `Vandra.app.zip`                                         | Macs updating in place: the same app, signed, notarized and stapled          |
-| `vandra-linux-amd64.tar.gz`, `vandra-linux-arm64.tar.gz` | Linux, each holding the one file `vandra`                                    |
-| `Vandra-Setup-amd64.exe`, `Vandra-Setup-arm64.exe`       | installing the Windows app, for the person who runs it, unsigned             |
-| `vandra-app-windows-amd64.zip`, `…-arm64.zip`            | the Windows app updating in place: `Vandra.exe` and `bin/vandra.exe`         |
-| `vandra-windows-amd64.zip`, `vandra-windows-arm64.zip`   | Windows without the app, each holding the one file `vandra.exe`, unsigned    |
-| `Vandra.apk`                                             | the Android app (Android 11 or later), signed with the Android release key   |
-| `stable.json`                                            | the update manifest Nodes check                                              |
-| `SHA256SUMS`                                             | digests of all payloads, SOURCE and stable.json                              |
-| `SOURCE`                                                 | version, commit, tree, input digest and acceptance record digest             |
-| `RELEASE.sig`                                            | Ed25519 signature binding SOURCE and SHA256SUMS                              |
-| `NOTES.md`                                               | public release notes, editable after signing                                 |
+| File                                                     | For                                                                                        |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Vandra.dmg`                                             | installing on a Mac (Apple silicon, macOS 14 or later), signed and notarized               |
+| `Vandra.app.zip`                                         | Macs updating in place: the same app, signed, notarized and stapled                        |
+| `vandra-linux-amd64.tar.gz`, `vandra-linux-arm64.tar.gz` | Linux, each holding the one file `vandra`                                                  |
+| `Vandra-Setup-amd64.exe`, `Vandra-Setup-arm64.exe`       | installing the Windows app, for the person who runs it, unsigned                           |
+| `vandra-app-windows-amd64.zip`, `…-arm64.zip`            | the Windows app updating in place: `Vandra.exe` and `bin/vandra.exe`                       |
+| `vandra-windows-amd64.zip`, `vandra-windows-arm64.zip`   | Windows without the app, each holding the one file `vandra.exe`, unsigned                  |
+| `Vandra.apk`                                             | the Android app (Android 11 or later, ARM64 or ARMv7), signed with the Android release key |
+| `stable.json`                                            | the update manifest Nodes check                                                            |
+| `SHA256SUMS`                                             | digests of all payloads, SOURCE and stable.json                                            |
+| `SOURCE`                                                 | version, commit, tree, input digest and acceptance record digest                           |
+| `RELEASE.sig`                                            | Ed25519 signature binding SOURCE and SHA256SUMS                                            |
+| `NOTES.md`                                               | public release notes, editable after signing                                               |
 
 These names are fixed. Nodes fetch
 `https://github.com/Bowl42/vandra-releases/releases/latest/download/stable.json`,
@@ -102,7 +102,10 @@ A tag or a manual upload cannot produce a valid update signature.
 4. **GitHub.** `gh` signed in with permission to create releases in
    `Bowl42/vandra-releases`.
 5. **Windows installer.** `makensis`, from `brew install makensis`, and `7zz` from `brew install sevenzip`.
-6. **Android release key.** A PKCS12 keystore at
+6. **Android NSH build and release key.** Install the toolchain described in
+   [the Android build instructions](apps/nsh/README.md#android) and run
+   `rustup target add aarch64-linux-android armv7-linux-androideabi`.
+   A PKCS12 keystore at
    `~/.config/vandra-signing/android-release.p12` (or
    `VANDRA_ANDROID_KEYSTORE`), mode 600, with its password as the generic
    password `vandra-android-key-password` in the login keychain. Android
@@ -275,18 +278,19 @@ to take effect. Ship that support before a release changing the wire protocol.
 Unattended installation and restart need a running macOS or Windows app,
 the marked systemd service, or the Windows scheduled-task supervisor.
 A standalone command still needs a manual restart; older unmarked systemd
-units need reinstallation as described below. The Android shell is a client,
-not a Node: it downloads an APK on request, checks its digest and matching
-APK signer, then opens Android's installer for user confirmation. It does
-not verify the manifest's Ed25519 signature or honor required updates.
+units need reinstallation as described below. The Android NSH client uses
+`org.openvandra.vandra`. The previous WebView client (`dev.vandra.android`)
+checks for its own package name and cannot install this APK as an update.
+Install `Vandra.apk` from the release, open the new app and pair once.
+The two apps can coexist. Install subsequent APKs over the NSH client
+using the same application ID and signing key.
 
 The web client is embedded in each Node and changes when that Node restarts
 on the new executable. A separately hosted page must be deployed separately;
 updating Nodes does not deploy it. Loaded HTTP(S) pages check their own
 origin's HTML every minute, on returning online and on visibility changes.
 They reload when the module entry changes and no typed input or open dialog
-would be lost. A page left with unsent input will wait. Android's bundled
-page changes with the APK.
+would be lost. A page left with unsent input will wait.
 
 ## If the release key is lost or leaks
 
