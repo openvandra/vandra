@@ -169,13 +169,15 @@ for (const target of ["a", "b"]) {
   });
 }
 
-test("oversized pasted text is rejected before conversation creation", async () => {
+test("oversized pasted text becomes an attachment in a new conversation", async () => {
   const app = await open("./DraftProbe.tsx", { width: 1000, height: 800 });
   const editor = "id:message:editor";
   await app.paste(editor, { text: "\u4f60".repeat(22000) });
   await app.press("role:button[Send]");
-  await app.wait(300);
-  expect(app.storage().creations ?? "0").toBe("0");
+  await app.waitUntil(() => app.storage()["sent-files"] !== undefined);
+  expect(app.storage().creations).toBe("1");
+  expect(app.storage()["sent-message"]).toBe("");
+  expect(app.storage()["sent-files"]).toBe("[66000]");
 });
 
 for (const [place, row] of [

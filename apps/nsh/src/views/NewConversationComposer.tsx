@@ -93,6 +93,7 @@ export function NewConversationComposer(props: {
       {() => {
         const revision = signal(0);
         let awaitingClear = false;
+        let pendingPaste: NativeFiles | undefined;
         let voice: ComposerVoiceRef | undefined;
         let actions: ComposerRef | undefined;
         const receive = (event: NativeFiles) => {
@@ -118,16 +119,22 @@ export function NewConversationComposer(props: {
             }}
             revisionedValue={{ value: props.value, revision: revision() }}
             history={historyValues()}
-            onValueChange={(event) =>
+            onValueChange={(event) => {
+              let attachments: NativeFiles | undefined;
               batch(() => {
                 revision.set(event.revision);
                 // The owner clears the draft only after a successful send. Echo the native
                 // clear revision with the retained draft so a failed send can be retried.
                 const submitted = awaitingClear && event.value.length === 0;
                 awaitingClear = false;
-                if (!submitted) props.onValueChange(event.value);
-              })
-            }
+                if (!submitted) {
+                  props.onValueChange(event.value);
+                  attachments = pendingPaste;
+                  pendingPaste = undefined;
+                }
+              });
+              if (attachments) props.onAttach?.(attachments);
+            }}
             onSubmit={({ submission }) => {
               awaitingClear = !submission.talk;
               props.onSubmit(submission.value, submission);
@@ -167,8 +174,17 @@ export function NewConversationComposer(props: {
             onPaste={({ paste }) => {
               const body = composerMessage(props.value.filter((part) => !part.attachment));
               const { text, attachments } = planPaste(body, paste);
-              if (text) actions?.insertText(text);
-              if (attachments) props.onAttach?.(attachments);
+              if (text) {
+                if (actions && attachments) {
+                  pendingPaste = attachments;
+                  actions.insertText(text);
+                } else {
+                  actions?.insertText(text);
+                  if (attachments) props.onAttach?.(attachments);
+                }
+              } else if (attachments) {
+                props.onAttach?.(attachments);
+              }
             }}
             attachable={!!props.onAttach}
             attachDisabled={full() || props.attachDisabled}
