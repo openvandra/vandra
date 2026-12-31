@@ -469,17 +469,50 @@ export function isSchemaFieldVisible(
   name: string,
 ): boolean {
   let cur = schema.byName.get(name);
+  const serverVisible = states.get(name)?.visible;
+  if (!cur || serverVisible === undefined) return false;
+  let hasDraftCondition = false;
   const visited = new Set<string>();
-  while (cur?.visibleWhen) {
+  while (cur.visibleWhen) {
     if (visited.has(cur.name)) return false;
     visited.add(cur.name);
     const parent = schema.byName.get(cur.visibleWhen.field);
     if (!parent) return false;
-    const val = effectiveDraftValue(parent, states.get(parent.name), draft);
+    const state = states.get(parent.name);
+    if (!state) return false;
+    const val = effectiveDraftValue(parent, state, state.editable ? draft : {});
     if (val !== cur.visibleWhen.equals) return false;
+    if (state.editable && val !== decodeConfigScalar(state.effectiveJson)) hasDraftCondition = true;
     cur = parent;
   }
-  return true;
+  return hasDraftCondition || serverVisible;
+}
+
+export function visiblePluginGroups(
+  schema: ParsedPluginSchema,
+  states: ReadonlyMap<string, PluginConfigField>,
+  draft: PluginConfigDraft,
+) {
+  type Section = { id: string; title: string; fields: PluginSchemaField[] };
+  const basic: Section[] = [];
+  const advanced: Section[] = [];
+  const visible = schema.fields.filter((field) =>
+    isSchemaFieldVisible(schema, states, draft, field.name),
+  );
+  const ungrouped = { id: "", title: "", advanced: false };
+  for (const group of [ungrouped, ...schema.groups]) {
+    const regular: PluginSchemaField[] = [];
+    const extra: PluginSchemaField[] = [];
+    for (const field of visible) {
+      if (field.group !== group.id) continue;
+      if (group.advanced || field.advanced) extra.push(field);
+      else regular.push(field);
+    }
+    const { id, title } = group;
+    if (regular.length) basic.push({ id, title, fields: regular });
+    if (extra.length) advanced.push({ id, title, fields: extra });
+  }
+  return { basic, advanced };
 }
 
 export function draftDisplayInput(
@@ -582,7 +615,7 @@ export function validatePluginDraft(
       continue;
     }
     const visible = isSchemaFieldVisible(schema, states, draft, field.name);
-    if (!visible) continue;
+    if (!visible || !state?.editable) continue;
 
     if (entry?.kind === "unset") {
       const restored = decodeConfigScalar(state?.restoreJson);
