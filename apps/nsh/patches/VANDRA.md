@@ -1,4 +1,4 @@
-# nsh 0.8.1, with seven fixes
+# nsh 0.8.1, with eight fixes
 
 ## nsh-base, with three from upstream
 
