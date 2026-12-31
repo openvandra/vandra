@@ -385,6 +385,15 @@ function SessionComposerBox({
           // An empty box the composer knows itself; this says the
           // message can't go, e.g. the queue is full or files still upload.
           submitDisabled={!empty(draft) && !sendable(draft)}
+          onPaste={(event) => {
+            if (!upload || editing || event.defaultPrevented) return;
+            const text = event.clipboardData.getData("text/plain");
+            if (!text || new TextEncoder().encode(said(draft) + text).length <= 65536) return;
+            event.preventDefault();
+            const pasted = new File([text], "Pasted text.txt", { type: "text/plain" });
+            const added = files.add([pasted, ...Array.from(event.clipboardData.files)]);
+            setDraft((current) => [...current, ...added]);
+          }}
           {...(upload ? { onAddFiles: (accepted: File[]) => files.add(accepted) } : {})}
           attachmentState={(a) => {
             const u = files.uploads.get(a.id);

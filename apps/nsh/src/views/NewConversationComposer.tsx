@@ -19,8 +19,14 @@ import {
 } from "agentui/native";
 import { batch, computed, type JSX, keyboardFrame, platform, signal, View } from "nsh";
 import { compactControls } from "../client/device-os.ts";
+import { composerMessage } from "../composer-suggestions.ts";
 import type { dictation } from "../dictation.ts";
-import { droppedText, type FileInput, type NativeFiles } from "../pick-composer-files.ts";
+import {
+  droppedText,
+  type FileInput,
+  type NativeFiles,
+  planPaste,
+} from "../pick-composer-files.ts";
 import type { MentionSuggestion } from "./mentionSuggestions.ts";
 import { sharedText, t } from "./messages.ts";
 import type { FollowUpPreference } from "./SettingsPage.tsx";
@@ -157,6 +163,13 @@ export function NewConversationComposer(props: {
             }))}
             renderToolContent={(id) => tool(id)?.content ?? null}
             onToolPress={({ id }) => tool(id)?.onPress?.()}
+            pasteBehavior={props.onAttach && !props.attachDisabled && !full() ? "report" : "insert"}
+            onPaste={({ paste }) => {
+              const body = composerMessage(props.value.filter((part) => !part.attachment));
+              const { text, attachments } = planPaste(body, paste);
+              if (text) actions?.insertText(text);
+              if (attachments) props.onAttach?.(attachments);
+            }}
             attachable={!!props.onAttach}
             attachDisabled={full() || props.attachDisabled}
             onAttach={() => props.onAttach?.(false)}
