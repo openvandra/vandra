@@ -1929,6 +1929,30 @@ export class NativeClient {
     }
     this.#unwatchStanding = stopStanding;
 
+    const entryKey = hex(device.node);
+    let reconnectReady = false;
+    const syncEntryReconnect = (presentKeys: ReadonlySet<string>, initialFallback: boolean) => {
+      if (!initialFallback && !presentKeys.has(entryKey)) {
+        this.#stopReconnect?.();
+        this.#stopReconnect = undefined;
+        return;
+      }
+      if (
+        reconnectReady &&
+        !this.#stopReconnect &&
+        device.url &&
+        this.#network === network &&
+        !pairing?.signal.aborted
+      ) {
+        this.#stopReconnect = reconnectEndpoint(
+          transport,
+          state.node(device.node),
+          device.url,
+          device.node,
+        );
+      }
+    };
+
     const reconcileRoster = () => {
       if (this.#forgetting) return;
       let moved = false;
@@ -2011,6 +2035,7 @@ export class NativeClient {
             }, reportRemoval);
           }
         }
+        syncEntryReconnect(presentKeys, initialFallback);
         // A fallback Node does not establish that other Nodes have left.
         if (!initialFallback && this.drafts instanceof NodeDrafts)
           this.drafts.prune(networkId, presentKeys);
@@ -2101,14 +2126,12 @@ export class NativeClient {
     this.#retryError = undefined;
     this.#update({ phase: "paired", code: "", ...(recovered ? { error: "" } : {}) });
 
-    if (device.url && this.#network === network && !pairing?.signal.aborted) {
-      this.#stopReconnect = reconnectEndpoint(
-        transport,
-        state.node(device.node),
-        device.url,
-        device.node,
-      );
-    }
+    reconnectReady = true;
+    const currentOwners = device.roster.owners();
+    syncEntryReconnect(
+      new Set(currentOwners.filter((entry) => !entry.conflict).map((entry) => hex(entry.noiseKey))),
+      currentOwners.length === 0,
+    );
   }
 
   // wantWrites registers or clears a caller's interest in probing whether

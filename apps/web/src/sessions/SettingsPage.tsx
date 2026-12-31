@@ -42,6 +42,7 @@ import { networkChoices } from "./childDefaults.ts";
 import { ExitSettings } from "./ExitSettings.tsx";
 import { Manuals } from "./Manuals.tsx";
 import { type NodeModel, networkAntigravity } from "./nodeModels.ts";
+import { entryNode } from "./nodePreference.ts";
 import { RouterSettings } from "./RouterSettings.tsx";
 import { type SettingsSubpage, settingsLabels } from "./settingsPages.ts";
 import { TerminalFontFields } from "./TerminalFontFields.tsx";
@@ -64,7 +65,8 @@ export function SettingsPage({
 }) {
   const t = useMessages();
   const current = page ?? "general";
-  const entry = nodes.find((n) => n.entry.key === entryKey);
+  const entry = entryNode(nodes, entryKey);
+  const entryModel = entry ? models.get(entry.entry.key) : undefined;
   const { phone, shellBar } = useAgentAppLayout();
   const scroll = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Each category starts at the top of the shared scroller.
@@ -92,10 +94,10 @@ export function SettingsPage({
             </AgentAppProjectSection>
           </>
         )}
-        {current === "exits" && entry && models.get(entryKey) && (
+        {current === "exits" && entry && entryModel && (
           <ExitSettings
             client={entry.client}
-            model={models.get(entryKey)!}
+            model={entryModel}
             offNodes={nodes
               .filter((n) => models.get(n.entry.key)?.exitParticipation?.off)
               .map((n) => n.entry.name)}
@@ -129,7 +131,7 @@ export function SettingsPage({
         {entry && (
           <div hidden={current !== "routing"}>
             <RouterSettings
-              key={entryKey}
+              key={entry.entry.key}
               client={entry.client}
               node={entry.entry.node}
               peers={nodes.flatMap((n) => (n.entry.node ? [n.entry.node] : []))}

@@ -82,7 +82,7 @@ import { NewConversation } from "./NewConversation.tsx";
 import { NodeNotices } from "./NodeNotices.tsx";
 import { NodesPage } from "./NodesPage.tsx";
 import { emptyNodeModel, type NodeModel, useNodeModels } from "./nodeModels.ts";
-import { preferredNode, rememberNode } from "./nodePreference.ts";
+import { entryNode, preferredNode, rememberNode } from "./nodePreference.ts";
 import { nodeProjects } from "./nodeProjects.tsx";
 import { OpenLink } from "./OpenLink.tsx";
 import { OpenProjectItem } from "./OpenProjectItem.tsx";
@@ -214,7 +214,7 @@ export function Workspace({
   const models = useNodeModels(nodes, ownKey);
   const bridgeNodes = useMemo(() => ({ nodes, models, network }), [nodes, models, network]);
   const shared = useSharedCatalog(nodes, guests);
-  const entry = nodes.find((n) => n.entry.key === entryKey) ?? nodes[0]!;
+  const entry = entryNode(nodes, entryKey)!;
   const phone = useIsMobile();
   // The iOS app's vertical bar, where the phone has one, has the rail's
   // areas, back and forward and the side panel's button.
@@ -233,10 +233,11 @@ export function Workspace({
           nodes.map((n) => n.entry.key),
           entryKey,
         );
-  useEffect(() => {
-    if (key && ["conversation", "project", "new"].includes(route.kind)) rememberNode(key);
-  }, [key, route.kind]);
   const selected = nodes.find((n) => n.entry.key === key) ?? entry;
+  useEffect(() => {
+    if (key && selected.entry.key && ["conversation", "project", "new"].includes(route.kind))
+      rememberNode(selected.entry.key);
+  }, [key, selected.entry.key, route.kind]);
   const routeNode = selected.entry.key === entryKey ? {} : { node: selected.entry.key };
   const [railLabels, setRailLabels] = useState(readRailLabels);
   // searching is the search dialog open, from the sidebar or command-K.
@@ -869,11 +870,11 @@ export function Workspace({
         />
       ) : (
         <NetworkPage
-          key={entryKey}
+          key={entry.entry.key}
           nodes={nodes}
           client={entry.client}
           entryKey={entryKey}
-          commands={(models.get(entryKey) ?? model).commands}
+          commands={(models.get(entry.entry.key) ?? model).commands}
           ownKey={ownKey}
           section={route.page}
         />
