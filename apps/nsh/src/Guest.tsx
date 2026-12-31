@@ -3,6 +3,7 @@ import { cleanup, computed, signal, View } from "nsh";
 import { GUEST_FILES } from "./client/files.ts";
 import type { NativeGuest } from "./client/guest.ts";
 import { ComposerFiles } from "./composer-files.ts";
+import { sameHistory, sentMessageHistory } from "./composer-history.ts";
 import { composerMessage } from "./composer-suggestions.ts";
 import { fileSuggestions } from "./file-suggestions.ts";
 import { GuestManagement } from "./GuestManagement.tsx";
@@ -10,7 +11,7 @@ import { type FileInput, fileError, pickComposerFiles } from "./pick-composer-fi
 import { queueMessage } from "./queue-message.ts";
 import { isQueuedImageAttachment } from "./queue-thumbnails.ts";
 import { saveFile } from "./save-file.ts";
-import { guestActions, guestSession } from "./shared/guestModel.ts";
+import { guestActions, guestSession, ownsGuest } from "./shared/guestModel.ts";
 import { catalogModelName } from "./views/agentModels.ts";
 import { GuestConversation } from "./views/GuestConversation.tsx";
 import { NewConversationComposer } from "./views/NewConversationComposer.tsx";
@@ -107,6 +108,26 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
     await guest.editBack(BigInt(id));
   };
   const sendState = () => held().state.get("send");
+  const composerHistory = computed((previous: readonly string[] | undefined) => {
+    const current = held();
+    const next = sentMessageHistory({
+      session: current.view ? guestSession(current.view, guest.shared.grant!) : undefined,
+      items: current.items,
+      liveIds: current.transcript.liveIds(current.live),
+      turnRecords: current.turns,
+      itemOffsets: current.transcript.offsets,
+      transcriptBase: current.transcript.base,
+      transcriptEpoch: current.transcript.epoch,
+      ownsGuest: (sender) =>
+        ownsGuest(
+          sender,
+          guest.shared.id,
+          guest.identity.network,
+          guest.identity.keypair.publicKey,
+        ),
+    });
+    return sameHistory(previous, next) ? previous! : next;
+  });
   return (
     <View class="flex-1 min-h-0">
       <Button variant="ghost" onPress={props.onBack}>
@@ -282,6 +303,7 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
               }
               suggestionStatus={suggestions.status()}
               onSuggestionQueryChange={suggestions.query}
+              history={composerHistory()}
               value={value()}
               onValueChange={(next) => {
                 draftVersion++;

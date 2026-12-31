@@ -39,6 +39,7 @@ import {
 import { runningSince } from "./client/session-actions.ts";
 import { nameTurnVia } from "./client/turn-via.ts";
 import { ComposerFiles } from "./composer-files.ts";
+import { sameHistory, sentMessageHistory } from "./composer-history.ts";
 import { composerMessage, composerSuggestions } from "./composer-suggestions.ts";
 import { conversationOps } from "./conversation-ops.ts";
 import { dictation } from "./dictation.ts";
@@ -138,6 +139,18 @@ export function Conversation(props: {
   const value = () => (editing() ? edited() : draft.value());
   const setValue = (next: ComposerPart[]) => (editing() ? edited : draft.value).set(next);
   const editable = computed(() => editablePoints(props.snapshot));
+  const composerHistory = computed((previous: readonly string[] | undefined) => {
+    const next = sentMessageHistory({
+      session: session(),
+      items: props.snapshot.items,
+      liveIds: props.snapshot.liveIds,
+      turnRecords: props.snapshot.turnRecords,
+      itemOffsets: props.snapshot.itemOffsets,
+      transcriptBase: props.snapshot.transcriptBase,
+      transcriptEpoch: props.snapshot.transcriptEpoch,
+    });
+    return sameHistory(previous, next) ? previous! : next;
+  });
   const beginEdit = (id: string) => {
     if (attaching() || editingBusy() || editing()?.phase === "uncertain") return;
     const point = editable().get(id);
@@ -1252,6 +1265,7 @@ export function Conversation(props: {
                 onSuggestionQueryChange={suggestions.query}
                 onSuggestionPathChange={suggestions.path}
                 enterSends={enterSends()}
+                history={editing() ? undefined : composerHistory()}
                 value={value()}
                 onValueChange={(next) => {
                   if (!editing()) files.sync(next);
