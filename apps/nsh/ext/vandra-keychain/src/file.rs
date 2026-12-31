@@ -10,7 +10,11 @@ fn failure(_: std::io::Error) -> String {
 #[cfg(not(target_os = "android"))]
 fn directory() -> Result<PathBuf, String> {
     let home = std::env::var_os("HOME").ok_or("App home is unavailable")?;
-    Ok(PathBuf::from(home).join("Library/Application Support/org.openvandra.preview/identity"))
+    #[cfg(target_os = "ios")]
+    let data = PathBuf::from(home).join("Library/Application Support/org.openvandra.preview");
+    #[cfg(not(target_os = "ios"))]
+    let data = crate::node::data_directory(Path::new(&home));
+    Ok(data.join("identity"))
 }
 // The Context names this user's or profile's own directory, and the one
 // that no backup or device transfer copies: a restored key would be a

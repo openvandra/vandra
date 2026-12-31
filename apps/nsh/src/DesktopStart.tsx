@@ -9,6 +9,7 @@ export function DesktopStart(props: { claim?: () => Promise<boolean> }) {
   const ready = signal(false);
   const checking = signal(false);
   const message = signal("");
+  let resumeLocal = false;
   let closed = false;
   cleanup(() => {
     closed = true;
@@ -19,8 +20,10 @@ export function DesktopStart(props: { claim?: () => Promise<boolean> }) {
     try {
       const acquired = await (props.claim ? props.claim() : ManagedNode.claim());
       if (closed) return;
-      if (acquired) ready.set(true);
-      else
+      if (acquired) {
+        if (!props.claim) resumeLocal = await ManagedNode.resumeLocal();
+        if (!closed) ready.set(true);
+      } else
         message.set(
           "Vandra is already running. Quit it with ⌘Q, then try again. Closing its window is not enough.",
         );
@@ -46,14 +49,14 @@ export function DesktopStart(props: { claim?: () => Promise<boolean> }) {
         </View>
       }
     >
-      <DesktopWorkspace />
+      <DesktopWorkspace resumeLocal={resumeLocal} />
     </If>
   );
 }
 
 // Do not construct the manager or open a saved Network before the claim.
-function DesktopWorkspace() {
+function DesktopWorkspace(props: { resumeLocal: boolean }) {
   void sweepShares();
-  const network = managedNode();
+  const network = managedNode(undefined, ManagedNode, { resumeLocal: props.resumeLocal });
   return <NetworkShell network={network} />;
 }

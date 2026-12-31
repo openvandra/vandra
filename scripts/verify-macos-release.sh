@@ -29,5 +29,7 @@ failed=0
 for group in local-onboarding draft-submit session-switch; do
   nsh test --target macos "$group.test.ts" || failed=1
 done
+sh ./package-macos.sh
+python3 test-desktop-upgrade.py .nsh/out/Vandra.app
 git diff --exit-code -- nsh.lock
 exit "$failed"

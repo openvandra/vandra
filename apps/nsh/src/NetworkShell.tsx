@@ -3,6 +3,7 @@ import { cleanup, Storage, signal, View } from "nsh";
 import { AnonymousWorkspace } from "./AnonymousWorkspace.tsx";
 import { NativeClient } from "./client/client.ts";
 import { resumeOnForeground, storeOnLeave } from "./client/lifecycle.ts";
+import { pendingInvite } from "./client/native-links.ts";
 import { SavedNetworks } from "./client/networks.ts";
 import { PluginMemory } from "./client/plugins.ts";
 import { storedSidebarSeen } from "./client/sidebar-seen.ts";
@@ -33,6 +34,7 @@ export function NetworkShell(
     }
     return memory;
   };
+  const invitation = pendingInvite();
   const entries = signal(catalog.value.networks);
   const selected = signal<string | undefined>(undefined);
   const busy = signal(false);
@@ -141,6 +143,7 @@ export function NetworkShell(
             <Each of={selected() ? [selected()!] : []} key={(account) => account}>
               {(account) => (
                 <NetworkSlot
+                  invitation={invitation}
                   onAnonymous={() => anonymous.set(true)}
                   createClient={props.createClient}
                   account={account()}
@@ -172,6 +175,7 @@ export function NetworkShell(
   );
 }
 function NetworkSlot(props: {
+  invitation: ReturnType<typeof pendingInvite>;
   onAnonymous: () => void;
   account: string;
   plugins: PluginMemory;
@@ -211,6 +215,7 @@ function NetworkSlot(props: {
   else void client.restore();
   return (
     <NativeApp
+      invitation={props.invitation}
       client={client}
       onAnonymous={props.onAnonymous}
       persistent

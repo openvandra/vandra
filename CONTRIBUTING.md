@@ -19,6 +19,7 @@ Optional tools:
 
 - **Docker** for isolated agent end-to-end tests (`scripts/test-*.sh`)
 - **Xcode** for macOS and iOS shell builds (`make macos`, `make ios`)
+- **Rust/Cargo** and **NSH CLI** `0.8.1` for `make macos` (see [native setup](apps/nsh/README.md))
 - **JDK 21** and the **Android SDK** for Android builds (`make android`)
 
 ## Setup

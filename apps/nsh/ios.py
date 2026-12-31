@@ -54,6 +54,13 @@ vectors = Path("testdata/vectors/messages/envelopes.json")
 (stage.parents[1] / vectors).parent.mkdir(parents=True, exist_ok=True)
 shutil.copy2(root.parents[1] / vectors, stage.parents[1] / vectors)
 manifest = json.loads((root / "nsh.json").read_text())
+# The desktop bundle transition must not create a new mobile sandbox.
+manifest.pop("dataDir", None)
+if manifest["id"] == "org.openvandra.vandra":
+    manifest["id"] = "org.openvandra.preview"
+manifest["name"] = "Vandra NSH"
+manifest["version"] = "0.0.0"
+manifest["build"] = 1
 manifest["dependencies"]["vandra-keychain"]["path"] = str(root / "ext/vandra-keychain")
 manifest["dependencies"]["vandra-mobile"]["path"] = str(root / "ext/vandra-mobile")
 manifest["capabilities"]["network"]["hosts"] = ["*"]

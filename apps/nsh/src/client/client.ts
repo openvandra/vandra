@@ -584,10 +584,15 @@ export class NativeClient {
   #resumeSelected = "";
   #activeGraceMs?: number;
 
+  #localStore?: PairingStore;
+  get store(): PairingStore {
+    return this.#localStore ?? this.pairingStore;
+  }
+
   // DeviceStore is keywire's existing persistence boundary. This preview's
   // default retains keys only for the lifetime of this client instance.
   constructor(
-    readonly store: PairingStore = memoryDeviceStore(),
+    private readonly pairingStore: PairingStore = memoryDeviceStore(),
     readonly drafts: Drafts = new NodeDrafts(),
     opts?: {
       pluginMemory?: PluginMemory;
@@ -969,7 +974,7 @@ export class NativeClient {
     }
   }
 
-  async connectOwned(key: string): Promise<void> {
+  async connectOwned(key: string, desktop = false, explicitLocal = false): Promise<void> {
     if (!this.#canPair || this.#settlingPairing) throw new Error("Connecting is unavailable");
     this.cancelRestore();
     const { pairing, store, finish } = this.#beginPairing();
@@ -977,10 +982,11 @@ export class NativeClient {
       if (pairing.signal.aborted) throw new Error("Connecting was cancelled.");
     };
     this.#update({ phase: "restoring", error: "" });
+    const previousStore = this.#localStore;
     const admission = withinControl(
       async () => {
-        const { device, records } = parseAppKey(key);
-        const saved = await store.load();
+        const { device, records } = parseAppKey(key, desktop);
+        let saved = await store.load();
         check();
         const sameBytes = (a: Uint8Array, b: Uint8Array) =>
           a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -989,17 +995,25 @@ export class NativeClient {
           (!sameBytes(saved.device.network, device.network) ||
             !sameBytes(saved.device.node, device.node))
         ) {
-          throw new Error(
-            "A pairing identity is already saved for another Node. Retry pairing to recover it, or revoke and forget it before starting a new Network.",
-          );
+          if (!desktop || !explicitLocal || !saved.records.length) {
+            throw new Error(
+              "A pairing identity is already saved for another Node. Retry pairing to recover it, or revoke and forget it before starting a new Network.",
+            );
+          }
+          // Start saved Network selects the bundled app device for this run only.
+          // Leave the unrelated persistent pairing available for reconnect.
+          saved = undefined;
         }
         if (saved && !sameBytes(saved.device.sealed.publicKey, device.sealed.publicKey)) {
           throw new Error(
             "A different device identity is saved for this Node. Reconnect with the saved identity before starting this Network.",
           );
         }
-        const kept = await KeptDevice.of(device, records, this.store, Date.now(), DOMAIN);
+        // A bundled Node retains its own app device across launches.
+        const local = desktop && !saved ? memoryDeviceStore() : undefined;
+        const kept = await KeptDevice.of(device, records, local ?? this.store, Date.now(), DOMAIN);
         check();
+        if (local) this.#localStore = local;
         await store.save(device, records);
         check();
         await this.#attach(kept, pairing.signal);
@@ -1011,6 +1025,7 @@ export class NativeClient {
       await admission.result;
       check();
     } catch (error) {
+      this.#localStore = previousStore;
       await this.#release();
       if (pairing.signal.aborted) settled = this.#settlePairing(settled);
       if (!this.#closed) this.#clearPairing({ error: String(error) });
@@ -1897,12 +1912,13 @@ export class NativeClient {
       if (standing === "ok" || this.#network !== network || this.#forgetting) return;
       this.#restoring = false;
       this.#cancelRecovery();
-      void this.drafts.clear().catch(() => {
+      void this.drafts.clearNetwork(networkId).catch(() => {
         console.warn("Revoked drafts could not be removed from storage.");
       });
       const nodes = [...network.nodeKeys, hex(device.node), ...this.#pendingRemovals.keys()];
       void this.#release().catch(() => {});
       void discardOutboxes(ownKey, nodes);
+      this.#localStore = undefined;
       this.#clearPairing({ error: "Access to this Network has ended." });
       void this.sidebarSeen.clear();
     });
@@ -2276,6 +2292,7 @@ export class NativeClient {
       if (!this.#suspended) void this.resume();
       throw cause;
     }
+    this.#localStore = undefined;
     this.#forgetting = false;
     this.#restoring = false;
     this.#clearPairing();

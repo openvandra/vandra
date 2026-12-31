@@ -1,8 +1,9 @@
 {
-  "name": "Vandra NSH",
-  "id": "org.openvandra.preview",
-  "version": "0.0.0",
-  "build": 1,
+  "name": "Vandra",
+  "id": "org.openvandra.vandra",
+  "version": "0.2.107",
+  "build": 44,
+  "dataDir": "${homeDir}/Library/Application Support/org.openvandra.vandra",
   "nsh": "=0.8.1",
   "dependencies": {
     "agentui-nsh": {
@@ -49,6 +50,7 @@
     }
   },
   "theme": "theme.json",
+  "schemes": ["vandra"],
   "macos": {
     "infoPlist": {
       "NSMicrophoneUsageDescription": "Dictate messages or provide audio to a remote browser page you explicitly allow.",

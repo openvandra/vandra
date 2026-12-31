@@ -14,6 +14,13 @@ const fixture = {
   records: ["AQID"],
 };
 
+test("only the packaged desktop accepts the original local Node port", () => {
+  const key = JSON.stringify({ ...fixture, url: "http://127.0.0.1:7878/" });
+  expect(parseAppKey(key, true).device.url).toBe("ws://127.0.0.1:7878/ws");
+  const remote = JSON.stringify({ ...fixture, url: "http://example.test:7878/" });
+  expect(() => parseAppKey(remote, true)).toThrow();
+});
+
 test("app keys accept only the isolated endpoint and bounded supported identity", () => {
   const key = parseAppKey(JSON.stringify(fixture));
   expect(key.device.url).toBe("ws://127.0.0.1:17879/ws");

@@ -80,7 +80,9 @@ import {
 } from "./client/local-node.ts";
 import {
   linkedSession,
+  pendingInvite,
   readNativeLink,
+  replyNode,
   replyNodeKey,
   type SessionDestination,
 } from "./client/native-links.ts";
@@ -239,6 +241,7 @@ export function NativeApp(props: {
   keyboard?: () => number;
   scanNearby?: () => Promise<string>;
   initialInvite?: string;
+  invitation?: ReturnType<typeof pendingInvite>;
   persistent?: boolean;
   onAnonymous?: () => void;
   network?: Pick<
@@ -1017,22 +1020,49 @@ export function NativeApp(props: {
       if (lifecycle() === "background" && state().phase === "unpaired") Keyboard.dismiss();
     });
   }
-  if (isPhone())
+  const invitation = props.invitation ?? pendingInvite();
+  const offeredRelay = signal<string | undefined>(undefined);
+  effect(() => {
+    const link = invitation();
+    if (!link || props.network?.busy()) return;
+    if (link.kind === "relay") {
+      if (state().phase !== "paired") return;
+      invitation.set(undefined);
+      offeredRelay.set(link.relay);
+      showNetwork("relays");
+      return;
+    }
+    if (state().phase === "paired") {
+      error.set("Add a Network to use the pairing link.");
+    } else if (state().phase === "unpaired") {
+      invitation.set(undefined);
+      password.set("");
+      passwordRequired.set(false);
+      invite.set(link.text);
+      destination.set(link.target);
+    }
+  });
+  const hereWindow = isPhone() ? undefined : currentWindow();
+  if (isPhone() || platform.os === "macos")
     cleanup(
       UrlScheme.on("open", ({ url }) => {
         try {
+          hereWindow?.focus();
           const link = readNativeLink(url);
           error.set("");
           destination.set(undefined);
+          invitation.set(undefined);
+          if (link.kind === "relay") {
+            if (state().phase !== "paired") error.set("Join a Network to review this relay.");
+            invitation.set(link);
+            return;
+          }
           if (link.kind === "app") {
             navigatePage("conversations");
             return;
           }
           if (link.kind === "invite") {
-            if (state().phase !== "unpaired")
-              throw new Error("Add a Network before joining with this pairing link.");
-            invite.set(link.text);
-            destination.set(link.target);
+            invitation.set(link);
           } else {
             destination.set(link.target);
             error.set("Waiting for the linked conversation. Pair with its Network if needed.");
@@ -1046,7 +1076,21 @@ export function NativeApp(props: {
     const target = destination();
     if (!target) return;
     try {
-      const id = linkedSession(target, state());
+      const snapshot = state();
+      if (snapshot.phase === "paired" && target.network === snapshot.networkId) {
+        const key = target.nodeIsKey ? target.node : replyNode(target, snapshot);
+        if (key && key !== snapshot.nodeId) {
+          if (props.client.snapshot.nodeId !== key)
+            void props.client.selectNode(key).catch((cause) => {
+              if (disposed || destination() !== target) return;
+              destination.set(undefined);
+              error.set(String(cause));
+            });
+          return;
+        }
+        if (!key && target.node !== snapshot.nodeResourceId) return;
+      }
+      const id = linkedSession(target, snapshot);
       if (id) openSession(id);
     } catch (cause) {
       destination.set(undefined);
@@ -1211,7 +1255,6 @@ export function NativeApp(props: {
     };
   });
   // Only advance local read watermarks while the app and window are in use.
-  const hereWindow = isPhone() ? undefined : currentWindow();
   const windowActive = computed(() => {
     if (lifecycle() !== "active") return false;
     const current = hereWindow?.state();
@@ -2975,6 +3018,8 @@ export function NativeApp(props: {
                 </If>
                 <If when={page() === "network-settings" || page() === "pair-device"}>
                   <NetworkSettings
+                    offeredRelay={offeredRelay()}
+                    onOfferRead={() => offeredRelay.set(undefined)}
                     onBack={() => showPage("network")}
                     client={props.client}
                     state={state()}

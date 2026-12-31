@@ -74,10 +74,23 @@ func TestRealInteractiveAgy(t *testing.T) {
 		var screen bytes.Buffer
 		defer func() { output <- screen.String() }()
 		buf := make([]byte, 8192)
-		trusted := false
+		themeChosen, dataDeclined, trusted := false, false, false
 		for screen.Len() < 1<<20 {
 			n, err := h.Output().Read(buf)
 			screen.Write(buf[:n])
+			if !themeChosen && bytes.Contains(screen.Bytes(), []byte("Choose your color scheme")) {
+				themeChosen = true
+				if err := h.WriteContext(ctx, []byte("\r")); err != nil {
+					return
+				}
+			}
+			// Leave optional interaction collection unchecked and move to Done.
+			if !dataDeclined && bytes.Contains(screen.Bytes(), []byte("[Done]")) {
+				dataDeclined = true
+				if err := h.WriteContext(ctx, []byte("\x1b[B\x1b[C\r")); err != nil {
+					return
+				}
+			}
 			if !trusted && bytes.Contains(bytes.ToLower(screen.Bytes()), []byte("trust this")) {
 				trusted = true
 				if err := h.WriteContext(ctx, []byte("\r")); err != nil {

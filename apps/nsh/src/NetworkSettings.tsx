@@ -17,6 +17,8 @@ export function NetworkSettings(props: {
   client: NativeClient;
   state: Snapshot;
   page: NetworkPage;
+  offeredRelay?: string;
+  onOfferRead?: () => void;
   onBack?: () => void;
 }) {
   const manager = props.client.networkSettings;
@@ -121,6 +123,8 @@ export function NetworkSettings(props: {
       </If>
       <If when={page() === "relays"}>
         <RelayPage
+          offeredRelay={props.offeredRelay}
+          onOfferRead={props.onOfferRead}
           relays={held().relays}
           pending={actionBusy("relays")}
           error={held().error}

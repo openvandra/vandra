@@ -10,7 +10,7 @@ mount(() => {
   if (isPhone()) {
     void sweepShares();
     return (
-      <Window titleBar={{ style: "hidden" }} id="main" title="Vandra NSH">
+      <Window titleBar={{ style: "hidden" }} id="main" title="Vandra">
         <NetworkShell />
       </Window>
     );
@@ -28,7 +28,7 @@ mount(() => {
       onClosePress={() => main?.hide()}
       titleBar={{ style: "hidden" }}
       id="main"
-      title="Vandra NSH"
+      title="Vandra"
       defaultSize={{ width: 1100, height: 760 }}
     >
       <DesktopStart />

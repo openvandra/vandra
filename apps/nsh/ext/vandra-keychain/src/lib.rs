@@ -6,6 +6,8 @@ mod file;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod node;
 mod store;
+#[cfg(target_os = "macos")]
+mod upgrade;
 
 /// A bounded identity record in this native client's dedicated Keychain service.
 #[module]
@@ -114,6 +116,43 @@ impl ManagedNode {
             .map_err(|_| "Directory task failed".to_string())?
     }
 
+    /// Only the packaged desktop app resumes the original local Node automatically.
+    pub async fn resume_local() -> Result<bool, String> {
+        blocking(|| node::Config::installed().map(|config| config.desktop_dir.is_some()))
+            .await
+            .map_err(|_| "Node task failed".to_string())?
+    }
+
+    /// Checks for a stable, signed replacement of the installed app.
+    pub async fn upgrade_ready() -> Result<bool, String> {
+        #[cfg(target_os = "macos")]
+        return blocking(upgrade::ready)
+            .await
+            .map_err(|_| "Update check failed".to_string());
+        #[cfg(not(target_os = "macos"))]
+        Ok(false)
+    }
+
+    /// Waits for the tethered Node to finish serving other Networks.
+    pub async fn drain_for_upgrade() -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        return blocking(node::drain_for_upgrade)
+            .await
+            .map_err(|_| "Drain task failed".to_string())?;
+        #[cfg(not(target_os = "macos"))]
+        Ok(())
+    }
+
+    /// Rechecks the replacement and schedules launch after exit.
+    pub async fn relaunch_after_drain() -> Result<bool, String> {
+        #[cfg(target_os = "macos")]
+        return blocking(upgrade::schedule_relaunch)
+            .await
+            .map_err(|_| "Relaunch task failed".to_string())?;
+        #[cfg(not(target_os = "macos"))]
+        Ok(false)
+    }
+
     /// Whether this app has already created its own Node identity.
     pub async fn exists() -> Result<bool, String> {
         blocking(|| node::Config::installed()?.exists())
@@ -147,6 +186,21 @@ impl ManagedNode {
 #[cfg(any(target_os = "ios", target_os = "android"))]
 #[module]
 impl ManagedNode {
+    /// Checks for a stable, signed replacement of the installed app.
+    pub async fn upgrade_ready() -> Result<bool, String> {
+        Ok(false)
+    }
+    /// Waits for the tethered Node to finish serving other Networks.
+    pub async fn drain_for_upgrade() -> Result<(), String> {
+        Ok(())
+    }
+    /// Rechecks the replacement and schedules launch after exit.
+    pub async fn relaunch_after_drain() -> Result<bool, String> {
+        Ok(false)
+    }
+    pub async fn resume_local() -> Result<bool, String> {
+        Ok(false)
+    }
     pub async fn claim() -> Result<bool, String> {
         Ok(true)
     }

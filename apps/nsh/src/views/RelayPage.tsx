@@ -19,13 +19,15 @@ import {
   StatusMark,
   Text,
 } from "agentui/native";
-import { cleanup, signal, View } from "nsh";
+import { cleanup, effect, signal, View } from "nsh";
 import { relayOrigin } from "../shared/cloudflare.ts";
 import { MAX_RELAYS, moveUp, relayDuration, validateRelay } from "../shared/relays.ts";
 import { sharedText } from "./messages.ts";
 
 export function RelayPage(props: {
   relays?: Relays;
+  offeredRelay?: string;
+  onOfferRead?: () => void;
   pending?: boolean;
   error?: string;
   onChange?: (urls: string[]) => Promise<void>;
@@ -34,6 +36,12 @@ export function RelayPage(props: {
 }) {
   const typed = signal("");
   const error = signal("");
+  effect(() => {
+    if (!props.offeredRelay) return;
+    typed.set(props.offeredRelay);
+    error.set("");
+    props.onOfferRead?.();
+  });
   const pendingSlots = signal<ReadonlySet<string>>(new Set());
   let disposed = false;
   cleanup(() => {
@@ -47,13 +55,14 @@ export function RelayPage(props: {
     props.relays?.cloudflare?.state === CloudflareState.DEPLOYING;
   const save = async (key: string, urls: string[], added = false) => {
     if (slotBusy(key) || !props.onChange) return;
+    const submitted = typed();
     const next = new Set(pendingSlots());
     next.add(key);
     pendingSlots.set(next);
     error.set("");
     try {
       await props.onChange(urls);
-      if (!disposed && added) typed.set("");
+      if (!disposed && added && typed() === submitted) typed.set("");
     } catch (cause) {
       if (!disposed && !(cause instanceof Uncertain))
         error.set(cause instanceof Error ? cause.message : String(cause));

@@ -575,19 +575,18 @@ func TestLearnDefaultEffortClosesProbeOnCancel(t *testing.T) {
 		done <- err
 	}()
 
-	// Wait until session/new created the probe session and SetConfigOption is in flight.
+	// History can expose the session before the caller receives its ID.
 	var probeID string
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		list, err := a.History(ctx(t), 10)
-		if err == nil && len(list) > 0 {
-			probeID = list[0].Native
+		if id, err := os.ReadFile(filepath.Join(dir, "model.pending")); err == nil && len(id) > 0 {
+			probeID = string(id)
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	if probeID == "" {
-		t.Fatal("probe session was not created")
+		t.Fatal("probe model switch did not start")
 	}
 
 	cancelProbe()

@@ -390,6 +390,45 @@ test("refuses starting or connecting an owned Network when a pending recovery id
   }
 });
 
+test("only explicit desktop startup can use a local device beside another saved Node", async () => {
+  const { device, records } = parseAppKey(SYNTHETIC_APP_KEY);
+  const original = { ...device, node: new Uint8Array(32).fill(11) };
+  let writes = 0;
+  const persistent = {
+    load: async () => ({ device: original, records }),
+    save: async () => {
+      writes++;
+    },
+    saveRecords: async () => {},
+    clear: async () => {},
+  };
+  const client = new NativeClient(persistent);
+  const verify = KeptDevice.of;
+  const stores: DeviceStore[] = [];
+  try {
+    KeptDevice.of = async (_device, _records, store) => {
+      stores.push(store);
+      return {
+        get keypair(): never {
+          throw new Error("Synthetic attach failure");
+        },
+      } as unknown as KeptDevice;
+    };
+    await expect(client.connectOwned(SYNTHETIC_APP_KEY, true)).rejects.toThrow("another Node");
+    await expect(client.connectOwned(SYNTHETIC_APP_KEY, true, true)).rejects.toThrow(
+      "Synthetic attach failure",
+    );
+    expect(stores.length).toBe(1);
+    expect(await stores[0].load()).toEqual({ device, records });
+    expect(writes).toBe(0);
+    expect(client.store).toBe(persistent);
+    expect((await client.store.load())?.device.node).toEqual(original.node);
+  } finally {
+    KeptDevice.of = verify;
+    await client.close();
+  }
+});
+
 test("a helper cannot replace a different device on the same Network and Node", async () => {
   const { device, records } = parseAppKey(SYNTHETIC_APP_KEY);
   const original = { ...device, sealed: await generateIdentity() };

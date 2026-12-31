@@ -38,7 +38,6 @@ set -eu
 port=${VANDRA_TEST_PORT:-17978}
 releases=${VANDRA_RELEASES:-Bowl42/vandra-releases}
 folder=vandra-test-network
-bundle=dev.vandra.app
 title="Kept across updates"
 
 fail() { echo "test network: $*" >&2; exit 1; }
@@ -60,6 +59,14 @@ owned() {
 # any Vandra, which the app here is told not to use. None is this Network's
 # to delete.
 app_places() {
+  for bundle in dev.vandra.app org.openvandra.vandra; do
+    bundle_places "$bundle"
+  done
+  printf '%s\n' "$HOME/Library/Application Support/org.openvandra.vandra"
+  printf '%s\n' "$HOME/Vandra" "$HOME/Library/Logs/Vandra" "$HOME/Library/Application Support/vandra"
+}
+bundle_places() {
+  local bundle=$1
   for path in "WebKit/$bundle" "Caches/$bundle" "HTTPStorages/$bundle" "HTTPStorages/$bundle.binarycookies" \
     "Preferences/$bundle.plist" "Saved Application State/$bundle.savedState"; do
     printf '%s\n' "$HOME/Library/$path"
@@ -68,7 +75,6 @@ app_places() {
     directory=$(getconf "$name") || continue
     case "$directory" in /*/) printf '%s\n' "$directory$bundle" ;; esac
   done
-  printf '%s\n' "$HOME/Vandra" "$HOME/Library/Logs/Vandra" "$HOME/Library/Application Support/vandra"
 }
 present() {
   while IFS= read -r path; do

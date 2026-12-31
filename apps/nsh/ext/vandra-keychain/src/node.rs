@@ -1,20 +1,32 @@
 use std::{
     fs,
-    io::{Read, Write},
+    io::Read,
     net::TcpListener,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Mutex, OnceLock},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU16, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
 
-static NODE: Mutex<Option<Child>> = Mutex::new(None);
+enum Running {
+    Child(Child),
+    External(PathBuf),
+}
+static NODE: Mutex<Option<Running>> = Mutex::new(None);
+// One desktop process owns one directory. Its existing client keeps dialing
+// the endpoint it received, even when the configured port differs.
+static ATTACHED_PORT: AtomicU16 = AtomicU16::new(0);
 const KEY_LIMIT: u64 = super::store::MAX_BYTES as u64;
 
-fn data_directory(home: &Path) -> PathBuf {
-    home.join("Library/Application Support/org.openvandra.preview")
+// Keep the directory and its process lock stable across bundle renames.
+// This must match the desktop runtime's dataDir in nsh.json.
+pub(crate) fn data_directory(home: &Path) -> PathBuf {
+    home.join("Library/Application Support/org.openvandra.vandra")
 }
 
 // Lock the directory itself, separate from the short identity transaction
@@ -29,6 +41,8 @@ pub fn claim_directory() -> Result<bool, String> {
     let Some(lock) = try_directory(Path::new(&home))? else {
         return Ok(false);
     };
+    #[cfg(target_os = "macos")]
+    crate::upgrade::remember();
     let _ = OWNER.set(lock);
     Ok(true)
 }
@@ -58,6 +72,7 @@ pub struct Config {
     pub helper: PathBuf,
     pub synthetic: bool,
     pub port: u16,
+    pub desktop_dir: Option<PathBuf>,
 }
 
 impl Config {
@@ -70,6 +85,11 @@ impl Config {
         let parent = executable.parent().ok_or("Cannot locate this app")?;
         // Packaged helper, or a development helper beside the native host.
         let bundled = parent.join("../Helpers/vandra");
+        let desktop_dir = bundled.is_file().then(|| {
+            std::env::var_os("VANDRA_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| Path::new(&home).join("Library/Application Support/vandra"))
+        });
         let helper = if bundled.is_file() {
             bundled
         } else {
@@ -79,12 +99,25 @@ impl Config {
             home: home.into(),
             helper,
             synthetic: false,
-            port: listen_port(std::env::var("VANDRA_NATIVE_LISTEN").ok().as_deref())?,
+            port: if desktop_dir.is_some() {
+                let address =
+                    std::env::var("VANDRA_LISTEN").unwrap_or_else(|_| "127.0.0.1:7878".into());
+                address
+                    .strip_prefix("127.0.0.1:")
+                    .and_then(|s| s.parse::<u16>().ok())
+                    .filter(|port| *port > 1024)
+                    .ok_or("Invalid desktop loopback address")?
+            } else {
+                listen_port(std::env::var("VANDRA_NATIVE_LISTEN").ok().as_deref())?
+            },
+            desktop_dir,
         })
     }
 
     fn dir(&self) -> PathBuf {
-        data_directory(&self.home).join("node")
+        self.desktop_dir
+            .clone()
+            .unwrap_or_else(|| data_directory(&self.home).join("node"))
     }
 
     pub fn exists(&self) -> Result<bool, String> {
@@ -119,10 +152,26 @@ fn listen_port(value: Option<&str>) -> Result<u16, String> {
     Ok(port)
 }
 
-fn available_port(port: u16) -> Result<(), String> {
+fn attached_port(key: &str) -> Option<u16> {
+    let data = serde_json::from_str::<serde_json::Value>(key).ok()?;
+    data.get("url")?
+        .as_str()?
+        .trim_end_matches('/')
+        .strip_prefix("http://127.0.0.1:")?
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port > 1024)
+}
+
+fn available_port(port: u16, desktop: bool) -> Result<(), String> {
+    let setting = if desktop {
+        "VANDRA_LISTEN"
+    } else {
+        "VANDRA_NATIVE_LISTEN"
+    };
     TcpListener::bind(("127.0.0.1", port)).map(|_| ()).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AddrInUse {
-            format!("Port {port} is already in use on 127.0.0.1. Stop the other process or set VANDRA_NATIVE_LISTEN to another isolated loopback port.")
+            format!("Port {port} is already in use on 127.0.0.1. Stop the other process or set {setting} to another isolated loopback port.")
         } else {
             format!("Cannot listen on 127.0.0.1:{port}: {error}")
         }
@@ -142,6 +191,35 @@ pub fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+// The control socket closes before a tethered Node releases its directory.
+// Wait for the owner, including when it listens on a custom port.
+fn directory_owned(dir: &Path) -> Result<bool, String> {
+    // Older releases hold only the control socket. Its path may survive a crash.
+    match std::os::unix::net::UnixStream::connect(dir.join("control.sock")) {
+        Ok(_) => return Ok(true),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) => {}
+        Err(_) => return Err("Cannot check the Node control socket".into()),
+    }
+    let file = match fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(dir.join("owner.lock"))
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(_) => return Err("Cannot inspect the Node lock".into()),
+    };
+    match file.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(fs::TryLockError::WouldBlock) => Ok(true),
+        Err(_) => Err("Cannot check the Node lock".into()),
+    }
+}
+
 pub fn start(config: &Config, name: &str) -> Result<String, String> {
     let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
     if slot.is_some() {
@@ -151,12 +229,59 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
         validate_name(name)?;
     }
     if !config.helper.is_file() {
-        return Err("Node helper is missing. Install the packaged Vandra NSH app.".into());
+        return Err("Node helper is missing. Install the packaged Vandra app.".into());
+    }
+    if config.desktop_dir.is_some() {
+        let dir = config.dir();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while directory_owned(&dir)? {
+            if let Ok(key) = app_key(config) {
+                let port = attached_port(&key).ok_or("Invalid local Node endpoint")?;
+                ATTACHED_PORT.store(port, Ordering::Relaxed);
+                *slot = Some(Running::External(dir));
+                return Ok(key);
+            }
+            if Instant::now() >= deadline {
+                return Err("The existing Node is still busy. Try again shortly.".into());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        if config
+            .home
+            .join("Library/LaunchAgents/vandra.node.plist")
+            .try_exists()
+            .map_err(|_| "Cannot check the background service")?
+        {
+            let target = format!("gui/{}/vandra.node", unsafe { libc::getuid() });
+            let status = Command::new("/bin/launchctl")
+                .args(["print", &target])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map_err(|_| "Cannot check the background service")?;
+            // launchctl print reports a missing service separately from other errors.
+            const SERVICE_NOT_FOUND: i32 = 113;
+            if status.code() != Some(SERVICE_NOT_FOUND) {
+                return Err(
+                    "Check the Vandra background service before starting a local Node.".into(),
+                );
+            }
+        }
     }
     fs::create_dir_all(config.dir()).map_err(|_| "Cannot create the native Node directory")?;
-    let logs = config.home.join("Library/Logs/Vandra NSH");
+    let logs = if config.desktop_dir.is_some() {
+        std::env::var_os("VANDRA_LOGS")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| config.home.join("Library/Logs/Vandra"))
+    } else {
+        config.home.join("Library/Logs/Vandra NSH")
+    };
     fs::create_dir_all(&logs).map_err(|_| "Cannot create the native log directory")?;
-    let port = config.port;
+    let port = match ATTACHED_PORT.load(Ordering::Relaxed) {
+        0 => config.port,
+        previous if config.desktop_dir.is_some() => previous,
+        _ => config.port,
+    };
     let mut command = config.command();
     if !config.synthetic {
         if let Some(path) = crate::environment::login_path() {
@@ -169,10 +294,12 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
         .arg(config.dir())
         .arg("--listen")
         .arg(format!("127.0.0.1:{port}"))
-        .arg("--scratch")
-        .arg(config.dir().join("projects"))
         .arg("--agents")
-        .arg(if config.synthetic { "fake" } else { "auto" })
+        .arg(if config.synthetic {
+            "fake".to_string()
+        } else {
+            std::env::var("VANDRA_AGENTS").unwrap_or_else(|_| "auto".into())
+        })
         .arg("--invite=false")
         .arg("--stdin-tether")
         .arg("--log")
@@ -180,10 +307,15 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if config.desktop_dir.is_none() {
+        command.arg("--scratch").arg(config.dir().join("projects"));
+    } else if let Some(path) = std::env::var_os("VANDRA_SCRATCH") {
+        command.arg("--scratch").arg(path);
+    }
     if !name.is_empty() {
         command.arg("--network-name").arg(name);
     }
-    available_port(port)?;
+    available_port(port, config.desktop_dir.is_some())?;
     let mut child = command
         .spawn()
         .map_err(|_| "Cannot start the native Node helper")?;
@@ -192,7 +324,7 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
         match child.try_wait() {
             Ok(Some(status)) => {
                 break Err(format!(
-                    "Native Node stopped on 127.0.0.1:{port} ({status}). See its log in Library/Logs/Vandra NSH."
+                    "Native Node stopped on 127.0.0.1:{port} ({status}). Check the Node log."
                 ));
             }
             Err(_) => break Err("Cannot check the native Node process".into()),
@@ -208,7 +340,7 @@ pub fn start(config: &Config, name: &str) -> Result<String, String> {
     };
     match result {
         Ok(key) => {
-            *slot = Some(child);
+            *slot = Some(Running::Child(child));
             Ok(key)
         }
         Err(error) => {
@@ -263,9 +395,8 @@ fn app_key(config: &Config) -> Result<String, String> {
 }
 
 fn stop_child(child: &mut Child) {
-    if let Some(mut input) = child.stdin.take() {
-        let _ = input.write_all(b"stop\n");
-    }
+    // EOF detaches the Node and preserves running agent turns for reattachment.
+    drop(child.stdin.take());
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {
         match child.try_wait() {
@@ -282,16 +413,56 @@ fn stop_child(child: &mut Child) {
 
 pub fn stop() -> Result<(), String> {
     let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
-    if let Some(mut child) = slot.take() {
+    if let Some(Running::Child(mut child)) = slot.take() {
         stop_child(&mut child);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn drain_for_upgrade() -> Result<(), String> {
+    use std::io::Write;
+    let pid = {
+        let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
+        let Some(Running::Child(child)) = slot.as_mut() else {
+            return Ok(());
+        };
+        let Some(input) = child.stdin.as_mut() else {
+            return Ok(());
+        };
+        if input.write_all(b"drain\n").is_err() {
+            return Ok(());
+        }
+        child.id()
+    };
+    // Release the process lock between probes so a manual quit can detach.
+    let deadline = Instant::now() + Duration::from_secs(195);
+    while Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+        let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
+        let Some(Running::Child(child)) = slot.as_mut() else {
+            break;
+        };
+        if child.id() != pid || !matches!(child.try_wait(), Ok(None)) {
+            break;
+        }
     }
     Ok(())
 }
 
 pub fn status() -> Result<String, String> {
     let mut slot = NODE.lock().map_err(|_| "Node manager unavailable")?;
-    let Some(child) = slot.as_mut() else {
-        return Ok("stopped".into());
+    let child = match slot.as_mut() {
+        None => return Ok("stopped".into()),
+        Some(Running::External(dir)) => {
+            return Ok(if directory_owned(dir)? {
+                "external"
+            } else {
+                "external-stopped"
+            }
+            .into());
+        }
+        Some(Running::Child(child)) => child,
     };
     match child
         .try_wait()
@@ -310,6 +481,64 @@ pub fn status() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn quit_detaches_during_upgrade_drain() {
+        use std::io::BufRead;
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", r#"read request; echo "$request"; cat"#])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+        *NODE.lock().unwrap() = Some(Running::Child(child));
+        let drain = thread::spawn(drain_for_upgrade);
+        let mut request = String::new();
+        output.read_line(&mut request).unwrap();
+        assert_eq!(request, "drain\n");
+        let before = Instant::now();
+        stop().unwrap();
+        drain.join().unwrap().unwrap();
+        assert!(before.elapsed() < Duration::from_secs(5));
+        let mut extra = String::new();
+        output.read_to_string(&mut extra).unwrap();
+        assert!(extra.is_empty());
+    }
+
+    #[test]
+    fn attached_endpoint_must_be_local_and_unprivileged() {
+        assert_eq!(
+            attached_port(r#"{"url": "http://127.0.0.1:7878"}"#),
+            Some(7878)
+        );
+        assert_eq!(
+            attached_port(r#"{"url":"http://127.0.0.1:17777/"}"#),
+            Some(17777)
+        );
+        assert_eq!(attached_port(r#"{"url":"http://127.0.0.1:443"}"#), None);
+        assert_eq!(
+            attached_port(r#"{"url":"http://example.invalid:17777"}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn desktop_storage_matches_the_runtime() {
+        let home = Path::new("/synthetic");
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../../nsh.json")).unwrap();
+        let runtime = manifest["dataDir"]
+            .as_str()
+            .unwrap()
+            .replace("${homeDir}", "/synthetic");
+        assert_eq!(data_directory(home), Path::new(&runtime));
+        assert_eq!(
+            data_directory(home),
+            home.join("Library/Application Support/org.openvandra.vandra")
+        );
+    }
+
     #[test]
     fn desktop_directory_excludes_other_processes_until_exit() {
         const CHILD: &str = "TEST_DESKTOP_LOCK_CHILD";
@@ -393,6 +622,7 @@ mod tests {
             home: home.clone(),
             helper,
             synthetic: true,
+            desktop_dir: None,
             port,
         };
         let first = start(&config, "Synthetic Network").unwrap();
@@ -417,7 +647,9 @@ mod tests {
                 assert!(record.as_str().is_some_and(|s| !s.is_empty()));
             }
         }
-        NODE.lock().unwrap().as_mut().unwrap().kill().unwrap();
+        if let Some(Running::Child(child)) = NODE.lock().unwrap().as_mut() {
+            child.kill().unwrap();
+        }
         thread::sleep(Duration::from_millis(100));
         assert!(status().unwrap().contains("stopped ("));
         stop().unwrap();

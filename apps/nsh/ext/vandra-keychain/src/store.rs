@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+const SERVICE: &str = "org.openvandra.vandra.identity";
+#[cfg(not(target_os = "macos"))]
 const SERVICE: &str = "org.openvandra.preview.identity";
 // Keywire: 3 MiB roster, hex-encoded, plus bounded JSON and identity fields.
 pub(crate) const MAX_BYTES: usize = 6 * 1024 * 1024 + 64 * 1024;
