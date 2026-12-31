@@ -17,7 +17,7 @@ import {
   type ComposerVoiceRef,
   Icon,
 } from "agentui/native";
-import { batch, computed, type JSX, keyboardFrame, platform, signal, View } from "nsh";
+import { batch, cleanup, computed, type JSX, keyboardFrame, platform, signal, View } from "nsh";
 import { compactControls } from "../client/device-os.ts";
 import { composerMessage } from "../composer-suggestions.ts";
 import type { dictation } from "../dictation.ts";
@@ -93,9 +93,19 @@ export function NewConversationComposer(props: {
       {() => {
         const revision = signal(0);
         let awaitingClear = false;
-        let pendingPaste: NativeFiles | undefined;
         let voice: ComposerVoiceRef | undefined;
         let actions: ComposerRef | undefined;
+        let pendingPaste: NativeFiles | undefined;
+        const clearPaste = () => {
+          pendingPaste = undefined;
+        };
+        cleanup(clearPaste);
+        const finishPaste = () => {
+          if (!pendingPaste) return;
+          const attachments = pendingPaste;
+          clearPaste();
+          props.onAttach?.(attachments);
+        };
         const receive = (event: NativeFiles) => {
           const text = droppedText(event);
           if (text) actions?.insertText(text);
@@ -119,8 +129,7 @@ export function NewConversationComposer(props: {
             }}
             revisionedValue={{ value: props.value, revision: revision() }}
             history={historyValues()}
-            onValueChange={(event) => {
-              let attachments: NativeFiles | undefined;
+            onValueChange={(event) =>
               batch(() => {
                 revision.set(event.revision);
                 // The owner clears the draft only after a successful send. Echo the native
@@ -129,13 +138,12 @@ export function NewConversationComposer(props: {
                 awaitingClear = false;
                 if (!submitted) {
                   props.onValueChange(event.value);
-                  attachments = pendingPaste;
-                  pendingPaste = undefined;
+                  finishPaste();
                 }
-              });
-              if (attachments) props.onAttach?.(attachments);
-            }}
+              })
+            }
             onSubmit={({ submission }) => {
+              clearPaste();
               awaitingClear = !submission.talk;
               props.onSubmit(submission.value, submission);
             }}
@@ -174,17 +182,20 @@ export function NewConversationComposer(props: {
             onPaste={({ paste }) => {
               const body = composerMessage(props.value.filter((part) => !part.attachment));
               const { text, attachments } = planPaste(body, paste);
-              if (text) {
-                if (actions && attachments) {
-                  pendingPaste = attachments;
-                  actions.insertText(text);
-                } else {
-                  actions?.insertText(text);
-                  if (attachments) props.onAttach?.(attachments);
+              if (text && attachments && actions) {
+                // Adding files before the editor reports the caption restores the old draft.
+                pendingPaste = attachments;
+                actions.insertText(text);
+                // Replacing an identical selection emits no change.
+                if (body.includes(text)) {
+                  requestAnimationFrame(() => {
+                    if (pendingPaste === attachments) finishPaste();
+                  });
                 }
-              } else if (attachments) {
-                props.onAttach?.(attachments);
+                return;
               }
+              if (text) actions?.insertText(text);
+              if (attachments) props.onAttach?.(attachments);
             }}
             attachable={!!props.onAttach}
             attachDisabled={full() || props.attachDisabled}

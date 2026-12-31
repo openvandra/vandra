@@ -174,7 +174,7 @@ test("oversized pasted text becomes an attachment in a new conversation", async 
   const editor = "id:message:editor";
   await app.paste(editor, { text: "\u4f60".repeat(22000) });
   await app.press("role:button[Send]");
-  await app.waitUntil(() => app.storage()["sent-files"] !== undefined);
+  await app.waitUntil(() => app.storage()["sent-message"] !== undefined);
   expect(app.storage().creations).toBe("1");
   expect(app.storage()["sent-message"]).toBe("");
   expect(app.storage()["sent-files"]).toBe("[66000]");

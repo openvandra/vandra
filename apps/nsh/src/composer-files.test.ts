@@ -50,6 +50,18 @@ test("a pasted image keeps its bytes and caption without attaching its web addre
   expect(app.storage()["sent-message"]).toBe("Before caption");
 });
 
+test("a pasted image is attached even when its caption matches the selection", async () => {
+  const app = await open("../DraftProbe.tsx", desktop);
+  await app.type(editor, "caption");
+  await app.keyboard.press("mod+a");
+  await app.paste(editor, { text: "caption", files: ["bench/pixel.png"] });
+  await app.wait(300);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !!app.storage()["sent-message"]);
+  expect(app.storage()["sent-message"]).toBe("caption");
+  expect(app.storage()["sent-files"]).toBe("[67]");
+});
+
 test("a localhost paste uses the original file grant", async () => {
   const app = await open("../DraftProbe.tsx", desktop);
   await app.type(editor, "Local");
