@@ -8,20 +8,20 @@ themselves; vandra.live links to the same files. Nothing else hosts them.
 
 ## What a release is
 
-| File                                                     | For                                                                          |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `Vandra.dmg`                                             | installing on a Mac (Apple silicon, macOS 14 or later), signed and notarized |
-| `Vandra.app.zip`                                         | Macs updating in place: the same app, signed, notarized and stapled          |
-| `vandra-linux-amd64.tar.gz`, `vandra-linux-arm64.tar.gz` | Linux, each holding the one file `vandra`                                    |
-| `Vandra-Setup-amd64.exe`, `Vandra-Setup-arm64.exe`       | installing the Windows app, for the person who runs it, unsigned             |
-| `vandra-app-windows-amd64.zip`, `…-arm64.zip`            | the Windows app updating in place: `Vandra.exe` and `bin/vandra.exe`         |
-| `vandra-windows-amd64.zip`, `vandra-windows-arm64.zip`   | Windows without the app, each holding the one file `vandra.exe`, unsigned    |
-| `Vandra.apk`                                             | the Android app (Android 11 or later, ARM64 or ARMv7), signed with the Android release key   |
-| `stable.json`                                            | the update manifest Nodes check                                              |
-| `SHA256SUMS`                                             | digests of all payloads, SOURCE and stable.json                              |
-| `SOURCE`                                                 | version, commit, tree, input digest and acceptance record digest             |
-| `RELEASE.sig`                                            | Ed25519 signature binding SOURCE and SHA256SUMS                              |
-| `NOTES.md`                                               | public release notes, editable after signing                                 |
+| File                                                     | For                                                                                        |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Vandra.dmg`                                             | installing on a Mac (Apple silicon, macOS 14 or later), signed and notarized               |
+| `Vandra.app.zip`                                         | Macs updating in place: the same app, signed, notarized and stapled                        |
+| `vandra-linux-amd64.tar.gz`, `vandra-linux-arm64.tar.gz` | Linux, each holding the one file `vandra`                                                  |
+| `Vandra-Setup-amd64.exe`, `Vandra-Setup-arm64.exe`       | installing the Windows app, for the person who runs it, unsigned                           |
+| `vandra-app-windows-amd64.zip`, `…-arm64.zip`            | the Windows app updating in place: `Vandra.exe` and `bin/vandra.exe`                       |
+| `vandra-windows-amd64.zip`, `vandra-windows-arm64.zip`   | Windows without the app, each holding the one file `vandra.exe`, unsigned                  |
+| `Vandra.apk`                                             | the Android app (Android 11 or later, ARM64 or ARMv7), signed with the Android release key |
+| `stable.json`                                            | the update manifest Nodes check                                                            |
+| `SHA256SUMS`                                             | digests of all payloads, SOURCE and stable.json                                            |
+| `SOURCE`                                                 | version, commit, tree, input digest and acceptance record digest                           |
+| `RELEASE.sig`                                            | Ed25519 signature binding SOURCE and SHA256SUMS                                            |
+| `NOTES.md`                                               | public release notes, editable after signing                                               |
 
 These names are fixed. Nodes fetch
 `https://github.com/Bowl42/vandra-releases/releases/latest/download/stable.json`,
