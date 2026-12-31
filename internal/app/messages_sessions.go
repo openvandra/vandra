@@ -84,14 +84,14 @@ func (a *App) sessionsTool(ctx context.Context, session string, args json.RawMes
 		archivedFlag = "1"
 	}
 	filter := sha256.Sum256([]byte(in.Scope + "\x00" + in.Query + "\x00" + archivedFlag))
-	saved := sessionCursor{token: owner, filter: filter, archived: req.GetArchived()}
+	saved := sessionCursor{token: owner, filter: filter, archived: req.GetArchived(), includeArchived: req.GetIncludeArchived()}
 	if req.GetCursor() != "" {
 		var err error
 		saved, err = a.mergedLists.resume(req.GetCursor(), owner)
 		if err != nil {
 			return "", err
 		}
-		if saved.filter != filter {
+		if saved.filter != filter || saved.includeArchived != req.GetIncludeArchived() {
 			return "", invalid("session filters changed; start over")
 		}
 	} else {
@@ -102,9 +102,9 @@ func (a *App) sessionsTool(ctx context.Context, session string, args json.RawMes
 			}
 		}
 		var initial []byte
-		if req.GetArchived() {
+		if req.GetArchived() || req.GetIncludeArchived() {
 			var err error
-			initial, err = proto.Marshal(&apppb.ListSessions{Archived: true})
+			initial, err = proto.Marshal(&apppb.ListSessions{Archived: req.GetArchived(), IncludeArchived: req.GetIncludeArchived()})
 			if err != nil {
 				return "", err
 			}

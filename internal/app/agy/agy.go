@@ -43,8 +43,10 @@ func (agent) TerminalResumeFlag() string { return "--conversation" }
 func (agent) Turn(context.Context, app.SessionRef, app.Prompt, app.Output) error {
 	return errors.New("open the Antigravity terminal to send input")
 }
-func (agent) History(context.Context, int) ([]app.Past, error) { return nil, nil }
-func (agent) Permissions() []*apppb.PermissionLevel            { return nil }
+func (a agent) History(ctx context.Context, limit int) ([]app.Past, error) {
+	return agyplan.History(ctx, a.program, a.dir, nil, limit)
+}
+func (agent) Permissions() []*apppb.PermissionLevel { return nil }
 func (a agent) Transcript(s app.SessionRef) app.Transcript {
 	if s.Native == "" {
 		return acpagent.SavedTranscript(a.dir, s.ID)

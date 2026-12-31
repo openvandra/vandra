@@ -13995,6 +13995,8 @@ func (x *SecretValue) GetValue() string {
 // their "transcript/<id>" logs.
 type ListSessions struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Include archived sessions; by default only listed sessions are returned.
+	IncludeArchived bool `protobuf:"varint,6,opt,name=include_archived,json=includeArchived,proto3" json:"include_archived,omitempty"`
 	// limit is at most 500; 0 means 500.
 	Limit uint32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
 	// cursor resumes the first page's snapshot. Pass nextCursor unchanged
@@ -14042,6 +14044,13 @@ func (x *ListSessions) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListSessions.ProtoReflect.Descriptor instead.
 func (*ListSessions) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{130}
+}
+
+func (x *ListSessions) GetIncludeArchived() bool {
+	if x != nil {
+		return x.IncludeArchived
+	}
+	return false
 }
 
 func (x *ListSessions) GetLimit() uint32 {
@@ -31227,8 +31236,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06values\x18\x02 \x03(\v2\x1a.vandra.app.v1.SecretValueR\x06values\"7\n" +
 	"\vSecretValue\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"\x90\x01\n" +
-	"\fListSessions\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\xbb\x01\n" +
+	"\fListSessions\x12)\n" +
+	"\x10include_archived\x18\x06 \x01(\bR\x0fincludeArchived\x12\x14\n" +
 	"\x05limit\x18\x01 \x01(\rR\x05limit\x12\x16\n" +
 	"\x06cursor\x18\x04 \x01(\tR\x06cursor\x12\x1a\n" +
 	"\barchived\x18\x05 \x01(\bR\barchived\x12\x1a\n" +

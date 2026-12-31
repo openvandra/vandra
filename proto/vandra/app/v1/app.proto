@@ -2365,6 +2365,8 @@ message SecretValue {
 // places them but nothing said in them. A Node reads what was said from
 // their "transcript/<id>" logs.
 message ListSessions {
+  // Include archived sessions; by default only listed sessions are returned.
+  bool include_archived = 6;
   // limit is at most 500; 0 means 500.
   uint32 limit = 1;
   // cursor resumes the first page's snapshot. Pass nextCursor unchanged

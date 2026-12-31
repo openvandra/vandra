@@ -1122,6 +1122,7 @@ export const ko = {
   "elsewhere.takeOver": "이어받기",
   "past.title": "이 프로젝트의 이전 작업",
   "past.homeTitle": "홈 디렉토리에서 이전 작업",
+  "past.unknownDirectory": "디렉터리를 알 수 없는 이전 작업",
   "worktree.label": "워크트리 {name}",
   "past.fork": "포크",
   "past.forkTitle": "{title} 포크",

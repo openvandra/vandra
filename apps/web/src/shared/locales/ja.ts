@@ -1136,6 +1136,7 @@ export const ja = {
   "elsewhere.takeOver": "引き継ぐ",
   "past.title": "このプロジェクトの以前の作業",
   "past.homeTitle": "ホームディレクトリの以前の作業",
+  "past.unknownDirectory": "ディレクトリ不明の以前の作業",
   "worktree.label": "ワークツリー {name}",
   "past.fork": "フォーク",
   "past.forkTitle": "{title} をフォーク",

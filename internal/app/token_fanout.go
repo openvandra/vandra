@@ -101,7 +101,7 @@ func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Metho
 			if err != nil {
 				return nil, err
 			}
-			if !proto.Equal(saved.scope, t.GetScope()) {
+			if saved.includeArchived != list.GetIncludeArchived() || !proto.Equal(saved.scope, t.GetScope()) {
 				return nil, invalid("session scope changed; start over")
 			}
 			if saved.archived != list.GetArchived() {
@@ -142,7 +142,7 @@ func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Metho
 	case promptListQuery:
 		return proto.Marshal(mergePrompts(answers, unreachable))
 	case listSessionsQuery:
-		saved := sessionCursor{token: t.GetId(), scope: proto.CloneOf(t.GetScope()), archived: list.GetArchived(), unreachable: unreachable}
+		saved := sessionCursor{token: t.GetId(), scope: proto.CloneOf(t.GetScope()), archived: list.GetArchived(), unreachable: unreachable, includeArchived: list.GetIncludeArchived()}
 		for _, ans := range answers {
 			if ans.err != nil {
 				continue

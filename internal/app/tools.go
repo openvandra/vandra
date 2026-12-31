@@ -45,7 +45,19 @@ func (a *App) offerAsking(tool string, run askingFunc) {
 	if !ok || !m.Callers.Has(api.BySession) {
 		panic("app: tool " + tool + " is not a method sessions may call in api.proto")
 	}
-	a.toolSchemas[m.Name] = api.Schema(m.Input)
+	schema := api.Schema(m.Input)
+	if tool == "session_create" {
+		var object map[string]any
+		if err := json.Unmarshal(schema, &object); err != nil {
+			panic(err)
+		}
+		props := object["properties"].(map[string]any)
+		for _, name := range []string{"from", "fork", "forkAt", "fork_at", "view", "id", "nativeTerminal", "native_terminal", "terminalPrompt", "terminal_prompt"} {
+			delete(props, name)
+		}
+		schema, _ = json.Marshal(object)
+	}
+	a.toolSchemas[m.Name] = schema
 	a.toolFuncs[tool] = func(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
 		out, err := run(ctx, session, ask, args)
 		return out, asRefusal(err)

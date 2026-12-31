@@ -18,15 +18,16 @@ type sessionRank struct {
 }
 
 type sessionCursor struct {
-	key, token  string
-	until       time.Time
-	local       []sessionRank
-	nodes       []sessionSource
-	unreachable []string
-	scope       *apppb.TokenScope
-	filter      [32]byte
-	archived    bool
-	truncated   bool
+	key, token      string
+	until           time.Time
+	local           []sessionRank
+	nodes           []sessionSource
+	unreachable     []string
+	scope           *apppb.TokenScope
+	filter          [32]byte
+	includeArchived bool
+	archived        bool
+	truncated       bool
 }
 
 type sessionSource struct {

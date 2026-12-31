@@ -1102,6 +1102,7 @@ export const zhHans = {
   "elsewhere.takeOver": "接管",
   "past.title": "此项目之前的工作",
   "past.homeTitle": "您主目录中的之前工作",
+  "past.unknownDirectory": "未知目录中的之前工作",
   "worktree.label": "工作树 {name}",
   "past.fork": "分叉",
   "past.forkTitle": "分叉「{title}」",
