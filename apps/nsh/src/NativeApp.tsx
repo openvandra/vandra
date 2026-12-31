@@ -1322,6 +1322,15 @@ export function NativeApp(props: {
   const selectedSession = computed(() =>
     networkStore() ? selectedFromStore() : view.sessions.find((s) => s.id === view.selected),
   );
+  const liveAgentTerminal = computed(() => {
+    const session = selectedSession();
+    return Boolean(
+      session &&
+        !session.nativeTerminal &&
+        !session.unlisted &&
+        state().agents.find((a) => a.id === session.agent)?.liveTerminal,
+    );
+  });
   const listed = computed(() => view.sessions.filter((session) => !session.unlisted));
   const running = computed(() =>
     networkStore()
@@ -2674,7 +2683,9 @@ export function NativeApp(props: {
               bar={!!openedImage() || terminalOpen()}
               title={
                 terminalOpen()
-                  ? "Terminal"
+                  ? liveAgentTerminal()
+                    ? sharedText("terminal.agent")
+                    : "Terminal"
                   : String(openedImage()?.title || openedImage()?.alt || "Browser")
               }
               open={panelOpen()}
@@ -2701,6 +2712,7 @@ export function NativeApp(props: {
                         inputEnabled={terminalOpen}
                         session={state().selected}
                         connected={state().connected}
+                        liveAgentTerminal={liveAgentTerminal()}
                       />
                     </If>
                   }
@@ -2777,10 +2789,14 @@ export function NativeApp(props: {
                 }
                 actions={() => (
                   <View class="flex-row items-center gap-1">
-                    <If when={!!state().selected && platform.idiom !== "phone"}>
+                    <If
+                      when={
+                        !!state().selected && (platform.idiom !== "phone" || liveAgentTerminal())
+                      }
+                    >
                       <IconButton
                         icon="CommandLine"
-                        label="Terminal"
+                        label={liveAgentTerminal() ? sharedText("terminal.agent") : "Terminal"}
                         testID="terminal-panel"
                         disabled={!state().connected}
                         onPress={() => {

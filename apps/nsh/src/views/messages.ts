@@ -241,10 +241,17 @@ const en = {
   "tool.outputMissing": "Result not available in loaded history.",
   "tool.outputTruncated": "Output was truncated by the Node.",
   "tool.earlierCall": "Tool result · earlier call not loaded",
+  "terminal.attach": "Attach",
 } as const;
 
 const localized: Partial<Record<keyof typeof en, Record<Language, string>>> = {
   "bar.panel": { en: en["bar.panel"], "zh-Hans": "侧面板", ja: "サイドパネル", ko: "사이드 패널" },
+  "terminal.attach": {
+    en: en["terminal.attach"],
+    "zh-Hans": "附加文件",
+    ja: "ファイルを添付",
+    ko: "파일 첨부",
+  },
   "chats.completedChildren": {
     en: en["chats.completedChildren"],
     "zh-Hans": "已完成 {n} 个",

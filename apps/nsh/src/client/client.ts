@@ -32,7 +32,8 @@ import {
   listProviderCatalog,
   listProviderModels,
   openDictation,
-  openWorkspaceTerminal,
+  openTerminal,
+  type openWorkspaceTerminal,
   PRICES,
   type Prices,
   type Project,
@@ -74,6 +75,7 @@ import { canEditQueued } from "../queue-message.ts";
 import { deviceName } from "../shared/devices.ts";
 import type { Route } from "../shared/network.ts";
 import { ownerOS } from "../shared/ownerOS.ts";
+import type { TerminalDisplayFacts } from "../shared/terminalProtocol.ts";
 import { AccountSwitches } from "./account-switches.ts";
 import { parseAppKey } from "./app-key.ts";
 import { NativeBridges } from "./bridges.ts";
@@ -4109,6 +4111,43 @@ export class NativeClient {
   }
 
   async workspaceTerminal(session: string, terminal: string, start: boolean) {
+    return this.#openTerminal(
+      session,
+      { session, terminal, start },
+      start
+        ? "Terminal start was not confirmed. Check the session before starting another terminal."
+        : undefined,
+    );
+  }
+
+  async agentTerminal(
+    session: string,
+    opts: {
+      cols?: number;
+      rows?: number;
+      observe?: boolean;
+      history?: number;
+      resumed?: boolean;
+      display?: TerminalDisplayFacts;
+    } = {},
+  ) {
+    return this.#openTerminal(session, {
+      session,
+      native: true,
+      cols: opts.cols,
+      rows: opts.rows,
+      observe: opts.observe,
+      history: opts.history,
+      resumed: opts.resumed,
+      display: opts.display,
+    });
+  }
+
+  async #openTerminal(
+    session: string,
+    target: Parameters<typeof openTerminal>[1],
+    timeoutMessage?: string,
+  ) {
     const locked = this.#lockNode();
     if (session !== this.snapshot.selected)
       throw new Error("Select the terminal's conversation first.");
@@ -4116,37 +4155,38 @@ export class NativeClient {
       throw new Error("Too many terminal views.");
     const openSeq = this.#openSeq;
     const { signal } = locked.node.terminalAccess;
+    const isCurrent = () =>
+      !signal.aborted &&
+      this.#openSeq === openSeq &&
+      !this.#closed &&
+      !locked.node.closed &&
+      locked.node.generation === locked.generation &&
+      this.#activeNode?.key === locked.key &&
+      session === this.snapshot.selected;
     locked.node.terminalOpening++;
     let channel: Awaited<ReturnType<typeof openWorkspaceTerminal>>;
     try {
-      channel = await readWithin(
-        (sig) => openWorkspaceTerminal(withSignal(locked.remote, sig), session, terminal, start),
-        {
-          signal,
-          message: start
-            ? "Terminal start was not confirmed. Check the session before starting another terminal."
-            : undefined,
-          release: (late) => late.end(),
-        },
-      );
+      channel = await readWithin((sig) => openTerminal(withSignal(locked.remote, sig), target), {
+        signal,
+        message: timeoutMessage,
+        release: (late) => late.end(),
+      });
     } finally {
       locked.node.terminalOpening--;
     }
-    if (
-      signal.aborted ||
-      this.#openSeq !== openSeq ||
-      this.#closed ||
-      locked.node.closed ||
-      locked.node.generation !== locked.generation ||
-      this.#activeNode?.key !== locked.key ||
-      session !== this.snapshot.selected
-    ) {
+    if (!isCurrent()) {
       channel.end();
       throw new Error("The selected Node or conversation changed.");
     }
     locked.node.terminalChannels.add(channel);
     return {
       ...channel,
+      upload: async (file: Blob) => {
+        if (!isCurrent()) throw new Error("The selected Node or conversation changed.");
+        const blob = await locked.remote.writeBlob("upload/", file);
+        if (!isCurrent()) throw new Error("The selected Node or conversation changed.");
+        return blob;
+      },
       end: () => {
         if (locked.node.terminalChannels.delete(channel)) channel.end();
       },
