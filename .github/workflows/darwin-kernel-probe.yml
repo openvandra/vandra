@@ -1,0 +1,88 @@
+name: Darwin kernel alternative probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download Darwin Go toolchain
+        run: |
+          curl -fSL --retry 3 https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz -o darwin-go.tar.gz
+          echo 'fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  darwin-go.tar.gz' | sha256sum -c -
+      - name: Pin iDroid source
+        run: |
+          mkdir -p /tmp/idroid-work/iDroid
+          git -C /tmp/idroid-work/iDroid init
+          git -C /tmp/idroid-work/iDroid remote add origin https://github.com/tiann/iDroid.git
+          git -C /tmp/idroid-work/iDroid fetch --depth 1 origin 3dd654081bf6a4cb8f3869ed5f1e8b7ddf13c7e6
+          git -C /tmp/idroid-work/iDroid checkout --detach 3dd654081bf6a4cb8f3869ed5f1e8b7ddf13c7e6
+      - name: Record guest source before build
+        run: |
+          test "$(git -C /tmp/idroid-work/iDroid rev-parse HEAD)" = 3dd654081bf6a4cb8f3869ed5f1e8b7ddf13c7e6
+          git -C /tmp/idroid-work/iDroid show -s --format=fuller
+      - name: Check out fixed action for disk-extension probe
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: owngoal-dev/xcodebuild-linux-action-arm64
+          ref: 06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+          path: .ci-kernel-action
+          persist-credentials: false
+      - name: Preserve disk extensions without enabling graphical services
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          path = Path('.ci-kernel-action/patches/fwprep-headless-macos.py')
+          source = path.read_text()
+          for entry in ['"Extensions", ', '"DriverExtensions", ']:
+              assert source.count(entry) == 1
+              source = source.replace(entry, '', 1)
+          path.write_text(source)
+          PYTHON
+      - id: xcode
+        uses: ./.ci-kernel-action
+        with:
+          github-token: ""
+          toolchain-sha256: c04a30720cd197c880d288b67346fccc023b634e8106d0053c4f115c22db745d
+          toolchain-extras-sha256: d3fcf4389ee0edd6821f0884a521d584800cf27ec87fbd7c8c39c7f52e9a3576
+          command: |
+            set -euo pipefail
+            tar -xzf darwin-go.tar.gz -C /tmp
+            export PATH="/tmp/go/bin:$PATH"
+            export CGO_ENABLED=1
+            export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+            export CGO_CFLAGS="-isysroot $SDKROOT"
+            export CGO_LDFLAGS="-isysroot $SDKROOT"
+            mkdir -p /Volumes
+            failed=0
+            GOTMPDIR=/tmp TMPDIR=/tmp go test -v -count=1 ./internal/app -run '^TestPathGuardDarwinAliases$' | tee /tmp/root-aliases.log || failed=1
+            if grep -q -- '--- SKIP' /tmp/root-aliases.log; then
+              failed=1
+            fi
+            diskutil image create blank --size 67108864 --fs APFS --volumeName GuardAliases /tmp/guard-aliases.dmg || failed=1
+            hdiutil attach -owners on -mountpoint /Volumes/GuardAliases /tmp/guard-aliases.dmg || failed=1
+            if test -d /Volumes/GuardAliases; then
+              GOTMPDIR=/tmp TMPDIR=/Volumes/GuardAliases go test -v -count=1 ./internal/app -run '^TestPathGuardDarwinAliases$' | tee /tmp/aliases.log || failed=1
+              if grep -q -- '--- SKIP' /tmp/aliases.log; then
+                failed=1
+              fi
+            else
+              echo 'APFS alternative volume was not mounted'
+              failed=1
+            fi
+            go test -v -count=1 ./cmd/vandra -run '^TestExitRAMOwnership$' | tee /tmp/ram.log || failed=1
+            if grep -q -- '--- SKIP' /tmp/ram.log; then
+              failed=1
+            fi
+            exit "$failed"
+          timeout: "1200"
+      - name: Unmount guest workspace
+        if: always() && steps.xcode.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.xcode.outputs.cleanup }}
+        run: bash "$CLEANUP"
