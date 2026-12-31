@@ -264,7 +264,7 @@ func (c configAdapter) validate(tx state.Tx, target configTarget, x configSnapsh
 		if f.Required && !ok || ok && !f.Accepts(value) {
 			return invalid("invalid setting: " + name)
 		}
-		if patch[name] != nil && !v.Visible(name, effective) {
+		if _, changed := patch[name]; changed && !v.Visible(name, effective) {
 			return invalid("hidden setting: " + name)
 		}
 		if !ok || f.UI.Control == "" {
