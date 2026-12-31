@@ -1,5 +1,5 @@
 diff --git a/src/rich_editor/view/controller.rs b/src/rich_editor/view/controller.rs
-index 7b4fa174e..bcc3ce201 100644
+index 7b4fa174..22fd409a 100644
 --- a/src/rich_editor/view/controller.rs
 +++ b/src/rich_editor/view/controller.rs
 @@ -1169,6 +1169,21 @@ impl Rv {
@@ -24,3 +24,362 @@ index 7b4fa174e..bcc3ce201 100644
              // Where the editor's caret already stands for (typing at it), or
              // past what the sink holds: nothing to follow.
              let Some(to) = utf16_to_byte(&sink.text, selection.end as usize) else {
+@@ -1519,6 +1534,7 @@ impl Rv {
+         let target = if apple && event.meta {
+             let geo = self.geo.borrow();
+             geo.line_edge(head, sel.affinity(), dir > 0)
++                .map(|(pos, _)| pos)
+         } else if (apple && event.alt) || (!apple && event.ctrl) {
+             self.word_step(&doc, head, dir)
+         } else {
+@@ -1645,17 +1661,11 @@ impl Rv {
+             Unit::Word => self
+                 .word_step(&doc, head, m.dir)
+                 .map(|p| (p, Affinity::Downstream, None)),
+-            Unit::LineEdge => {
+-                let geo = self.geo.borrow();
+-                geo.line_edge(head, affinity, m.dir > 0).map(|p| {
+-                    let side = if m.dir > 0 {
+-                        Affinity::Upstream
+-                    } else {
+-                        Affinity::Downstream
+-                    };
+-                    (p, side, None)
+-                })
+-            }
++            Unit::LineEdge => self
++                .geo
++                .borrow()
++                .line_edge(head, affinity, m.dir > 0)
++                .map(|(p, side)| (p, side, None)),
+             Unit::Doc => {
+                 let s = if m.dir < 0 {
+                     Selection::at_start(&doc)
+diff --git a/src/rich_editor/view/geometry.rs b/src/rich_editor/view/geometry.rs
+index 9c53912a..f6e7738a 100644
+--- a/src/rich_editor/view/geometry.rs
++++ b/src/rich_editor/view/geometry.rs
+@@ -18,6 +18,11 @@ use crate::rich_editor::state::Affinity;
+ /// The block id of the document itself (its children's parent).
+ pub(crate) const DOC: u64 = 0;
+ 
++// CHANGED by Vandra: upstream longbridge/nsh#5839; see VANDRA.md.
++pub(super) const HARD_BREAKS: [char; 7] = [
++    '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
++];
++
+ /// The id of the slot a node view with an editable content slot renders
+ /// its content in (a box measured in its block's box).
+ pub(crate) fn slot_id(id: u64) -> u64 {
+@@ -600,25 +605,39 @@ impl Geometry {
+     }
+ 
+     /// The start or end of the line `pos` shows on.
+-    pub(crate) fn line_edge(&self, pos: usize, affinity: Affinity, end: bool) -> Option<usize> {
++    // CHANGED by Vandra: upstream longbridge/nsh#5839; see VANDRA.md.
++    pub(crate) fn line_edge(
++        &self,
++        pos: usize,
++        affinity: Affinity,
++        end: bool,
++    ) -> Option<(usize, Affinity)> {
+         let id = self.text_at(pos)?;
+         let geo = self.texts.get(&id)?;
+         let t = self.text_offset(geo, pos);
+-        let line = &geo.lines[line_of(&geo.lines, t, affinity)?];
++        let i = line_of(&geo.lines, t, affinity)?;
++        let line = &geo.lines[i];
+         let edge = if end {
+-            // A wrapped line's end is the next one's start: before the
+-            // space it broke at.
+-            let text_end = line.start + line.text.encode_utf16().count() as u32;
+-            let trimmed = line.text.trim_end_matches(['\n', ' ']);
+-            if line.end < geo.map.len && trimmed.len() < line.text.len() {
+-                line.start + trimmed.encode_utf16().count() as u32
++            let text = if let Some(next) = geo.lines.get(i + 1)
++                && line.end == next.start
++            {
++                line.text
++                    .strip_suffix("\r\n")
++                    .or_else(|| line.text.strip_suffix(HARD_BREAKS))
++                    .unwrap_or_else(|| line.text.trim_end_matches(' '))
+             } else {
+-                text_end.min(line.end)
+-            }
++                &line.text
++            };
++            (line.start + text.encode_utf16().count() as u32).min(line.end)
+         } else {
+             line.start
+         };
+-        Some(self.start(geo) + geo.map.to_doc(edge))
++        let side = if edge == line.start {
++            Affinity::Downstream
++        } else {
++            Affinity::Upstream
++        };
++        Some((self.start(geo) + geo.map.to_doc(edge), side))
+     }
+ }
+ 
+@@ -736,6 +755,55 @@ fn line_of(lines: &[TextLine], t: u32, affinity: Affinity) -> Option<usize> {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn line_edges_stay_on_their_own_line() {
++        use Affinity::{Downstream, Upstream};
++        let line = |start, text: &str| TextLine {
++            start,
++            end: start + text.encode_utf16().count() as u32,
++            text: text.into(),
++            ..Default::default()
++        };
++        for (text, gap, end, side) in [
++            ("\n", 0, 0, Downstream),
++            ("", 1, 0, Downstream),
++            ("😀\r\n", 0, 2, Upstream),
++            ("xy  \n", 0, 4, Upstream),
++            ("   \n", 0, 3, Upstream),
++            ("x\u{2028}", 0, 1, Upstream),
++            ("xy  ", 1, 4, Upstream),
++            ("xy ", 0, 2, Upstream),
++            ("xy", 0, 2, Upstream),
++        ] {
++            let middle = line(3, text);
++            let last = line(middle.end + gap, "b");
++            let len = last.end;
++            let mut geo = Geometry::default();
++            geo.texts.insert(
++                1,
++                TextGeo {
++                    start: 1,
++                    lines: vec![line(0, "xy\n"), middle, last],
++                    map: InlineMap {
++                        runs: vec![Run {
++                            doc: 0,
++                            doc_len: len as usize,
++                            text: 0,
++                            text_len: len,
++                            side: 0,
++                        }],
++                        size: len as usize,
++                        len,
++                    },
++                    ..Default::default()
++                },
++            );
++            let edge = geo.line_edge(4, Downstream, true).unwrap();
++            assert_eq!(edge, (4 + end, side), "{text:?}");
++            assert_eq!(geo.line_edge(edge.0, edge.1, false), Some((4, Downstream)));
++        }
++    }
++
+     /// A task item's content holds its blocks after the checkbox: their
+     /// frames are in the holder, so the holder's offset is part of where
+     /// they are (the caret and the selection of a task's text).
+diff --git a/src/rich_editor/view/render.rs b/src/rich_editor/view/render.rs
+index a402e1b7..91352469 100644
+--- a/src/rich_editor/view/render.rs
++++ b/src/rich_editor/view/render.rs
+@@ -25,7 +25,7 @@ use serde_json::Value;
+ 
+ use super::{
+     controller::{BlockItem, Rv},
+-    geometry::{COMPOSITION_SIDE, DOC, InlineMap, Run, slot_id},
++    geometry::{COMPOSITION_SIDE, DOC, HARD_BREAKS, InlineMap, Run, slot_id},
+     node_view::{MarkView, NodeView, NodeViewCx},
+     parts::{self, Part, RichEditorStyles},
+     table,
+@@ -1359,16 +1359,37 @@ fn inline_of(
+         offset += len;
+     }
+     emit_widgets(&mut out, &mut text_at, size, true);
+-    if text_at == 0 {
++    // CHANGED by Vandra: upstream longbridge/nsh#4305 and #5839; see VANDRA.md.
++    // An empty textblock, and one whose text ends in a line break (a hard
++    // break, a code block's last newline): the text engine gives the line
++    // after a trailing newline no line box with a glyph, so the caret there
++    // would be drawn on the line before or too short. A zero-width space
++    // gives it one; it maps to the content's end, before which the caret
++    // stands. Widgets at the end (a collaborator's cursor) draw no line
++    // break of their own and are looked past.
++    let last = out
++        .pieces
++        .iter()
++        .rev()
++        .find(|p| !matches!(p, Piece::Widget { .. }));
++    let ends_in_break = match last {
++        Some(Piece::Text { text, .. }) => text.ends_with(HARD_BREAKS),
++        Some(Piece::Leaf { node, text, .. }) => text
++            .as_deref()
++            .or(node.ty().spec().leaf_text.as_deref())
++            .is_some_and(|t| t.ends_with(HARD_BREAKS)),
++        _ => false,
++    };
++    if text_at == 0 || ends_in_break {
+         out.pieces.push(Piece::Filler);
+         out.map.runs.push(Run {
+-            doc: 0,
++            doc: size,
+             doc_len: 0,
+-            text: 0,
++            text: text_at,
+             text_len: 1,
+             side: -1,
+         });
+-        text_at = 1;
++        text_at += 1;
+     }
+     out.map.size = size;
+     out.map.len = text_at;
+@@ -2582,6 +2603,149 @@ mod tests {
+         assert_eq!(inline.pieces, [Piece::Filler]);
+         assert_eq!(inline.map.to_text(0), 1);
+     }
++
++    #[test]
++    fn a_textblock_ending_in_a_line_break_has_a_filler_after_it() {
++        let schema = starter::schema();
++        let doc = schema
++            .node_from_json(&json!({"type": "doc", "content": [
++                {"type": "paragraph", "content": [
++                    {"type": "text", "text": "ab"},
++                    {"type": "hardBreak"}
++                ]}
++            ]}))
++            .unwrap();
++        let inline = inline_of(doc.child(0), 1, &[], None, &[], |_| None);
++        assert!(matches!(inline.pieces.last(), Some(Piece::Filler)));
++        // "ab", the break, then the filler: the content's end is after the
++        // filler, on the empty line, and the filler maps back to it.
++        assert_eq!(inline.map.len, 4);
++        assert_eq!(inline.map.to_text(2), 2);
++        assert_eq!(inline.map.to_text(3), 4);
++        assert_eq!(inline.map.to_doc(3), 3);
++        assert_eq!(inline.map.to_doc(4), 3);
++    }
++
++    #[test]
++    fn multiple_trailing_line_breaks_have_a_filler_after_the_last_one() {
++        let schema = starter::schema();
++        let doc = schema
++            .node_from_json(&json!({"type": "doc", "content": [
++                {"type": "paragraph", "content": [
++                    {"type": "text", "text": "ab"},
++                    {"type": "hardBreak"},
++                    {"type": "hardBreak"},
++                    {"type": "hardBreak"}
++                ]}
++            ]}))
++            .unwrap();
++        let inline = inline_of(doc.child(0), 1, &[], None, &[], |_| None);
++        assert!(matches!(inline.pieces.last(), Some(Piece::Filler)));
++        assert_eq!(
++            inline
++                .pieces
++                .iter()
++                .filter(|p| matches!(p, Piece::Filler))
++                .count(),
++            1
++        );
++        assert_eq!(inline.map.size, 5);
++        assert_eq!(inline.map.len, 6);
++        assert_eq!(inline.map.to_text(2), 2);
++        assert_eq!(inline.map.to_text(3), 3);
++        assert_eq!(inline.map.to_text(4), 4);
++        assert_eq!(inline.map.to_text(5), 6);
++        assert_eq!(inline.map.to_doc(5), 5);
++        assert_eq!(inline.map.to_doc(6), 5);
++
++        // Leading/only hard breaks in an otherwise empty paragraph.
++        let only_breaks = schema
++            .node_from_json(&json!({"type": "doc", "content": [
++                {"type": "paragraph", "content": [
++                    {"type": "hardBreak"},
++                    {"type": "hardBreak"}
++                ]}
++            ]}))
++            .unwrap();
++        let inline = inline_of(only_breaks.child(0), 1, &[], None, &[], |_| None);
++        assert!(matches!(inline.pieces.last(), Some(Piece::Filler)));
++        assert_eq!(inline.map.size, 2);
++        assert_eq!(inline.map.len, 3);
++        assert_eq!(inline.map.to_text(0), 0);
++        assert_eq!(inline.map.to_text(1), 1);
++        assert_eq!(inline.map.to_text(2), 3);
++        assert_eq!(inline.map.to_doc(2), 2);
++        assert_eq!(inline.map.to_doc(3), 2);
++    }
++
++    #[test]
++    fn a_widget_after_a_trailing_line_break_keeps_the_filler() {
++        let schema = starter::schema();
++        let doc = schema
++            .node_from_json(&json!({"type": "doc", "content": [
++                {"type": "paragraph", "content": [
++                    {"type": "text", "text": "ab"},
++                    {"type": "hardBreak"}
++                ]}
++            ]}))
++            .unwrap();
++        let widget = Decoration::widget(4, "cursor", 1);
++        let inline = inline_of(doc.child(0), 1, &[widget], None, &[], |_| None);
++        assert!(matches!(inline.pieces.last(), Some(Piece::Filler)));
++        assert_eq!(inline.map.len, 5);
++    }
++
++    #[test]
++    fn a_line_break_inside_a_textblock_has_no_filler() {
++        let schema = starter::schema();
++        let doc = schema
++            .node_from_json(&json!({"type": "doc", "content": [
++                {"type": "paragraph", "content": [
++                    {"type": "text", "text": "ab"},
++                    {"type": "hardBreak"},
++                    {"type": "text", "text": "c"}
++                ]}
++            ]}))
++            .unwrap();
++        let inline = inline_of(doc.child(0), 1, &[], None, &[], |_| None);
++        assert!(!inline.pieces.contains(&Piece::Filler));
++        assert_eq!(inline.map.len, 4);
++        assert_eq!(inline.map.to_text(4), 4);
++    }
++
++    #[test]
++    fn trailing_unicode_breaks_leave_a_caret_line() {
++        let schema = starter::schema();
++        for separator in [
++            "\r", "\r\n", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}",
++        ] {
++            let doc = schema
++                .node_from_json(&json!({"type": "doc", "content": [
++                    {"type": "paragraph", "content": [{"type": "text", "text": format!("a{separator}")}]}
++                ]}))
++                .unwrap();
++            let inline = inline_of(doc.child(0), 1, &[], None, &[], |_| None);
++            assert!(
++                matches!(inline.pieces.last(), Some(Piece::Filler)),
++                "{separator:?}"
++            );
++            assert_eq!(inline.map.to_text(inline.map.size), inline.map.len);
++        }
++    }
++
++    #[test]
++    fn a_code_block_ending_in_a_newline_has_a_filler_after_it() {
++        let schema = starter::schema();
++        let doc = schema
++            .node_from_json(&json!({"type": "doc", "content": [
++                {"type": "codeBlock", "content": [{"type": "text", "text": "a\n"}]}
++            ]}))
++            .unwrap();
++        let inline = inline_of(doc.child(0), 1, &[], None, &[], |_| None);
++        assert!(matches!(inline.pieces.last(), Some(Piece::Filler)));
++        assert_eq!(inline.map.to_text(2), 3);
++        assert_eq!(inline.map.to_doc(3), 2);
++    }
+ }
+ 
+ #[cfg(test)]

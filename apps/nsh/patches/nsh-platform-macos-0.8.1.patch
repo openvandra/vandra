@@ -1,3 +1,5 @@
+diff --git a/src/view.rs b/src/view.rs
+index 10e7dc6f..c41e28d7 100644
 --- a/src/view.rs
 +++ b/src/view.rs
 @@ -1007,7 +1007,9 @@ define_class!(
@@ -20,9 +22,11 @@
                  crate::text::select_all(&surface);
              }
          }
+diff --git a/src/shader.rs b/src/shader.rs
+index 4ff7ae7d..e4ac6494 100644
 --- a/src/shader.rs
 +++ b/src/shader.rs
-@@ -222,6 +222,8 @@
+@@ -222,6 +222,8 @@ pub(crate) struct ShaderState {
      layer: Retained<CALayer>,
      /// It is in [`Shaders::views`].
      ticking: bool,
@@ -31,7 +35,7 @@
      /// Out of sight with a frame to render ([`shown`]).
      hidden: bool,
      /// What the layer draws ([`ShaderRole::Fill`]: under the children, as
-@@ -254,6 +256,7 @@
+@@ -254,6 +256,7 @@ impl ShaderState {
              view: surface_view(),
              layer: fill_layer(),
              ticking: false,
@@ -39,7 +43,7 @@
              hidden: false,
              role: ShaderRole::Fill,
              stale: false,
-@@ -1772,6 +1775,28 @@
+@@ -1772,6 +1775,28 @@ fn show_frame(
          });
      }
      let showed = shader.view.render(renderer, now);
@@ -68,9 +72,11 @@
      if showed {
          display_frame(&shader.layer, &shader.view);
      }
+diff --git a/src/input.rs b/src/input.rs
+index 354ab732..4b491d31 100644
 --- a/src/input.rs
 +++ b/src/input.rs
-@@ -1300,7 +1300,9 @@
+@@ -1300,7 +1300,9 @@ fn context_menu_hop(state: &crate::view::ViewState) -> input::ContextMenuHop {
  pub(crate) fn key(surface: &Rc<Surface>, event: &NSEvent, down: bool) -> bool {
      // Before the key acts: the focus it moves shows (`focus-visible:`).
      // A modifier alone is a `flagsChanged`, never a key down.
@@ -81,9 +87,11 @@
          surface.control(|c| c.set_input_modality(InputModality::Keyboard));
      }
      if let Some(view) = control_activation_target(surface, event) {
+diff --git a/src/keyboard.rs b/src/keyboard.rs
+index 0dbe5668..53f668a9 100644
 --- a/src/keyboard.rs
 +++ b/src/keyboard.rs
-@@ -187,7 +187,11 @@
+@@ -187,7 +187,11 @@ pub(crate) fn key_down(surface: &Surface, event: &NSEvent) -> bool {
          return false;
      }
      // Before the key acts: the focus it moves shows (`focus-visible:`).
@@ -96,9 +104,11 @@
      let mut key = key_event(event, Phase::Down);
      let captured = captures(surface, &view, event);
      // A typing key under a `captureKeys="text"` rule moves into its input
+diff --git a/src/keymap.rs b/src/keymap.rs
+index b86826e3..fe422111 100644
 --- a/src/keymap.rs
 +++ b/src/keymap.rs
-@@ -77,7 +77,12 @@
+@@ -77,7 +77,12 @@ pub(crate) fn pressed(surface: &Rc<Surface>, event: &NSEvent) -> bool {
          return false;
      };
      // Before a binding acts: the focus it moves shows (`focus-visible:`).
@@ -112,7 +122,7 @@
      let own = root.ns() != surface.root.ns();
      let window_root = root.id();
      if crate::window::blocked(surface, own.then_some(&root)) {
-@@ -195,6 +200,21 @@
+@@ -195,6 +200,21 @@ pub(crate) fn keystroke(event: &NSEvent) -> Option<Keystroke> {
      Some(Keystroke { modifiers, key })
  }
  
@@ -134,7 +144,7 @@
  /// Whether `event` is the dev host's reload (Cmd+R): the raw keys leave it
  /// to the reload monitor, as the keymap does.
  pub(crate) fn reloads(event: &NSEvent) -> bool {
-@@ -329,4 +349,17 @@
+@@ -329,4 +349,17 @@ mod tests {
          };
          assert_eq!(super::shortcut_digit(18, alt_shift), None);
      }
@@ -152,3 +162,120 @@
 +        assert!(!super::shortcut_modifiers(NSEventModifierFlags::Shift));
 +    }
  }
+diff --git a/src/text.rs b/src/text.rs
+index ce13b22b..ea92c15a 100644
+--- a/src/text.rs
++++ b/src/text.rs
+@@ -2381,7 +2381,8 @@ fn break_len(string: &CFAttributedString, range: CFRange) -> CFIndex {
+         // SAFETY: an index within the string.
+         Some(unsafe { chars.character_at_index(i) })
+     };
+-    let is_break = |c: u16| matches!(c, 0x0a | 0x0d | 0x85 | 0x2028 | 0x2029);
++    // CHANGED by Vandra: upstream longbridge/nsh#5839; see VANDRA.md.
++    let is_break = |c: u16| matches!(c, 0x0a..=0x0d | 0x85 | 0x2028 | 0x2029);
+     match at(end - 1) {
+         Some(c) if is_break(c) => {
+             if c == 0x0a && at(end - 2) == Some(0x0d) {
+@@ -4594,6 +4595,102 @@ mod hit_regressions {
+         (engine, laid)
+     }
+ 
++    #[test]
++    fn a_blank_line_hits_before_its_hard_break() {
++        for separator in [
++            "\n", "\r", "\r\n", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}",
++        ] {
++            let (engine, layout) = layout(&format!("xy{separator}{separator}b"), None);
++            let start = TextPosition::new(
++                2 + separator.encode_utf16().count() as u32,
++                Affinity::Downstream,
++            );
++            let caret = engine.caret_rect(&layout, start).unwrap();
++            assert_eq!(
++                engine.hit_test(&layout, caret.center()),
++                start,
++                "{separator:?}"
++            );
++        }
++    }
++
++    #[test]
++    fn multiple_trailing_newlines_with_filler_grow_and_place_caret_on_every_line() {
++        let engine = CoreTextEngine::default();
++        let make = |s: &str| {
++            let mut text_value = AttributedText::default();
++            text_value.push(
++                s,
++                ResolvedTextStyle {
++                    font_size: Points(16.0),
++                    line_height: Points(24.0),
++                    ..Default::default()
++                },
++            );
++            let prepared = engine.prepare(&text_value);
++            let size = engine.measure(&prepared, Some(Points(200.0)));
++            let laid = engine.layout(&prepared, size);
++            (size, laid)
++        };
++
++        let (one_size, one_layout) = make("ab");
++        assert_eq!(engine.lines(&one_layout).len(), 1);
++
++        // Trailing filler (\u{200B}, as RichEditor's inline_of appends after a trailing
++        // hardBreak) ensures every consecutive newline adds a full line and places the
++        // caret on that new line rather than leaving it on the previous line.
++        for count in 1..=4 {
++            let text = format!("ab{}\u{200B}", "\n".repeat(count));
++            let (size, laid) = make(&text);
++            let lines = engine.lines(&laid);
++            assert_eq!(lines.len(), 1 + count, "count {count}");
++            assert!(
++                (size.height.0 - one_size.height.0 * (1 + count) as f32).abs() < 1.0,
++                "count {count}: one={} got={}",
++                one_size.height.0,
++                size.height.0
++            );
++            let mut prev_y = -1.0_f32;
++            for line_idx in 0..=count {
++                let offset = if line_idx == 0 {
++                    2
++                } else if line_idx == count {
++                    // Content end maps after the trailing filler (`side: -1`).
++                    (2 + count + 1) as u32
++                } else {
++                    (2 + line_idx) as u32
++                };
++                let caret = engine
++                    .caret_rect(&laid, TextPosition::new(offset, Affinity::Downstream))
++                    .unwrap();
++                assert!(
++                    caret.origin.y.0 > prev_y,
++                    "count {count}, line {line_idx}: y={} prev={prev_y}",
++                    caret.origin.y.0
++                );
++                assert!(
++                    (caret.size.height.0 - one_size.height.0).abs() < 1.0,
++                    "count {count}, line {line_idx}: height={}",
++                    caret.size.height.0
++                );
++                prev_y = caret.origin.y.0;
++            }
++        }
++
++        // Leading/only newlines in an otherwise empty editor.
++        for count in 1..=3 {
++            let text = format!("{}\u{200B}", "\n".repeat(count));
++            let (size, laid) = make(&text);
++            assert_eq!(engine.lines(&laid).len(), 1 + count, "only breaks {count}");
++            assert!(
++                (size.height.0 - one_size.height.0 * (1 + count) as f32).abs() < 1.0,
++                "only breaks {count}: one={} got={}",
++                one_size.height.0,
++                size.height.0
++            );
++        }
++    }
++
+     #[test]
+     fn short_box_keeps_first_line_at_its_normal_position() {
+         let engine = CoreTextEngine::default();
