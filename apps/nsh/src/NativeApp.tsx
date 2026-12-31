@@ -1022,8 +1022,8 @@ export function NativeApp(props: {
     cleanup(
       UrlScheme.on("open", ({ url }) => {
         try {
-          const link = readNativeLink(url);
           hereWindow?.focus();
+          const link = readNativeLink(url);
           error.set("");
           destination.set(undefined);
           if (link.kind === "app") {
