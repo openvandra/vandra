@@ -30,6 +30,26 @@ jobs:
       - name: Process handling, storage and protocol tests on native ARM
         run: go test -count=1 ./internal/app/internal/agentprocess ./internal/node/transcriptcache ./test/pair-dial
 
+  darwin-build:
+    name: Darwin ARM64 cross-build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *go
+      - uses: ShintoKosei/apple-cross-action/actions/setup@v2
+        with:
+          accept-apple-sdk-license: "true"
+          install-codesign-shim: "false"
+      - name: Build Darwin ARM64 with CGO
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: "1"
+          CC: macos-arm64-clang
+          CXX: macos-arm64-clang++
+        run: go build ./...
+
   darwin-guest:
     name: Darwin Go
     runs-on: ubuntu-24.04-arm
@@ -89,7 +109,6 @@ jobs:
             export CGO_CFLAGS="-isysroot $SDKROOT"
             export CGO_LDFLAGS="-isysroot $SDKROOT"
             go version
-            go build ./...
             alias_tmp="$(mktemp -d "$HOME/vandra-aliases.XXXXXX")"
             GOTMPDIR=/tmp TMPDIR="$alias_tmp" go test -v -count=1 ./internal/app -run '^TestPathGuardDarwinAliases$/^data-volume$' | tee /tmp/data-volume.log
             grep -Fq -- '--- PASS: TestPathGuardDarwinAliases/data-volume ' /tmp/data-volume.log

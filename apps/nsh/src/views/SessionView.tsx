@@ -17,6 +17,7 @@ import {
   MessageScroller,
   MessageScrollerButton,
   type MessageScrollerRef,
+  type MessageScrollerState,
   Text,
   UserMessage,
   UserMessageText,
@@ -277,6 +278,7 @@ export function SessionView(props: {
     return Number(started || user.atMs) || undefined;
   };
   const scroller = nextScroller++;
+  const scrollerState = signal<MessageScrollerState | undefined>(undefined);
   let viewport: ViewRef | undefined;
   let scrollerRef: MessageScrollerRef | undefined;
   const summary = () => scrollerSummary(props.requests);
@@ -667,6 +669,7 @@ export function SessionView(props: {
             }}
             onPositionChange={({ state }) => {
               if (state.intent !== intent) return;
+              scrollerState.set(state);
               underfilled.set(state.underfilled);
               if (!restoring && rows().length > 0) {
                 const at = state.position;
@@ -1008,6 +1011,7 @@ export function SessionView(props: {
           <MessageScrollerButton
             testID="scroll-to-end"
             scroller={scroller}
+            state={scrollerState()}
             direction="end"
             summary={summary()}
             labels={{
