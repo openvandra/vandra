@@ -8,6 +8,7 @@ import { composerMessage } from "./composer-suggestions.ts";
 import { fileSuggestions } from "./file-suggestions.ts";
 import { GuestManagement } from "./GuestManagement.tsx";
 import { type FileInput, fileError, pickComposerFiles } from "./pick-composer-files.ts";
+import { enterSends, followUpBehavior } from "./preferences.ts";
 import { queueMessage } from "./queue-message.ts";
 import { isQueuedImageAttachment } from "./queue-thumbnails.ts";
 import { saveFile } from "./save-file.ts";
@@ -334,8 +335,10 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
                 sendState()?.phase === "pending" ||
                 sendState()?.phase === "uncertain"
               }
+              enterSends={enterSends()}
               onStop={held().stoppable ? () => act(guest.stop()) : undefined}
               followUps
+              followUpMode={followUpBehavior()}
               onSubmit={(message, options) => {
                 const submittedVersion = draftVersion;
                 act(
