@@ -1,8 +1,7 @@
+import type { Remote } from "@openvandra/keywire/state";
 import {
   type AdmissionSettings,
   type Agent,
-  type AgentInstallations,
-  type AgentRecipe,
   AgentState,
   type Password,
   type PluginInstance,
@@ -28,6 +27,7 @@ import {
 import { View } from "nsh";
 import type { PluginListEntry } from "../client/plugins.ts";
 import { AgentMark } from "./AgentMark.tsx";
+import { AssistantInstaller } from "./AssistantInstaller.tsx";
 import { buildCustomAgentRows, isAdmissionInstance, isAgentInstance } from "./pluginGuards.ts";
 import { pt } from "./pluginMessages.ts";
 import {
@@ -179,6 +179,8 @@ export function PluginsList(props: {
   networkName: string;
   machineName: string;
   machineId: string;
+  remote?: Remote;
+  canManage?: boolean;
   machines?: readonly PluginMachineOption[];
   list: PluginListEntry;
   inactiveMachine?: boolean;
@@ -190,11 +192,6 @@ export function PluginsList(props: {
   onSelectMachine?: (nodeId: string) => void;
   onRefresh?: () => void;
   onOpenUpdates?: () => void;
-  agentCatalog?: readonly AgentRecipe[];
-  agentConfigs?: readonly { id: string }[];
-  installations?: ReadonlyMap<string, AgentInstallations>;
-  onInstallAgent?: (id: string) => void;
-  onUpdateAgent?: (id: string, installation: string) => void;
 }) {
   const customAgents = () => buildCustomAgentRows(props.list.plugins, props.agents);
   const grouped = () => {
@@ -247,40 +244,9 @@ export function PluginsList(props: {
         </View>
       }
     >
-      <If when={(props.agentCatalog?.length ?? 0) > 0 && props.onInstallAgent && !props.inactiveMachine}>
-        <AgentAppProjectSection title={pt("plugins.install.title")}>
-          <ItemGroup>
-            <Each
-              of={(props.agentCatalog ?? []).filter(
-                (recipe) => !props.agentConfigs?.some((config) => config.id === recipe.id),
-              )}
-              key={(recipe) => recipe.id}
-            >
-              {(recipe) => (
-                <Item size="compact">
-                  <ItemMedia variant="icon">
-                    <AgentMark id={recipe().id} class="size-4 tint-foreground shrink-0" />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle text={sanitizePluginText(recipe().name || recipe().id, 80)} />
-                    <ItemDescription>{pt("plugins.install.body")}</ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <Button
-                      testID={`plugin-install:${recipe().id}`}
-                      variant="outline"
-                      onPress={() => props.onInstallAgent?.(recipe().id)}
-                    >
-                      {pt("plugins.install.action")}
-                    </Button>
-                  </ItemActions>
-                </Item>
-              )}
-            </Each>
-          </ItemGroup>
-        </AgentAppProjectSection>
+      <If when={props.canManage && props.remote && props.list.status === "ready"}>
+        <AssistantInstaller remote={props.remote!} machine={props.machineName} />
       </If>
-
       <If when={props.list.status === "needs-update"}>
         <View class="gap-3" testID="plugins-needs-update">
           <Alert variant="warning">
@@ -411,26 +377,6 @@ export function PluginsList(props: {
                         <ItemDescription>{summary().description}</ItemDescription>
                       </ItemContent>
                       <ItemActions>
-                        <If
-                          when={
-                            isAgentInstance(item()) &&
-                            props.onUpdateAgent &&
-                            props.installations?.get(item().id)?.candidates.find(
-                              (candidate) => candidate.updatable && candidate.id === props.agents.find((agent) => agent.id === item().id)?.installation,
-                            )
-                          }
-                        >
-                          <Button
-                            testID={`plugin-update:${item().id}`}
-                            variant="outline"
-                            onPress={() => {
-                              const installation = props.agents.find((agent) => agent.id === item().id)?.installation;
-                              if (installation) props.onUpdateAgent?.(item().id, installation);
-                            }}
-                          >
-                            {pt("plugins.install.update")}
-                          </Button>
-                        </If>
                         <StatusMark
                           testID={`plugin-status:${item().id}`}
                           tone={summary().tone}

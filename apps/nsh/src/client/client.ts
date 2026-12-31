@@ -10,10 +10,7 @@ import { type LogSubscription, type Mirror, type Remote, State } from "@openvand
 import type { Shared, StartChoice } from "@vandra/app";
 import {
   type Agent,
-  type AgentConfig,
   type AgentInstallations,
-  type AgentOperation,
-  type AgentRecipe,
   API,
   AppCommands,
   type Attachment,
@@ -210,9 +207,6 @@ export interface Snapshot {
   sidebarNodes: SidebarNode[];
   sessions: Session[];
   agents: Agent[];
-  agentCatalog?: readonly AgentRecipe[];
-  agentConfigs?: readonly AgentConfig[];
-  agentOperations?: readonly AgentOperation[];
   providers: Provider[];
   voice?: Voice;
   routers?: RouterInfo[];
@@ -427,9 +421,6 @@ export class NativeClient {
     sidebarNodes: [],
     sessions: [],
     agents: [],
-    agentCatalog: [],
-    agentConfigs: [],
-    agentOperations: [],
     providers: [],
     offeredCommands: new Map(),
     usage: [],
@@ -1619,9 +1610,6 @@ export class NativeClient {
         projects: [],
         requests: [],
         agents: [],
-        agentCatalog: [],
-        agentConfigs: [],
-        agentOperations: [],
         providers: [],
         limits: undefined,
         usage: [],
@@ -1665,9 +1653,6 @@ export class NativeClient {
       projects: node.projects.list,
       requests: node.requests.list,
       agents: col ? col.agents.list : [],
-      agentCatalog: col ? col.catalog.list : [],
-      agentConfigs: col ? col.configs.list : [],
-      agentOperations: col ? col.operations.list : [],
       providers: col ? col.providers.list : [],
       limits: col && providerLimits(col),
       usage: col ? col.usage.list : [],
@@ -1696,9 +1681,6 @@ export class NativeClient {
             requests: this.snapshot.requests,
             unsent: this.snapshot.unsent,
             agents: this.snapshot.agents,
-            agentCatalog: this.snapshot.agentCatalog,
-            agentConfigs: this.snapshot.agentConfigs,
-            agentOperations: this.snapshot.agentOperations,
             providers: this.snapshot.providers,
             limits: this.snapshot.limits,
             usage: this.snapshot.usage,

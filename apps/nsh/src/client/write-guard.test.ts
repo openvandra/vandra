@@ -381,6 +381,9 @@ async function registeredSettings(remote: Remote) {
     noKey: true,
   };
   const outcomes = await Promise.all([
+    remote.command("agent.add"),
+    remote.command("agent.install"),
+    remote.command("agent.update"),
     saveRouter(remote, "sticky", true),
     commands.saveProvider(provider),
     commands.deleteProvider("p", { updatedMs: 0n, keyVersion: "" } as never),
@@ -478,7 +481,7 @@ test("unregistered writes and write-semantic queries are refused on a matching N
   for (const name of [
     "node.rename",
     "agent.configure",
-    "agent.install",
+    "agent.remove",
     "token.create",
     "a.setting.not.known.here",
   ]) {

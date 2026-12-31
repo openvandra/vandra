@@ -1,17 +1,11 @@
 import { fromBinary } from "@bufbuild/protobuf";
 import type { Mirror, Remote } from "@openvandra/keywire/state";
 import {
-  AGENT_CATALOG,
   AGENT_COMMANDS,
-  AGENT_CONFIGS,
   AGENT_INSTALLATIONS,
-  AGENT_OPERATIONS,
   AGENTS,
   type Agent,
-  type AgentConfig,
   type AgentInstallations,
-  type AgentOperation,
-  type AgentRecipe,
   CHILD_DEFAULTS,
   type ChildDefaults,
   CONNECTIONS,
@@ -19,10 +13,7 @@ import {
   DEVICES,
   type Device,
   decodeAgent,
-  decodeAgentConfig,
   decodeAgentInstallations,
-  decodeAgentOperation,
-  decodeAgentRecipe,
   decodeChildDefaults,
   decodeConnection,
   decodeDevice,
@@ -112,9 +103,6 @@ export interface ActiveCollections {
   offeredCommands: CollectionStore<SessionCommands>;
   devices: CollectionStore<Device>;
   installations: CollectionStore<AgentInstallations>;
-  catalog: CollectionStore<AgentRecipe>;
-  configs: CollectionStore<AgentConfig>;
-  operations: CollectionStore<AgentOperation>;
 }
 
 // Only expose a lent plan under the local bridge id. Two Exits can both
@@ -739,9 +727,6 @@ export class NodeStore {
 
     this.#activeCollections = {
       agents: open(AGENTS, decodeAgent, "agents", held?.agents),
-      catalog: open(AGENT_CATALOG, decodeAgentRecipe, "agentCatalog", held?.catalog),
-      configs: open(AGENT_CONFIGS, decodeAgentConfig, "agentConfigs", held?.configs),
-      operations: open(AGENT_OPERATIONS, decodeAgentOperation, "agentOperations", held?.operations),
       providers: open(PROVIDERS, decodeProvider, "providers", held?.providers),
       limits: open(LIMITS, decodeProviderLimits, "limits", held?.limits),
       exitEngines: open(
@@ -815,9 +800,6 @@ export class NodeStore {
     col.offeredCommands.close(keepRows);
     col.devices.close(keepRows);
     col.installations.close(keepRows);
-    col.catalog.close(keepRows);
-    col.configs.close(keepRows);
-    col.operations.close(keepRows);
   }
 
   /**
