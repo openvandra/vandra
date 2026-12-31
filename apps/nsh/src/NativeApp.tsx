@@ -1017,11 +1017,13 @@ export function NativeApp(props: {
       if (lifecycle() === "background" && state().phase === "unpaired") Keyboard.dismiss();
     });
   }
-  if (isPhone())
+  const hereWindow = isPhone() ? undefined : currentWindow();
+  if (isPhone() || platform.os === "macos")
     cleanup(
       UrlScheme.on("open", ({ url }) => {
         try {
           const link = readNativeLink(url);
+          hereWindow?.focus();
           error.set("");
           destination.set(undefined);
           if (link.kind === "app") {
@@ -1211,7 +1213,6 @@ export function NativeApp(props: {
     };
   });
   // Only advance local read watermarks while the app and window are in use.
-  const hereWindow = isPhone() ? undefined : currentWindow();
   const windowActive = computed(() => {
     if (lifecycle() !== "active") return false;
     const current = hereWindow?.state();

@@ -50,6 +50,7 @@
     }
   },
   "theme": "theme.json",
+  "schemes": ["vandra"],
   "macos": {
     "infoPlist": {
       "NSMicrophoneUsageDescription": "Dictate messages or provide audio to a remote browser page you explicitly allow.",

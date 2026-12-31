@@ -1,4 +1,4 @@
-import type { StoredDevice } from "@openvandra/keywire/nodekit";
+import type { DeviceStore, StoredDevice } from "@openvandra/keywire/nodekit";
 import { cleanup, signal } from "nsh";
 import { Application } from "nsh/desktop";
 import { ManagedNode } from "vandra-keychain";
@@ -254,12 +254,30 @@ export function managedNode(
       busy.set(false);
     }
   };
-  const restore = async (client: NativeClient, explicitStart = false) => {
+  const restore = async (
+    client: NativeClient,
+    explicitStart = false,
+    retries = 0,
+  ): Promise<void> => {
     if (options.resumeLocal && exists() && !owned()) {
-      const saved = await within(() => client.store.load(), {
-        ms: STORE_TIMEOUT_MS,
-        message: "Reading the saved pairing timed out. Try again.",
-      });
+      let saved: Awaited<ReturnType<DeviceStore["load"]>>;
+      try {
+        saved = await within(() => client.store.load(), {
+          ms: STORE_TIMEOUT_MS,
+          message: "Reading the saved pairing timed out. Try again.",
+        });
+      } catch (cause) {
+        if (closed || current !== client) return;
+        if (explicitStart) throw cause;
+        if (!retries) {
+          error.set(String(cause));
+          await client.restore();
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        if (!closed && current === client && !upgrading) await restore(client, false, retries - 1);
+        return;
+      }
       if (closed || current !== client) return;
       if (!saved) await start("");
       else if (saved.records.length && saved.device.url.startsWith("ws://127.0.0.1:"))
@@ -273,7 +291,7 @@ export function managedNode(
       const hasOwn = await manager.exists();
       exists.set(hasOwn);
       if (!hasOwn) monitor.start();
-      if (!closed && current) await restore(current);
+      if (!closed && current) await restore(current, false, 2);
     } catch (cause) {
       error.set(String(cause));
     } finally {
