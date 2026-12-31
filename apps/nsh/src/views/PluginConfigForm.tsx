@@ -19,20 +19,24 @@ import {
   Text,
 } from "agentui/native";
 import { cleanup, computed, signal, View, windowSize } from "nsh";
-import { type PluginDrafts, sameVersion } from "../client/plugin-drafts.ts";
+import {
+  draftConflicts,
+  keepableDraft,
+  type PluginDrafts,
+  sameVersion,
+  visibleDraft,
+} from "../client/plugin-drafts.ts";
 import { canReviewOperation, operationLocked, type PluginOpRecord } from "../client/plugins.ts";
 import { FieldFill } from "./FieldRow.tsx";
 import { PluginOperation } from "./PluginOperation.tsx";
 import { pt } from "./pluginMessages.ts";
 import {
   decodeConfigScalar,
-  detectConfigConflicts,
   draftDisplayInput,
   effectiveDraftValue,
   type FieldConflict,
   indexConfigFields,
   isSchemaFieldVisible,
-  keepNonConflictingDraft,
   type ParsedPluginSchema,
   type PluginConfigDraft,
   type PluginConfigScalar,
@@ -141,7 +145,7 @@ export function PluginConfigForm(props: {
     version();
     return drafts.full(key);
   };
-  const draft = (): PluginConfigDraft => edit()?.fields ?? {};
+  const draft = (): PluginConfigDraft => visibleDraft(edit(), props.config);
   const setDraft = (fields: PluginConfigDraft) => {
     if (!disposed && props.targetKey === key)
       drafts.update(key, props.config, props.generation, fields);
@@ -161,18 +165,16 @@ export function PluginConfigForm(props: {
       )
     );
   };
-  const conflicts = () => {
-    const original = edit();
-    if (!original) return [];
-    const schema = parsePluginSchema(original.base.schemaJson);
-    if (!schema.ok) return [];
-    return detectConfigConflicts(schema.schema, original.base, props.config, original.fields);
-  };
+  const conflicts = () => draftConflicts(edit(), props.config);
+  const hasKeepable = () => Object.keys(keepableDraft(edit(), props.config)).length > 0;
+  const keepDisabled = () => Boolean(props.disabled || props.offline || props.needsUpdate);
   const resolveConflict = (keep: boolean) => {
-    if (disposed || key !== props.targetKey || !hasConflict() || (keep && props.disabled)) return;
-    const remaining = keep ? keepNonConflictingDraft(conflicts(), draft()) : {};
-    drafts.discard(key);
-    if (keep) setDraft(remaining);
+    if (disposed || key !== props.targetKey || !hasConflict()) return;
+    if (keep) {
+      if (keepDisabled() || !drafts.keepNonConflicting(key, props.config, props.generation)) return;
+    } else {
+      drafts.discard(key);
+    }
     submitted.set(false);
     submitError.set("");
     props.onDismissOp?.();
@@ -494,10 +496,10 @@ export function PluginConfigForm(props: {
           </Each>
           <If when={hasConflict()}>
             <View class="flex-row flex-wrap gap-2 pt-1">
-              <If when={conflicts().length > 0}>
+              <If when={hasKeepable()}>
                 <Button
                   testID="plugin-conflict-keep"
-                  disabled={props.disabled}
+                  disabled={keepDisabled()}
                   variant="outline"
                   size="sm"
                   onPress={() => resolveConflict(true)}
@@ -611,7 +613,7 @@ export function PluginConfigForm(props: {
                         testID="plugin-discard"
                         variant="ghost"
                         onPress={() => {
-                          setDraft({});
+                          drafts.discard(key);
                           submitted.set(false);
                           submitError.set("");
                         }}
