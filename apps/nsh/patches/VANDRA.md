@@ -1,4 +1,4 @@
-# nsh 0.8.1, with four fixes
+# nsh 0.8.1, with five fixes
 
 ## nsh-base, with one from 0.9.0
 
@@ -30,9 +30,9 @@ after the sidebar folded or the phone closed. `src/core/pace.rs` now sets such
 views aside, and `src/core/mod.rs` has them wait again when something is put
 back. `../ext/nsh-base-test/tests/waiting_views.rs` covers it.
 
-## nsh-platform-macos, with two of our own
+## nsh-platform-macos, with three of our own
 
-`nsh-platform-macos-0.8.1.patch` changes two files of the `nsh-platform-macos`
+`nsh-platform-macos-0.8.1.patch` changes five files of the `nsh-platform-macos`
 0.8.1 crate as published on crates.io (sha256
 `221e379a14774a9729ae5fb7488e91888d985d7a5eda9fa7441d904544df4284`), from the
 same commit and under the same licence.
@@ -48,6 +48,14 @@ three output surfaces are in use. In `src/shader.rs`, if a progress effect
 still needs a frame after 100 ms with no pending work and no available
 surface, it switches to the engine's asynchronous pixel path. Keep showing
 the previous frame until the next one arrives.
+
+Key-down events holding shortcut modifiers (`Command`, `Control`, or `Option`)
+unconditionally switched `InputModality` to `Keyboard` in `src/keymap.rs`,
+`src/keyboard.rs`, and `src/input.rs`, even when the shortcut matched no
+binding. Pressing `Cmd+R` or `Cmd+C` after clicking a view revealed a stale
+`focus-visible:` ring around that pointer-focused view (fixed upstream after
+0.8.1 in longbridge/nsh#5639). Shortcut-modified key events now leave the
+current input modality unchanged.
 
 ## How they are built in
 
