@@ -2,6 +2,10 @@ import { fromBinary } from "@bufbuild/protobuf";
 import { Failure, type Remote, Stopped } from "@openvandra/keywire/state";
 import {
   ADMISSION,
+  AGENT_CATALOG,
+  AGENT_CONFIGS,
+  AGENT_INSTALLATIONS,
+  AGENT_OPERATIONS,
   AGENTS,
   AnswerRequestSchema,
   API,
@@ -153,6 +157,12 @@ const op = (
   dep: SettingDependency,
 ): readonly [string, SettingDependency] => [nameOf(method), dep];
 
+const assistantSettings = {
+  overwrite: false,
+  surfaces: [AGENT_CATALOG, AGENT_CONFIGS, AGENT_INSTALLATIONS, AGENT_OPERATIONS, AGENTS],
+  queries: [],
+};
+
 export const SETTING_OPS: ReadonlyMap<string, SettingDependency> = new Map([
   op(API.relaySet, { overwrite: true, surfaces: [], queries: [nameOf(API.relayList)] }),
   op(API.nodeSetHttps, { overwrite: true, surfaces: [HTTPS], queries: [] }),
@@ -175,6 +185,9 @@ export const SETTING_OPS: ReadonlyMap<string, SettingDependency> = new Map([
   op(API.deviceRename, { overwrite: false, surfaces: [DEVICES], queries: [] }),
   op(API.deviceKeep, { overwrite: false, surfaces: [DEVICES], queries: [] }),
   op(API.deviceRevoke, { overwrite: false, surfaces: [DEVICES], queries: [] }),
+  op(API.agentAdd, assistantSettings),
+  op(API.agentInstall, assistantSettings),
+  op(API.agentUpdate, assistantSettings),
   op(API.agentSetOwn, { overwrite: false, surfaces: [AGENTS], queries: [] }),
   op(API.providerSave, {
     overwrite: true,
@@ -249,6 +262,9 @@ export type UnusedReadEntry = {
 
 export const UNUSED_READS: readonly UnusedReadEntry[] = [
   ...[
+    API.agentAdd,
+    API.agentInstall,
+    API.agentUpdate,
     API.agentSetOwn,
     API.providerSave,
     API.providerDelete,

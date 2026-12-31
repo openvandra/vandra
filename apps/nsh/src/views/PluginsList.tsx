@@ -1,3 +1,4 @@
+import type { Remote } from "@openvandra/keywire/state";
 import {
   type AdmissionSettings,
   type Agent,
@@ -26,6 +27,7 @@ import {
 import { View } from "nsh";
 import type { PluginListEntry } from "../client/plugins.ts";
 import { AgentMark } from "./AgentMark.tsx";
+import { AssistantInstaller } from "./AssistantInstaller.tsx";
 import { buildCustomAgentRows, isAdmissionInstance, isAgentInstance } from "./pluginGuards.ts";
 import { pt } from "./pluginMessages.ts";
 import {
@@ -177,6 +179,8 @@ export function PluginsList(props: {
   networkName: string;
   machineName: string;
   machineId: string;
+  remote?: Remote;
+  canManage?: boolean;
   machines?: readonly PluginMachineOption[];
   list: PluginListEntry;
   inactiveMachine?: boolean;
@@ -240,6 +244,9 @@ export function PluginsList(props: {
         </View>
       }
     >
+      <If when={props.canManage && props.remote && props.list.status === "ready"}>
+        <AssistantInstaller remote={props.remote!} machine={props.machineName} />
+      </If>
       <If when={props.list.status === "needs-update"}>
         <View class="gap-3" testID="plugins-needs-update">
           <Alert variant="warning">

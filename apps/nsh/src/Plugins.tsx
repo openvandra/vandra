@@ -154,6 +154,10 @@ export function Plugins(props: {
           machineId={nodeId()}
           machines={machines()}
           list={listEntry()}
+          remote={currentRemote()}
+          canManage={props.state.devices.some(
+            (device) => device.key === props.state.ownKey && !device.temporary,
+          )}
           inactiveMachine={!isSelectedActiveNode()}
           agents={isSelectedActiveNode() ? props.state.agents : []}
           password={isSelectedActiveNode() ? networkSettings().password : undefined}
