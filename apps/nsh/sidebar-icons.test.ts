@@ -49,6 +49,18 @@ test("pi session renders Pi mark", async () => {
   await expectRowIcon("ccccccccccccccccccccccccca", "pi");
 });
 
+test("herdr and rex plugins render distinct marks instead of generic robot", () => {
+  const herdr = agentMark("agy-herdr");
+  const rex = agentMark("agy-rex");
+  expect(herdr).not.toBe(BotIcon);
+  expect(rex).not.toBe(BotIcon);
+  expect(herdr).not.toBe(rex);
+  expect(herdr).not.toBe(Rocket01Icon);
+  expect(rex).not.toBe(Rocket01Icon);
+  expect(agentMark("my-herdr-2")).toBe(herdr);
+  expect(agentMark("custom-rex")).toBe(rex);
+});
+
 test("unknown agent falls back to robot mark", async () => {
   expect(agentMark("custom-unknown")).toBe(BotIcon);
   expect(agentMark("")).toBe(BotIcon);
