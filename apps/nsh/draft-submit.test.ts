@@ -169,13 +169,26 @@ for (const target of ["a", "b"]) {
   });
 }
 
-test("oversized pasted text is rejected before conversation creation", async () => {
+test("oversized pasted text becomes an attachment in a new conversation", async () => {
   const app = await open("./DraftProbe.tsx", { width: 1000, height: 800 });
   const editor = "id:message:editor";
   await app.paste(editor, { text: "\u4f60".repeat(22000) });
   await app.press("role:button[Send]");
-  await app.wait(300);
+  await app.waitUntil(() => app.storage()["sent-message"] !== undefined);
+  expect(app.storage().creations).toBe("1");
+  expect(app.storage()["sent-message"]).toBe("");
+  expect(app.storage()["sent-files"]).toBe("[66000]");
+});
+
+test("typing past the UTF-8 limit blocks submission before conversation creation", async () => {
+  const app = await open("./DraftProbe.tsx", { width: 1000, height: 800 });
+  const editor = "id:message:editor";
+  await app.paste(editor, { text: `${"\u4f60".repeat(21845)}x` });
+  await app.type(editor, "y");
+  await app.press("role:button[Send]");
+  await app.waitFor("Error: Write a message of at most 64 KiB.");
   expect(app.storage().creations ?? "0").toBe("0");
+  expect(app.storage()["sent-message"]).toBeUndefined();
 });
 
 for (const [place, row] of [

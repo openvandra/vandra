@@ -6,7 +6,7 @@ import { DiskFiles } from "vandra-mobile";
 import { TranscriptMedia } from "./client/media.ts";
 import { ComposerFiles } from "./composer-files.ts";
 import { diskFile } from "./disk-file.ts";
-import { pickComposerFiles } from "./pick-composer-files.ts";
+import { pickComposerFiles, planPaste } from "./pick-composer-files.ts";
 import { previewSource, transcriptImages } from "./views/transcriptMedia.ts";
 
 test("native paste preserves file bytes after the draft clears", async () => {
@@ -48,6 +48,18 @@ test("a pasted image keeps its bytes and caption without attaching its web addre
   await app.waitUntil(() => !!app.storage()["sent-message"]);
   expect(app.storage()["sent-files"]).toBe("[67]");
   expect(app.storage()["sent-message"]).toBe("Before caption");
+});
+
+test("a pasted image is attached even when its caption matches the selection", async () => {
+  const app = await open("../DraftProbe.tsx", desktop);
+  await app.type(editor, "caption");
+  await app.keyboard.press("mod+a");
+  await app.paste(editor, { text: "caption", files: ["bench/pixel.png"] });
+  await app.wait(300);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !!app.storage()["sent-message"]);
+  expect(app.storage()["sent-message"]).toBe("caption");
+  expect(app.storage()["sent-files"]).toBe("[67]");
 });
 
 test("a localhost paste uses the original file grant", async () => {
@@ -268,4 +280,27 @@ test("a streamed picture can supply a small preview independently of its upload"
   } finally {
     media.close();
   }
+});
+
+test("pasting over the UTF-8 budget attaches just the pasted text intact", async () => {
+  const paste = { text: `${"a".repeat(65533)}\u4f60`, html: "", code: false, files: [], uris: [] };
+  expect(planPaste("", paste).text).toBe(paste.text);
+  const result = planPaste("?", paste);
+  expect(result.text).toBe("");
+  const picked = await pickComposerFiles(result.attachments!);
+  expect(await (picked.files[0] as File).text()).toBe(paste.text);
+  expect(picked.files[0].type).toBe("text/plain");
+  const long = `${paste.text}\nmore\n`;
+  expect(planPaste("", { ...paste, text: long }).attachments?.files.length).toBe(1);
+});
+
+test("a large paste sends the existing question with one text attachment", async () => {
+  const app = await open("../DraftProbe.tsx", desktop);
+  await app.type(editor, "Review this");
+  await app.paste(editor, { text: "x".repeat(65536) });
+  await app.wait(300);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !!app.storage()["sent-message"]);
+  expect(app.storage()["sent-message"]).toBe("Review this");
+  expect(app.storage()["sent-files"]).toBe("[65536]");
 });

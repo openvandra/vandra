@@ -1,4 +1,4 @@
-import type { ComposerDrop } from "agentui/native";
+import type { ComposerDrop, ComposerPaste } from "agentui/native";
 // biome-ignore lint/style/useNodejsImportProtocol: NSH exposes this module without the Node prefix.
 import { lstat } from "fs/promises";
 import { Picker, platform } from "nsh";
@@ -6,6 +6,7 @@ import {
   type Attached,
   type FileLimits,
   fileName,
+  MAX_MESSAGE_BYTES,
   OWN_FILES,
   validateFiles,
 } from "./client/files.ts";
@@ -25,6 +26,24 @@ function webAddress(uri: string) {
 // list of web addresses needs a text insertion in place of the file event.
 export function droppedText({ files, uris = [] }: NativeFiles) {
   return !files.length && uris.every(webAddress) ? uris.join("\n") : "";
+}
+
+export function planPaste(body: string, paste: ComposerPaste) {
+  const { files, uris } = paste;
+  // File managers also put file names on the clipboard. Only inline bytes
+  // can carry accompanying text. Web addresses are inserted exactly once.
+  if (!files.length && uris.length && !droppedText(paste)) return { text: "", attachments: paste };
+  const text = files.length || !uris.length ? paste.text : droppedText(paste);
+  const encoder = new TextEncoder();
+  const data = encoder.encode(text);
+  if (text && data.length + encoder.encode(body).length > MAX_MESSAGE_BYTES) {
+    const attachment = { name: "Pasted text.txt", mime: "text/plain", data };
+    return {
+      text: "",
+      attachments: { files: [attachment, ...files], uris: files.length ? uris : [] },
+    };
+  }
+  return { text, attachments: files.length ? paste : undefined };
 }
 
 async function localFile(uri: string, type: string) {

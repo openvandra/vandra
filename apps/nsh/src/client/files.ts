@@ -23,6 +23,8 @@ export interface FileLimits {
 }
 /** What the Node takes with one message. It says itself when a file is too large for it. */
 export const MAX_FILES = 16;
+/** The largest UTF-8 message body accepted by the Node. */
+export const MAX_MESSAGE_BYTES = 64 * 1024;
 export const OWN_FILES: FileLimits = { files: MAX_FILES };
 /** What a guest of a shared conversation may send. */
 export const GUEST_FILES: FileLimits = {
@@ -158,7 +160,7 @@ export function validateFiles(
 
 export function validateMessage(text: string, files: readonly Attached[]) {
   validateFiles(files);
-  if ((!text.trim() && !files.length) || new TextEncoder().encode(text).length > 64 * 1024)
+  if ((!text.trim() && !files.length) || new TextEncoder().encode(text).length > MAX_MESSAGE_BYTES)
     throw new Error("Write a message of at most 64 KiB.");
 }
 

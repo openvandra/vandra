@@ -17,10 +17,16 @@ import {
   type ComposerVoiceRef,
   Icon,
 } from "agentui/native";
-import { batch, computed, type JSX, keyboardFrame, platform, signal, View } from "nsh";
+import { batch, cleanup, computed, type JSX, keyboardFrame, platform, signal, View } from "nsh";
 import { compactControls } from "../client/device-os.ts";
+import { composerMessage } from "../composer-suggestions.ts";
 import type { dictation } from "../dictation.ts";
-import { droppedText, type FileInput, type NativeFiles } from "../pick-composer-files.ts";
+import {
+  droppedText,
+  type FileInput,
+  type NativeFiles,
+  planPaste,
+} from "../pick-composer-files.ts";
 import type { MentionSuggestion } from "./mentionSuggestions.ts";
 import { sharedText, t } from "./messages.ts";
 import type { FollowUpPreference } from "./SettingsPage.tsx";
@@ -89,6 +95,17 @@ export function NewConversationComposer(props: {
         let awaitingClear = false;
         let voice: ComposerVoiceRef | undefined;
         let actions: ComposerRef | undefined;
+        let pendingPaste: NativeFiles | undefined;
+        const clearPaste = () => {
+          pendingPaste = undefined;
+        };
+        cleanup(clearPaste);
+        const finishPaste = () => {
+          if (!pendingPaste) return;
+          const attachments = pendingPaste;
+          clearPaste();
+          props.onAttach?.(attachments);
+        };
         const receive = (event: NativeFiles) => {
           const text = droppedText(event);
           if (text) actions?.insertText(text);
@@ -119,10 +136,14 @@ export function NewConversationComposer(props: {
                 // clear revision with the retained draft so a failed send can be retried.
                 const submitted = awaitingClear && event.value.length === 0;
                 awaitingClear = false;
-                if (!submitted) props.onValueChange(event.value);
+                if (!submitted) {
+                  props.onValueChange(event.value);
+                  finishPaste();
+                }
               })
             }
             onSubmit={({ submission }) => {
+              clearPaste();
               awaitingClear = !submission.talk;
               props.onSubmit(submission.value, submission);
             }}
@@ -157,6 +178,25 @@ export function NewConversationComposer(props: {
             }))}
             renderToolContent={(id) => tool(id)?.content ?? null}
             onToolPress={({ id }) => tool(id)?.onPress?.()}
+            pasteBehavior={props.onAttach && !props.attachDisabled && !full() ? "report" : "insert"}
+            onPaste={({ paste }) => {
+              const body = composerMessage(props.value.filter((part) => !part.attachment));
+              const { text, attachments } = planPaste(body, paste);
+              if (text && attachments && actions) {
+                // Adding files before the editor reports the caption restores the old draft.
+                pendingPaste = attachments;
+                actions.insertText(text);
+                // Replacing an identical selection emits no change.
+                if (body.includes(text)) {
+                  requestAnimationFrame(() => {
+                    if (pendingPaste === attachments) finishPaste();
+                  });
+                }
+                return;
+              }
+              if (text) actions?.insertText(text);
+              if (attachments) props.onAttach?.(attachments);
+            }}
             attachable={!!props.onAttach}
             attachDisabled={full() || props.attachDisabled}
             onAttach={() => props.onAttach?.(false)}
