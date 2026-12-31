@@ -2011,6 +2011,10 @@ export class NativeClient {
             }, reportRemoval);
           }
         }
+        if (!initialFallback && !presentKeys.has(hex(device.node))) {
+          this.#stopReconnect?.();
+          this.#stopReconnect = undefined;
+        }
         // A fallback Node does not establish that other Nodes have left.
         if (!initialFallback && this.drafts instanceof NodeDrafts)
           this.drafts.prune(networkId, presentKeys);
@@ -2101,7 +2105,15 @@ export class NativeClient {
     this.#retryError = undefined;
     this.#update({ phase: "paired", code: "", ...(recovered ? { error: "" } : {}) });
 
-    if (device.url && this.#network === network && !pairing?.signal.aborted) {
+    const entryKey = hex(device.node);
+    const currentOwners = device.roster.owners();
+    if (
+      device.url &&
+      this.#network === network &&
+      !pairing?.signal.aborted &&
+      (currentOwners.length === 0 ||
+        currentOwners.some((entry) => !entry.conflict && hex(entry.noiseKey) === entryKey))
+    ) {
       this.#stopReconnect = reconnectEndpoint(
         transport,
         state.node(device.node),

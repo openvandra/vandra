@@ -25,6 +25,7 @@ import type { Area } from "./area.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { NetworkMark } from "./NetworkMark.tsx";
 import type { NodeModel } from "./nodeModels.ts";
+import { entryNode } from "./nodePreference.ts";
 import { LimitPercentage } from "./PlanLimits.tsx";
 import { accountLimits, networkLimits, noPlanLimits, tightestWindow } from "./planLimits.ts";
 import { catalogPresets } from "./providerCatalog.ts";
@@ -83,7 +84,7 @@ export function AreaSidebar({
   const masked = useMasking();
   const href = (r: Route) => routeHref(r, entryKey);
   // The Node this one came in through, which lists the Network's relays.
-  const entry = nodes.find((n) => n.entry.key === entryKey) ?? nodes[0]!;
+  const entry = entryNode(nodes, entryKey)!;
   const everyone = everyAgent([...models.values()].map((m) => m.agents));
   const catalog = useProviderCatalog(entry.client, spokenDialects(everyone));
   const there = (key: string) => (key === entryKey ? {} : { node: key });

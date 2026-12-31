@@ -1,6 +1,11 @@
+import { memoryDeviceStore } from "@openvandra/keywire/nodekit";
 import type { RemoteState } from "@openvandra/keywire/state";
 import { expect, test } from "nsh/test";
+import { NativeClient } from "./client.ts";
+import { hex } from "./outbox.ts";
 import { reconnectEndpoint } from "./reconnect.ts";
+import { install, machine } from "./resume-machines.ts";
+import { toldOn } from "./told-mirror.ts";
 
 test("closing cancels the sole in-flight retry and stops watching", async () => {
   let notify: (state: RemoteState) => void = () => {};
@@ -36,4 +41,43 @@ test("closing cancels the sole in-flight retry and stops watching", async () => 
   stop();
   expect(signal?.aborted).toBe(true);
   expect(unwatched).toBe(true);
+});
+
+test("stops dialing the saved entry URL once the entry Node leaves the roster", async () => {
+  const genesis = machine(1, { s1: "Genesis" });
+  const beta = machine(2, { s2: "Beta" });
+  const machines = [genesis, beta];
+  let connects = 0;
+  const cluster = install(machines);
+  Object.assign(cluster.device, {
+    url: "ws://127.0.0.1:7878/ws",
+    client: () => ({
+      watch: () => () => {},
+      connect: async () => {
+        connects++;
+      },
+      close: () => {},
+    }),
+  });
+  const client = new NativeClient(memoryDeviceStore());
+  try {
+    const restoring = client.restore();
+    while (!cluster.connections.length) await toldOn();
+    cluster.connections[0]!.tell();
+    await restoring;
+    await toldOn();
+    expect(client.snapshot.machines.map((m) => m.id)).toEqual([hex(genesis.key), hex(beta.key)]);
+    // Removing the paired entry (e.g. genesis) Node drops it from the UI and stops
+    // reconnecting to its saved URL.
+    machines.shift();
+    cluster.roster();
+    expect(client.snapshot.machines.map((m) => m.id)).toEqual([hex(beta.key)]);
+    expect(client.snapshot.nodeId).toBe(hex(beta.key));
+    const afterRemoval = connects;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(connects).toBe(afterRemoval);
+  } finally {
+    await client.close();
+    cluster.restore();
+  }
 });
