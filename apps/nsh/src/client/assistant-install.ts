@@ -193,3 +193,21 @@ export function runAssistantAction(
   if (row.action === "update" && current)
     return updateAgent(remote, { ...request, installation: current.id });
 }
+
+export type AssistantPreset = "custom" | "herdr" | "rex";
+
+export function customAssistant(id: string, path: string, preset: AssistantPreset) {
+  const key = id.trim();
+  return {
+    id: key,
+    name: key,
+    enabled: true,
+    source: {
+      case: "custom" as const,
+      value: {
+        executable: path.trim(),
+        args: preset === "custom" ? [] : [`--backend=${preset}`],
+      },
+    },
+  };
+}

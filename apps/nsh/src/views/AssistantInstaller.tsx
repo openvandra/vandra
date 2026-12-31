@@ -14,7 +14,9 @@ import {
 import { effect, signal, View } from "nsh";
 import {
   type AssistantData,
+  type AssistantPreset,
   assistantRows,
+  customAssistant,
   runAssistantAction,
   watchAssistants,
 } from "../client/assistant-install.ts";
@@ -28,6 +30,12 @@ export function AssistantInstaller(props: { remote: Remote; machine: string }) {
   const pending = signal<{ agent: string; operationId?: string } | undefined>(undefined);
   const id = signal("");
   const path = signal("");
+  const preset = signal<AssistantPreset>("custom");
+  const selectPreset = (value: AssistantPreset) => {
+    preset.set(value);
+    id.set(value === "custom" ? "" : `agy-${value}`);
+    path.set(value === "custom" ? "" : "vandra-agy-plugin");
+  };
   let owner: { remote: Remote } | undefined;
   effect(() => {
     const remote = props.remote;
@@ -35,8 +43,7 @@ export function AssistantInstaller(props: { remote: Remote; machine: string }) {
     data.set(undefined);
     error.set("");
     pending.set(undefined);
-    id.set("");
-    path.set("");
+    selectPreset("custom");
     if (!visible || !remote) return;
     owner = { remote };
     const close = watchAssistants(remote, data.set, (cause) => error.set(cause.message));
@@ -56,9 +63,8 @@ export function AssistantInstaller(props: { remote: Remote; machine: string }) {
         )
       : snapshot.configs.some((config) => config.id === request.agent && !config.removed);
     if (observed) {
-      if (request.agent === id().trim()) {
-        id.set("");
-        path.set("");
+      if (!request.operationId && request.agent === id().trim()) {
+        selectPreset("custom");
       }
       pending.set(undefined);
     }
@@ -94,14 +100,8 @@ export function AssistantInstaller(props: { remote: Remote; machine: string }) {
       error.set(pt("plugins.install.taken"));
       return;
     }
-    void run(key, (remote) =>
-      addAgent(remote, {
-        id: key,
-        name: key,
-        enabled: true,
-        source: { case: "custom", value: { executable } },
-      }),
-    );
+    const config = customAssistant(key, executable, preset());
+    void run(key, (remote) => addAgent(remote, config));
   };
   return (
     <View class="gap-3">
@@ -158,7 +158,33 @@ export function AssistantInstaller(props: { remote: Remote; machine: string }) {
               )}
             </Each>
           </ItemGroup>
-          <Text size="sm">{pt("plugins.custom.hint")}</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each of={["custom", "herdr", "rex"] as const} key={(value) => value}>
+              {(value) => (
+                <Button
+                  variant={preset() === value() ? "default" : "outline"}
+                  disabled={!!pending()}
+                  onPress={() => {
+                    if (preset() !== value()) selectPreset(value());
+                  }}
+                >
+                  {value() === "custom"
+                    ? pt("plugins.install.custom")
+                    : value() === "herdr"
+                      ? "AGY (Herdr)"
+                      : "AGY (Rex)"}
+                </Button>
+              )}
+            </Each>
+          </View>
+          <Text size="sm">
+            {preset() === "custom"
+              ? pt("plugins.custom.hint")
+              : pt("plugins.install.agy", {
+                  machine: props.machine,
+                  backend: preset() === "rex" ? "rex CLI + Rex Server" : "herdr-core",
+                })}
+          </Text>
           <Input
             placeholder={pt("plugins.install.id")}
             value={id()}
