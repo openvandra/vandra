@@ -20,23 +20,48 @@ export function createPreferenceSaver(
   write: (values: PreferenceValues) => Promise<void>,
   commit: (values: PreferenceValues) => void,
 ) {
-  let intended: PreferenceValues | undefined;
-  let queue: Promise<void> = Promise.resolve();
-  let version = 0;
+  let active = false;
+  let pendingPatch: Partial<PreferenceValues> | undefined;
+  let pendingPromise: Promise<void> | undefined;
+  let resolvePending: (() => void) | undefined;
+  let rejectPending: ((cause: unknown) => void) | undefined;
+
+  const flush = async () => {
+    active = true;
+    try {
+      while (pendingPatch) {
+        const patch = pendingPatch;
+        const resolve = resolvePending!;
+        const reject = rejectPending!;
+        pendingPatch = undefined;
+        pendingPromise = undefined;
+        resolvePending = undefined;
+        rejectPending = undefined;
+        const next: PreferenceValues = { ...readCommitted(), ...patch };
+        try {
+          await write(next);
+          commit(next);
+          resolve();
+        } catch (cause) {
+          reject(cause);
+        }
+      }
+    } finally {
+      active = false;
+    }
+  };
 
   return (patch: Partial<PreferenceValues>): Promise<void> => {
-    const next: PreferenceValues = { ...(intended ?? readCommitted()), ...patch };
-    intended = next;
-    const token = ++version;
-    const run = queue.then(async () => {
-      await write(next);
-      commit(next);
-      if (version === token) intended = undefined;
-    });
-    queue = run.catch(() => {
-      if (version === token) intended = undefined;
-    });
-    return run;
+    pendingPatch = { ...pendingPatch, ...patch };
+    if (!pendingPromise) {
+      pendingPromise = new Promise<void>((resolve, reject) => {
+        resolvePending = resolve;
+        rejectPending = reject;
+      });
+    }
+    const result = pendingPromise;
+    if (!active) void flush();
+    return result;
   };
 }
 

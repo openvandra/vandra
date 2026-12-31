@@ -48,7 +48,7 @@ test("isFollowUpPreference only accepts queue and steer", () => {
   expect(isFollowUpPreference(undefined)).toBe(false);
 });
 
-test("createPreferenceSaver serializes overlapping saves without losing earlier updates", async () => {
+test("createPreferenceSaver coalesces overlapping saves without losing earlier updates", async () => {
   let committed: PreferenceValues = {
     theme: "system",
     enterSends: true,
@@ -72,8 +72,10 @@ test("createPreferenceSaver serializes overlapping saves without losing earlier 
 
   const first = save({ followUp: "steer" });
   const second = save({ enterSends: false });
+  const third = save({ theme: "dark" });
 
-  // Second write waits until first finishes, and preserves followUp: "steer".
+  // Pending saves coalesce into a single bounded next write while the first is in flight.
+  expect(second).toBe(third);
   expect(written).toHaveLength(1);
   expect(written[0]?.followUp).toBe("steer");
   expect(written[0]?.enterSends).toBe(true);
@@ -83,14 +85,16 @@ test("createPreferenceSaver serializes overlapping saves without losing earlier 
   expect(written).toHaveLength(2);
   expect(written[1]?.followUp).toBe("steer");
   expect(written[1]?.enterSends).toBe(false);
+  expect(written[1]?.theme).toBe("dark");
 
   gates[1]!();
-  await second;
+  await Promise.all([second, third]);
   expect(committed.followUp).toBe("steer");
   expect(committed.enterSends).toBe(false);
+  expect(committed.theme).toBe("dark");
 });
 
-test("createPreferenceSaver resets intended state after a failed write", async () => {
+test("createPreferenceSaver does not apply a failed save to a queued follow-up save", async () => {
   let committed: PreferenceValues = {
     theme: "system",
     enterSends: true,
@@ -98,24 +102,36 @@ test("createPreferenceSaver resets intended state after a failed write", async (
     language: "system",
     followUp: "queue",
   };
-  let failNext = true;
+  const written: PreferenceValues[] = [];
+  let rejectFirst!: (cause: Error) => void;
+  let call = 0;
   const save = createPreferenceSaver(
     () => committed,
-    async () => {
-      if (failNext) {
-        failNext = false;
-        throw new Error("disk full");
+    (values) => {
+      written.push(values);
+      if (call++ === 0) {
+        return new Promise<void>((_, reject) => {
+          rejectFirst = reject;
+        });
       }
+      return Promise.resolve();
     },
     (values) => {
       committed = values;
     },
   );
 
-  await expect(save({ followUp: "steer" })).rejects.toThrow("disk full");
-  expect(committed.followUp).toBe("queue");
+  const first = save({ followUp: "steer" });
+  const second = save({ enterSends: false });
 
-  await save({ enterSends: false });
+  rejectFirst(new Error("disk full"));
+  await expect(first).rejects.toThrow("disk full");
+  await second;
+
+  // The second write is built from the last committed state, so failed steer is not applied.
+  expect(written).toHaveLength(2);
+  expect(written[1]?.enterSends).toBe(false);
+  expect(written[1]?.followUp).toBe("queue");
   expect(committed.enterSends).toBe(false);
   expect(committed.followUp).toBe("queue");
 });
