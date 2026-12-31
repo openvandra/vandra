@@ -122,4 +122,13 @@ if __name__ == "__main__":
     assert info["CFBundleExecutable"] == "Vandra"
     # Keep the Unix socket address below the platform limit.
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-        exercise(Path(directory), app, args.previous_helper or app / "Contents/Helpers/vandra")
+        root = Path(directory)
+        exercise(root, app, args.previous_helper or app / "Contents/Helpers/vandra")
+        for name in ("Vandra.app", "next.app"):
+            subprocess.run(["ditto", app, root / name], check=True)
+        source = Path(__file__).parent / "ext/vandra-keychain/src/upgrade.rs"
+        probe = root / "upgrade-test"
+        subprocess.run(["rustc", "--edition=2024", "--test", source, "-o", probe], check=True)
+        subprocess.run([probe, "--ignored", "--exact", "replacement_is_checked_again_after_exit"],
+                       env={"VANDRA_UPGRADE_FIXTURE": directory, "PATH": "/usr/bin:/bin"},
+                       check=True, timeout=40)

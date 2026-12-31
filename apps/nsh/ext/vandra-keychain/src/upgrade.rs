@@ -104,6 +104,13 @@ pub fn schedule_relaunch() -> Result<bool, String> {
     let Some(original) = replacement(false) else {
         return Ok(false);
     };
+    relaunch_command(original, std::process::id(), "/usr/bin/open")
+        .spawn()
+        .map_err(|_| "Cannot schedule desktop relaunch")?;
+    Ok(true)
+}
+
+fn relaunch_command(original: &Bundle, pid: u32, opener: &str) -> Command {
     let path = &original.path;
     let mut command = Command::new("/bin/sh");
     command
@@ -111,19 +118,20 @@ pub fn schedule_relaunch() -> Result<bool, String> {
         .env("PATH", "/usr/bin:/bin")
         .args([
             "-c",
-            r#"pid=$1; requirement=$2; bundle=$3; shift 3
+            r#"pid=$1; requirement=$2; bundle=$3; opener=$4; shift 4
         while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
         for i in 1 2 3 4 5 6 7 8 9 10; do
             /usr/bin/codesign --verify --strict --deep -R "$requirement" "$bundle" || exit 1
-            /usr/bin/open -g "$@" && exit 0
+            "$opener" -g "$@" && exit 0
             sleep 1
         done
         exit 1"#,
             "sh",
         ])
-        .arg(std::process::id().to_string())
+        .arg(pid.to_string())
         .arg(&original.requirement)
-        .arg(path);
+        .arg(path)
+        .arg(opener);
     for key in [
         "VANDRA_DIR",
         "VANDRA_LISTEN",
@@ -141,8 +149,49 @@ pub fn schedule_relaunch() -> Result<bool, String> {
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    command
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a disposable copy of the packaged macOS app"]
+fn replacement_is_checked_again_after_exit() {
+    let root = PathBuf::from(std::env::var_os("VANDRA_UPGRADE_FIXTURE").unwrap());
+    let path = root.join("Vandra.app");
+    // Packaging CI signs ad hoc. Keep the test requirement local to this process.
+    assert!(
+        ORIGINAL
+            .set(Bundle {
+                files: identity(&path).unwrap(),
+                path: path.clone(),
+                requirement: "=identifier org.openvandra.vandra".into(),
+            })
+            .is_ok()
+    );
+    assert!(!ready());
+    fs::rename(&path, root.join("previous.app")).unwrap();
+    fs::rename(root.join("next.app"), &path).unwrap();
+    assert!(ready());
+    let original = replacement(false).unwrap();
+    let mut desktop = Command::new("/bin/sleep").arg("15").spawn().unwrap();
+    let mut pending = relaunch_command(original, desktop.id(), "/bin/echo")
+        .stdout(Stdio::piped())
         .spawn()
-        .map_err(|_| "Cannot schedule desktop relaunch")?;
-    Ok(true)
+        .unwrap();
+    let mut command = relaunch_command(original, desktop.id(), "/bin/echo");
+    assert!(pending.try_wait().unwrap().is_none());
+    desktop.kill().unwrap();
+    desktop.wait().unwrap();
+    let output = pending.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .trim_end()
+            .ends_with(path.to_str().unwrap())
+    );
+    fs::write(path.join("Contents/Helpers/vandra"), b"invalid").unwrap();
+    assert!(!command.status().unwrap().success());
+    assert!(!schedule_relaunch().unwrap());
 }
