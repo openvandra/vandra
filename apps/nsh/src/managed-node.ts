@@ -42,6 +42,7 @@ export function managedNode(
 
   let updateTimer: ReturnType<typeof setTimeout> | undefined;
   let upgrading = false;
+  let pendingAttachment = false;
   let generation = 0;
 
   const makeMonitor = () =>
@@ -151,6 +152,7 @@ export function managedNode(
     if (upgrading) {
       upgrading = false;
       void poll();
+      resumeAttachment();
     }
     updateTimer = setTimeout(() => void checkUpgrade(), 3000);
   };
@@ -186,7 +188,6 @@ export function managedNode(
   };
   const start = async (name: string, previous?: StoredDevice) => {
     error.set("");
-    busy.set(true);
     const owner = current;
     owner?.cancelRestore();
     let stage: "checking" | "starting" | "started" = "checking";
@@ -251,8 +252,6 @@ export function managedNode(
           else await recoverDiscovery();
         }
       }
-    } finally {
-      busy.set(false);
     }
   };
   const restore = async (
@@ -287,16 +286,50 @@ export function managedNode(
       else await client.restore();
     } else await client.restore({ pendingOnly: exists() });
   };
+  // A Network switch may replace the client while startup or an upgrade owns the Node.
+  function resumeAttachment() {
+    if (closed || busy() || upgrading || !pendingAttachment || !current) return;
+    void attach(current);
+  }
+  function finishStartup() {
+    busy.set(false);
+    resumeAttachment();
+  }
+  async function attach(next?: NativeClient) {
+    const detached = !current;
+    current = next;
+    pendingAttachment = !!next;
+    if (closed || busy() || upgrading || !next) return;
+    pendingAttachment = false;
+    if (detached) void monitor.refresh();
+    busy.set(true);
+    try {
+      if (owned() && appKey) {
+        if (restorePairing) await next.restore();
+        else await next.connectOwned(appKey, options.resumeLocal);
+      } else await restore(next);
+    } catch (cause) {
+      if (closed || current !== next) return;
+      if (owned()) await rollback(cause);
+      else {
+        error.set(String(cause));
+        await next.restore();
+      }
+    } finally {
+      finishStartup();
+    }
+  }
   void (async () => {
     try {
       const hasOwn = await manager.exists();
       exists.set(hasOwn);
       if (!hasOwn) monitor.start();
+      pendingAttachment = false;
       if (!closed && current) await restore(current, false, 2);
     } catch (cause) {
       error.set(String(cause));
     } finally {
-      busy.set(false);
+      finishStartup();
     }
   })();
   Application.setQuitRequestOptions({ system: true });
@@ -310,31 +343,7 @@ export function managedNode(
     void manager.stop();
   });
   return {
-    attach: async (next?: NativeClient) => {
-      const detached = !current;
-      current = next;
-      if (closed || busy() || !next) return;
-      if (detached) void monitor.refresh();
-      if (owned() && appKey) {
-        busy.set(true);
-        try {
-          if (restorePairing) await next.restore();
-          else await next.connectOwned(appKey, options.resumeLocal);
-        } catch (cause) {
-          await rollback(cause);
-        } finally {
-          busy.set(false);
-        }
-      } else {
-        try {
-          await restore(next);
-        } catch (cause) {
-          if (closed || current !== next) return;
-          error.set(String(cause));
-          await next.restore();
-        }
-      }
-    },
+    attach,
     reconnect: async () => {
       if (!closed && !busy()) await current?.restore();
     },
@@ -354,16 +363,15 @@ export function managedNode(
         error.set(validation);
         return;
       }
-      if (options.resumeLocal && exists() && current) {
-        busy.set(true);
-        try {
-          await restore(current, true);
-        } catch (cause) {
-          error.set(String(cause));
-        } finally {
-          busy.set(false);
-        }
-      } else await start(name.trim());
+      busy.set(true);
+      try {
+        if (options.resumeLocal && exists() && current) await restore(current, true);
+        else await start(name.trim());
+      } catch (cause) {
+        error.set(String(cause));
+      } finally {
+        finishStartup();
+      }
     },
   };
 }

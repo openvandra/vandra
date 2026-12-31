@@ -1028,7 +1028,7 @@ export function NativeApp(props: {
     if (!link || props.network?.busy()) return;
     if (state().phase === "paired") {
       error.set("Add a Network to use the pairing link.");
-    } else if (state().phase === "unpaired" && !state().pendingPairing) {
+    } else if (state().phase === "unpaired") {
       invitation.set(undefined);
       password.set("");
       passwordRequired.set(false);

@@ -55,13 +55,14 @@ export function RelayPage(props: {
     props.relays?.cloudflare?.state === CloudflareState.DEPLOYING;
   const save = async (key: string, urls: string[], added = false) => {
     if (slotBusy(key) || !props.onChange) return;
+    const submitted = typed();
     const next = new Set(pendingSlots());
     next.add(key);
     pendingSlots.set(next);
     error.set("");
     try {
       await props.onChange(urls);
-      if (!disposed && added) typed.set("");
+      if (!disposed && added && typed() === submitted) typed.set("");
     } catch (cause) {
       if (!disposed && !(cause instanceof Uncertain))
         error.set(cause instanceof Error ? cause.message : String(cause));

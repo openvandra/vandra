@@ -982,6 +982,7 @@ export class NativeClient {
       if (pairing.signal.aborted) throw new Error("Connecting was cancelled.");
     };
     this.#update({ phase: "restoring", error: "" });
+    const previousStore = this.#localStore;
     const admission = withinControl(
       async () => {
         const { device, records } = parseAppKey(key, desktop);
@@ -1019,6 +1020,7 @@ export class NativeClient {
       await admission.result;
       check();
     } catch (error) {
+      this.#localStore = previousStore;
       await this.#release();
       if (pairing.signal.aborted) settled = this.#settlePairing(settled);
       if (!this.#closed) this.#clearPairing({ error: String(error) });
