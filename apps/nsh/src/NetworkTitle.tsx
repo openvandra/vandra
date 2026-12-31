@@ -99,22 +99,24 @@ export function NetworkTitle(props: {
         onSave={save}
         labels={{ save: sharedText("dialog.save"), cancel: sharedText("dialog.cancel") }}
       >
-        <WriteRecoveryPanel actions={choices()} connected={props.available} />
-        <Field>
-          <FieldLabel text={sharedText("network.name")} />
-          <Input
-            testID="rename-network"
-            value={value()}
-            onValueChange={(event) => {
-              value.set(event.value);
-              error.set("");
-            }}
-            onSubmit={save}
-          />
-          <If when={error()}>
-            <FieldError>{error()}</FieldError>
-          </If>
-        </Field>
+        <If when={open()}>
+          <WriteRecoveryPanel actions={choices()} connected={props.available} />
+          <Field>
+            <FieldLabel text={sharedText("network.name")} />
+            <Input
+              testID="rename-network"
+              value={value()}
+              onValueChange={(event) => {
+                value.set(event.value);
+                error.set("");
+              }}
+              onSubmit={save}
+            />
+            <If when={error()}>
+              <FieldError>{error()}</FieldError>
+            </If>
+          </Field>
+        </If>
       </FieldDialog>
     </View>
   );

@@ -62,7 +62,7 @@ export function StartMention(props: {
         props.onOpenChange(false);
       }}
     >
-      {() => (
+      <If when={props.open}>
         <AgentModelPicker
           agents={selectable()}
           providers={props.state.providers}
@@ -78,7 +78,7 @@ export function StartMention(props: {
           }}
           onChoiceChange={choice.set}
         />
-      )}
+      </If>
     </FieldDialog>
   );
 }

@@ -119,40 +119,42 @@ export function GuestManagement(props: {
         }
         onSave={submitField}
       >
-        <Field>
-          <FieldLabel text="Title" />
-          <Input
-            testID="guest-title"
-            value={title()}
-            onValueChange={(event) => title.set(event.value)}
-            onSubmit={submitField}
-          />
-          <If
-            when={
-              props.guest.commands.get(props.guest.id, "manage", "rename")?.phase === "uncertain"
-            }
-          >
-            <View class="flex-row gap-2">
-              <Button
-                onPress={() =>
-                  act(async () => {
-                    await props.guest.check("manage");
-                    if (
-                      props.guest.commands.get(props.guest.id, "manage", "rename")?.phase ===
-                      "accepted"
-                    )
-                      renaming.set(false);
-                  })
-                }
-              >
-                Check again
-              </Button>
-              <Button variant="ghost" onPress={() => props.guest.abandon("manage")}>
-                Dismiss
-              </Button>
-            </View>
-          </If>
-        </Field>
+        <If when={renaming()}>
+          <Field>
+            <FieldLabel text="Title" />
+            <Input
+              testID="guest-title"
+              value={title()}
+              onValueChange={(event) => title.set(event.value)}
+              onSubmit={submitField}
+            />
+            <If
+              when={
+                props.guest.commands.get(props.guest.id, "manage", "rename")?.phase === "uncertain"
+              }
+            >
+              <View class="flex-row gap-2">
+                <Button
+                  onPress={() =>
+                    act(async () => {
+                      await props.guest.check("manage");
+                      if (
+                        props.guest.commands.get(props.guest.id, "manage", "rename")?.phase ===
+                        "accepted"
+                      )
+                        renaming.set(false);
+                    })
+                  }
+                >
+                  Check again
+                </Button>
+                <Button variant="ghost" onPress={() => props.guest.abandon("manage")}>
+                  Dismiss
+                </Button>
+              </View>
+            </If>
+          </Field>
+        </If>
       </FieldDialog>
     </View>
   );

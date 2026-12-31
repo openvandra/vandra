@@ -268,34 +268,36 @@ export function ProjectDetails(props: {
         canSave={connected() && !blocked("scratch") && !!scratchPath().trim()}
         onSave={submitField}
       >
-        <Field>
-          <FieldLabel text="Directory on the Node" />
-          <If when={held().commands.get("scratch")?.phase === "uncertain"}>
-            <View class="flex-row gap-2">
-              <Button
-                onPress={() =>
-                  run(
-                    manager.check("scratch").then(() => {
-                      if (manager.snapshot.commands.get("scratch")?.phase === "accepted")
-                        scratchOpen.set(false);
-                    }),
-                  )
-                }
-              >
-                Check again
-              </Button>
-              <Button variant="ghost" onPress={() => manager.abandon("scratch")}>
-                Dismiss
-              </Button>
-            </View>
-          </If>
-          <Input
-            testID="scratch-path"
-            value={scratchPath()}
-            onValueChange={(event) => scratchPath.set(event.value)}
-            onSubmit={submitField}
-          />
-        </Field>
+        <If when={scratchOpen()}>
+          <Field>
+            <FieldLabel text="Directory on the Node" />
+            <If when={held().commands.get("scratch")?.phase === "uncertain"}>
+              <View class="flex-row gap-2">
+                <Button
+                  onPress={() =>
+                    run(
+                      manager.check("scratch").then(() => {
+                        if (manager.snapshot.commands.get("scratch")?.phase === "accepted")
+                          scratchOpen.set(false);
+                      }),
+                    )
+                  }
+                >
+                  Check again
+                </Button>
+                <Button variant="ghost" onPress={() => manager.abandon("scratch")}>
+                  Dismiss
+                </Button>
+              </View>
+            </If>
+            <Input
+              testID="scratch-path"
+              value={scratchPath()}
+              onValueChange={(event) => scratchPath.set(event.value)}
+              onSubmit={submitField}
+            />
+          </Field>
+        </If>
       </FieldDialog>
     </View>
   );

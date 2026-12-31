@@ -2607,44 +2607,48 @@ export function NativeApp(props: {
               }
               onSave={submitRename}
             >
-              <Field>
-                <FieldLabel text="Title" />
-                <Input
-                  testID="conversation-title"
-                  value={renameTitle()}
-                  onValueChange={(event) => renameTitle.set(event.value)}
-                  onSubmit={submitRename}
-                />
-                <If when={renameError()}>
-                  <Text tone="destructive">{renameError()}</Text>
-                </If>
-                <If when={sessionAction(renaming(), "rename")?.phase === "uncertain"}>
-                  <View class="flex-row gap-2">
-                    <Button
-                      disabled={!state().connected}
-                      onPress={() => {
-                        const id = renaming();
-                        if (id)
-                          void props.client
-                            .checkSessionCommand(id, "rename")
-                            .catch((cause) => renameError.set(String(cause)));
-                      }}
-                    >
-                      Check outcome
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      onPress={() => {
-                        const id = renaming();
-                        if (id) props.client.abandonSessionCommand(id, "rename");
-                        renameError.set("");
-                      }}
-                    >
-                      Dismiss
-                    </Button>
-                  </View>
-                </If>
-              </Field>
+              {/* FieldDialog children are not lazy in agentui-nsh 0.1.43, so mount
+                  them only while open to avoid nsh 0.8.1 disposing kept inputs on close. */}
+              <If when={!!renaming()}>
+                <Field>
+                  <FieldLabel text="Title" />
+                  <Input
+                    testID="conversation-title"
+                    value={renameTitle()}
+                    onValueChange={(event) => renameTitle.set(event.value)}
+                    onSubmit={submitRename}
+                  />
+                  <If when={renameError()}>
+                    <Text tone="destructive">{renameError()}</Text>
+                  </If>
+                  <If when={sessionAction(renaming(), "rename")?.phase === "uncertain"}>
+                    <View class="flex-row gap-2">
+                      <Button
+                        disabled={!state().connected}
+                        onPress={() => {
+                          const id = renaming();
+                          if (id)
+                            void props.client
+                              .checkSessionCommand(id, "rename")
+                              .catch((cause) => renameError.set(String(cause)));
+                        }}
+                      >
+                        Check outcome
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        onPress={() => {
+                          const id = renaming();
+                          if (id) props.client.abandonSessionCommand(id, "rename");
+                          renameError.set("");
+                        }}
+                      >
+                        Dismiss
+                      </Button>
+                    </View>
+                  </If>
+                </Field>
+              </If>
             </FieldDialog>
             <AgentAppPanels
               bar={!!openedImage() || terminalOpen()}

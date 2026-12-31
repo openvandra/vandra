@@ -19,13 +19,18 @@ test("DevicesPage dialogs stay closable and other devices stay usable when comma
   await app.keyboard.press("escape");
   await app.waitFor("id:device-name", { state: "gone" });
 
-  // While dev-a rename hangs, dev-b's menu and Rename dialog must still work.
+  // While dev-a rename hangs, dev-b's menu and Rename dialog must still work:
+  // reopening the dialog must reset the field value and keep change/submit live.
   await app.press("id:device-menu-dev-b");
   await app.waitFor("id:device-rename-dev-b");
   await app.press("id:device-rename-dev-b");
   await app.waitFor("id:device-rename-dev-b", { state: "gone" });
   await app.waitFor("id:device-name");
+  expect(app.value("id:device-name")).toBe("Tablet");
   await app.type("id:device-name", " Two");
+  expect(app.value("id:device-name")).toBe("Tablet Two");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.storage()["device-rename"] === "dev-b:Tablet Two");
   await app.press("role:button[Cancel]");
   await app.waitFor("id:device-name", { state: "gone" });
 
@@ -92,9 +97,10 @@ test("NetworkTitle rename dialog stays closable on Escape and Cancel while renam
   await app.keyboard.press("escape");
   await app.waitFor("id:rename-network", { state: "gone" });
 
-  // Reopen and close via Cancel while still pending.
+  // Reopen and close via Cancel while still pending; input must reset to current name.
   await app.press("Sample Net");
   await app.waitFor("id:rename-network");
+  expect(app.value("id:rename-network")).toBe("Sample Net");
   await app.press("role:button[Cancel]");
   await app.waitFor("id:rename-network", { state: "gone" });
 });
