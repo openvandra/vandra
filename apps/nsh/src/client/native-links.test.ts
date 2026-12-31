@@ -7,6 +7,11 @@ const uri =
   "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/fausukzmfuxc6mbrgiztinjwg4/sessions/fausukzmfuxc6mbrgiztinjwg4";
 test("scheme and HTTPS twins select only their authoritative Network, Node and session", () => {
   const link = readNativeLink(uri);
+  expect(readNativeLink(uri.replace("vandra:", "VaNdRa:"))).toEqual(link);
+  expect(readNativeLink("VANDRA://relays/example.com")).toEqual({
+    kind: "relay",
+    relay: "wss://example.com/",
+  });
   if (link.kind !== "session") throw new Error("Expected session link");
   const twin = readNativeLink(`https://node.example.test/#/${uri.slice("vandra://".length)}`);
   expect(twin).toEqual(link);

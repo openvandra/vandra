@@ -1,4 +1,6 @@
 import { decodeId, parseLink, parseTwin } from "@vandra/app";
+import { signal } from "nsh";
+import { relayLink } from "../shared/relays.ts";
 import type { Snapshot } from "./client.ts";
 import { pairingTarget } from "./invite.ts";
 import { hex } from "./outbox.ts";
@@ -11,13 +13,21 @@ export type SessionDestination = {
 };
 export type NativeLink =
   | { kind: "app" }
+  | { kind: "relay"; relay: string }
   | { kind: "session"; target: SessionDestination }
   | { kind: "invite"; text: string; target?: SessionDestination };
+export const pendingInvite = () =>
+  signal<Extract<NativeLink, { kind: "invite" }> | undefined>(undefined);
 export function readNativeLink(text: string): NativeLink {
   if (new TextEncoder().encode(text).length > 4096) throw new Error("This link is too long.");
-  const value = text.trim();
+  const value = text.trim().replace(/^vandra:/i, "vandra:");
   const link = value.startsWith("vandra:") ? parseLink(value) : parseTwin(value).link;
   if (link.kind === "app") return { kind: "app" };
+  if (link.kind === "relay") {
+    const relay = relayLink(link.relay);
+    if (!relay) throw new Error("Invalid relay link.");
+    return { kind: "relay", relay };
+  }
   if (link.kind === "invite") {
     pairingTarget(value, "ios");
     return {

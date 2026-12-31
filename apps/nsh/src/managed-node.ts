@@ -134,7 +134,8 @@ export function managedNode(
   const checkUpgrade = async () => {
     if (closed) return;
     try {
-      if ((await ManagedNode.upgradeReady()) && !closed) {
+      // Let startup (including delayed store retries) finish before draining.
+      if (!busy() && (await ManagedNode.upgradeReady()) && !closed && !busy()) {
         // Invalidate status reads that may finish after a cancelled relaunch.
         generation++;
         upgrading = true;

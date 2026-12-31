@@ -19,13 +19,15 @@ import {
   StatusMark,
   Text,
 } from "agentui/native";
-import { cleanup, signal, View } from "nsh";
+import { cleanup, effect, signal, View } from "nsh";
 import { relayOrigin } from "../shared/cloudflare.ts";
 import { MAX_RELAYS, moveUp, relayDuration, validateRelay } from "../shared/relays.ts";
 import { sharedText } from "./messages.ts";
 
 export function RelayPage(props: {
   relays?: Relays;
+  offeredRelay?: string;
+  onOfferRead?: () => void;
   pending?: boolean;
   error?: string;
   onChange?: (urls: string[]) => Promise<void>;
@@ -34,6 +36,12 @@ export function RelayPage(props: {
 }) {
   const typed = signal("");
   const error = signal("");
+  effect(() => {
+    if (!props.offeredRelay) return;
+    typed.set(props.offeredRelay);
+    error.set("");
+    props.onOfferRead?.();
+  });
   const pendingSlots = signal<ReadonlySet<string>>(new Set());
   let disposed = false;
   cleanup(() => {
