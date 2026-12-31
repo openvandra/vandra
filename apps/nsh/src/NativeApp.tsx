@@ -637,6 +637,16 @@ export function NativeApp(props: {
   const sharing = signal(props.client.sharing.snapshot);
   cleanup(props.client.sharing.watch(sharing.set));
   const providerPreset = signal<string | undefined>(undefined);
+  const providerAgent = signal<string | undefined>(undefined);
+  let providerScope = "";
+  effect(() => {
+    const scope = JSON.stringify([state().networkId, state().nodeId]);
+    if (scope === providerScope) return;
+    providerScope = scope;
+    providerId.set(undefined);
+    providerPreset.set(undefined);
+    providerAgent.set(undefined);
+  });
   const providerPlaces = providerNavigation({
     client: props.client,
     snapshot: state,
@@ -645,10 +655,13 @@ export function NativeApp(props: {
     selected: providerId,
     onOwn: () => showPage("own-configuration"),
     onProvider: (id) => {
+      providerPreset.set(undefined);
+      providerAgent.set(undefined);
       providerId.set(id);
       showPage("providers");
     },
-    onPreset: (id) => {
+    onPreset: (id, agent) => {
+      providerAgent.set(agent);
       providerPreset.set(id);
       providerId.set(newId());
       showPage("providers");
@@ -3145,12 +3158,18 @@ export function NativeApp(props: {
                         <ProviderEditor
                           id={id().id}
                           kind={
-                            providerPreset() === "claude"
-                              ? ProviderKind.ACCOUNT
-                              : ProviderKind.ENDPOINT
+                            providerAgent()
+                              ? ProviderKind.AGENT_ACCOUNT
+                              : providerPreset() === "claude"
+                                ? ProviderKind.ACCOUNT
+                                : ProviderKind.ENDPOINT
                           }
+                          agent={providerAgent()}
+                          onSignIn={(id) => props.client.signInProvider(id)}
                           catalogId={
-                            providerPreset() && !["endpoint", "claude"].includes(providerPreset()!)
+                            !providerAgent() &&
+                            providerPreset() &&
+                            !["endpoint", "claude"].includes(providerPreset()!)
                               ? providerPreset()
                               : undefined
                           }

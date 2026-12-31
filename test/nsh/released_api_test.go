@@ -80,7 +80,6 @@ var passed = map[string]bool{
 // webOnly are methods newer than some released Node that packages/app sends
 // for the web client, which a Node serves itself, by the function that does.
 var webOnly = map[string]string{
-	"provider.signIn":         "signInProvider",
 	"session.archiveLeaf":     ".archiveLeaf(",
 	"session.archiveReviewed": ".archiveReviewed(",
 }
@@ -114,6 +113,8 @@ func TestNshSendsOnlyWhatReleasedNodesServe(t *testing.T) {
 		const file = "packages/app/src/plugins.ts"
 		sources[file] = strings.Replace(sources[file], "return command(client, API.pluginConfigure, req);", "", 1)
 	}
+	accountSignIn := sent{file: "packages/app/src/agents.ts", kind: "channel", name: "provider.signIn"}
+	guardedSignIn := guardedProviderSignIn(sources, string(guard))
 	all, unread := names(sources, methods)
 	for _, u := range unread {
 		t.Errorf("%s: cannot tell which name this sends", u)
@@ -140,6 +141,9 @@ func TestNshSendsOnlyWhatReleasedNodesServe(t *testing.T) {
 		release := strings.TrimSuffix(filepath.Base(file), ".txt")
 		served := strings.Fields(strings.ReplaceAll(string(data), " ", ":"))
 		for _, s := range all {
+			if s == accountSignIn && guardedSignIn {
+				continue
+			}
 			if _, web := webOnly[s.name]; web && strings.HasPrefix(s.file, "packages/app/") {
 				continue
 			}
@@ -148,6 +152,24 @@ func TestNshSendsOnlyWhatReleasedNodesServe(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Local accounts require a capable agent and a matching guarded channel.
+func guardedProviderSignIn(sources map[string]string, guard string) bool {
+	const client = "apps/nsh/src/client/client.ts"
+	for file, src := range sources {
+		if strings.HasPrefix(file, "apps/nsh/") && file != client && strings.Contains(src, "signInProvider") && file != "apps/nsh/src/NativeApp.tsx" {
+			return false
+		}
+	}
+	guard = withoutComments(guard)
+	src := withoutComments(sources[client])
+	return strings.Count(sources["packages/app/src/agents.ts"], "API.providerSignIn") == 1 &&
+		strings.Count(guard, "API.providerSignIn") == 1 && strings.Contains(guard, "op(API.providerSignIn, {") &&
+		strings.Contains(src, "guardWrites(remote);") && strings.Contains(src, "agent.id === provider.agent && agent.agentAccounts") &&
+		strings.Count(src, "signInProvider(") == 2 && strings.Contains(src, "signInProvider(locked.remote, id)") &&
+		strings.Count(sources["apps/nsh/src/NativeApp.tsx"], "signInProvider") == 1 &&
+		strings.Contains(sources["apps/nsh/src/NativeApp.tsx"], "props.client.signInProvider(id)")
 }
 
 // Older Nodes lack plugin.configure. Only the guarded settings form may use it.

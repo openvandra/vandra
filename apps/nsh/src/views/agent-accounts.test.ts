@@ -365,7 +365,11 @@ test("quota rows, provider sections, presets, and child defaults follow local-on
   expect(sections.map((s) => [s.id, s.providers.map((p) => p.id)])).toEqual([
     ["accounts", ["acct-out", "acct-work"]],
   ]);
-  expect(providerPresets([workAccount], [], [agy]).map((p) => p.id)).toEqual(["endpoint"]);
+  const herdr = create(AgentSchema, { id: "agy-herdr", name: agy.name, agentAccounts: true });
+  const legacy = create(AgentSchema, { id: "legacy", name: agy.name });
+  const presets = providerPresets([workAccount], [], [agy, herdr, legacy]);
+  expect(presets.map((p) => p.agent)).toEqual([undefined, "agy-acp", "agy-herdr"]);
+  expect(presets[1].name === presets[2].name).toBe(false);
 
   const limits = new Map([
     [

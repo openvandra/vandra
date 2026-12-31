@@ -81,8 +81,6 @@ test("signed-out account shows concise trigger and single full warning on the ri
       text.includes("Expired is signed out. Sign in again or choose another model."),
     ),
   ).toBe(false);
-  expect(app.count("id:provider-save")).toBe(0);
-  expect(app.count("id:provider-delete")).toBe(0);
   await app.press("id:picker-accounts-signed-out");
   await app.waitFor("Expired is signed out. Sign in again or choose another model.");
   // Full signed-out sentence appears once on the right; no duplicate top "not available" banner

@@ -10,6 +10,7 @@ import {
   ProviderKind,
   type ProviderModelList,
   type ProviderResolution,
+  type ProviderSignInFollow,
   type ProviderTarget,
 } from "@vandra/app";
 import {
@@ -66,6 +67,7 @@ import { sharedText, t } from "./messages.ts";
 import { PlanLimitsHeader } from "./PlanLimits.tsx";
 import { ProviderCatalogFields } from "./ProviderCatalogFields.tsx";
 import { ProviderModels } from "./ProviderModels.tsx";
+import { ProviderSignIn } from "./ProviderSignIn.tsx";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";
 import { WriteRecoveryPanel } from "./WriteRecovery.tsx";
 
@@ -99,6 +101,8 @@ export function ProviderEditor(props: {
   id: string;
   nodeName: string;
   kind?: ProviderKind;
+  agent?: string;
+  onSignIn?: (id: string) => Promise<ProviderSignInFollow>;
   catalogId?: string;
   agents: Agent[];
   limits?: PlanLimits;
@@ -115,79 +119,13 @@ export function ProviderEditor(props: {
 }) {
   const id = props.id;
   const kind = props.provider?.kind ?? props.kind ?? ProviderKind.ENDPOINT;
-  // Local agent accounts are read-only here: never query the network or show
-  // sign-in, rename, or delete controls that are not implemented in nsh.
-  if (kind === ProviderKind.AGENT_ACCOUNT && props.provider) {
-    const current = () => props.provider!;
-    const owners = () => agentNames(usersOf(current(), props.agents)) || current().agent;
-    const address = () => providerAddress(current());
-    const usage = () => (props.limits ? accountLimits(props.limits, current()) : undefined);
-    const models = () => current().accountModels.filter((model) => model.id !== "");
-    return (
-      <AgentAppPage>
-        <View class="flex-row items-center gap-3">
-          <AgentMark id={current().agent} />
-          <View class="min-w-0">
-            <Text size="base">{current().name || current().id}</Text>
-            <Text size="xs" tone="muted">
-              {[
-                sharedText("providers.onlyOn").replace("{node}", props.nodeName),
-                owners(),
-                address(),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </Text>
-          </View>
-        </View>
-        <Text size="sm" tone="muted">
-          {sharedText("providers.agentAccountLocalHint")}
-        </Text>
-        <If when={current().state === AgentState.SIGNED_OUT}>
-          <Alert variant="warning">
-            <AlertDescription>{t("account.signedOutHint")}</AlertDescription>
-          </Alert>
-        </If>
-        <If when={current().state !== AgentState.SIGNED_OUT && usage()?.windows.length}>
-          <AgentAppProjectSection title={sharedText("providers.usage")}>
-            <PlanLimitsHeader row={usage()!} />
-          </AgentAppProjectSection>
-        </If>
-        <AgentAppProjectSection title={t("account.models")}>
-          <If
-            when={models().length > 0}
-            else={
-              <Text size="sm" tone="muted">
-                {t("account.noModels")}
-              </Text>
-            }
-          >
-            <ItemGroup>
-              <Each of={models()} key={(model) => model.id}>
-                {(model) => (
-                  <Item size="compact">
-                    <ItemContent>
-                      <ItemTitle text={model().name || model().id} />
-                      <If when={model().description}>
-                        <ItemDescription>{model().description}</ItemDescription>
-                      </If>
-                    </ItemContent>
-                    <If when={model().price}>
-                      <ItemMeta>
-                        <Text size="xs" tone="muted">
-                          {model().price}
-                        </Text>
-                      </ItemMeta>
-                    </If>
-                  </Item>
-                )}
-              </Each>
-            </ItemGroup>
-          </If>
-        </AgentAppProjectSection>
-      </AgentAppPage>
-    );
-  }
+  const account = kind === ProviderKind.AGENT_ACCOUNT;
+  const owner = props.provider?.agent ?? props.agent;
+  const supported = () => props.agents.some((agent) => agent.id === owner && agent.agentAccounts);
+  const usage = () =>
+    props.limits && props.provider ? accountLimits(props.limits, props.provider) : undefined;
+  const models = () => props.provider?.accountModels.filter((model) => model.id !== "") ?? [];
+  const signingIn = signal(false);
   const name = signal(props.provider?.name ?? "");
   const target = signal<TargetDraft>(draftOf(props.provider, props.catalogId));
   const secret = signal("");
@@ -237,13 +175,17 @@ export function ProviderEditor(props: {
   };
   const wasDeleted = () =>
     deleted() || (!props.provider && actionCommand("delete")?.phase === "accepted");
-  const writeBlocked = () =>
+  const commandBlocked = () =>
     wasDeleted() ||
     props.available === false ||
     saving() ||
     deletingPending() ||
     ["pending", "uncertain"].includes(actionCommand("save")?.phase ?? "") ||
     ["pending", "uncertain"].includes(actionCommand("delete")?.phase ?? "");
+  const writeBlocked = () => commandBlocked() || signingIn();
+  const saveBlocked = () =>
+    writeBlocked() ||
+    (account && (!supported() || (!props.provider && actionCommand("save")?.phase === "accepted")));
   const validInputs = () => providerInputsValid(name(), secret(), target());
   const wanted = () => spokenDialects(props.agents);
   const catalog = () =>
@@ -255,7 +197,9 @@ export function ProviderEditor(props: {
   const dialects = () => dialectsOf(target(), catalog(), wanted());
   const keyless = () => kind === ProviderKind.ENDPOINT && target().kind === "manual" && noKey();
   const needsSecret = () =>
-    !keyless() && (!props.provider || props.provider.noKey || props.provider.local !== local());
+    !account &&
+    !keyless() &&
+    (!props.provider || props.provider.noKey || props.provider.local !== local());
   const resolveLatest = async () => {
     if (resolving) return;
     resolving = true;
@@ -299,17 +243,18 @@ export function ProviderEditor(props: {
     error.set("");
     refresh();
   };
-  void props
-    .onCatalog(wanted())
-    .then((value) => {
-      if (!disposed) {
-        catalogs.set(value);
-        refresh();
-      }
-    })
-    .catch((cause) => {
-      if (!disposed) error.set(String(cause));
-    });
+  if (!account)
+    void props
+      .onCatalog(wanted())
+      .then((value) => {
+        if (!disposed) {
+          catalogs.set(value);
+          refresh();
+        }
+      })
+      .catch((cause) => {
+        if (!disposed) error.set(String(cause));
+      });
   const runSlot = async (
     slot: ReturnType<typeof signal<boolean>>,
     guard: () => boolean,
@@ -351,7 +296,7 @@ export function ProviderEditor(props: {
     )
       return;
     if (needsSecret() && !secret().trim()) return;
-    void runSlot(saving, writeBlocked, () =>
+    void runSlot(saving, saveBlocked, () =>
       props.onSave({
         id,
         name: name().trim(),
@@ -360,7 +305,8 @@ export function ProviderEditor(props: {
         dialects: kind === ProviderKind.ENDPOINT ? dialects() : [],
         secret: withoutKey ? "" : secret().trim(),
         models: kind === ProviderKind.ENDPOINT ? chosenFor(chosen(), dialects()) : {},
-        local: local(),
+        ...(account ? { agent: owner } : {}),
+        local: account || local(),
         noKey: withoutKey,
       }),
     );
@@ -395,37 +341,78 @@ export function ProviderEditor(props: {
       <If when={wasDeleted()}>
         <Text>{currentLanguage() === "zh-Hans" ? "服务商已删除。" : "Provider deleted."}</Text>
       </If>
-      <View class="flex-row items-center gap-3">
-        <Mark
-          icon={
-            catalogPresets(catalogs(), props.agents, props.provider ? [props.provider] : []).find(
-              (preset) =>
-                preset.id ===
-                (kind === ProviderKind.ACCOUNT
-                  ? "claude"
-                  : target().kind === "catalog"
-                    ? (target() as Extract<TargetDraft, { kind: "catalog" }>).provider
-                    : ""),
-            )?.icon ?? ApiIcon
-          }
-          class="size-5 tint-foreground shrink-0"
-        />
-        <View class="min-w-0">
-          <Text size="base">{props.provider?.name || sharedText("providers.endpointName")}</Text>
-          <Text size="xs" tone="muted">
-            {[
-              props.provider?.local
-                ? sharedText("providers.onlyOn").replace("{node}", props.nodeName)
-                : sharedText("providers.everywhere"),
-              agentNames(usersOf({ kind, dialects: dialects() }, props.agents)) ||
-                sharedText("providers.unused"),
-              providerAddress({ kind, target: targetOf(target()) }),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
+      <If
+        when={account}
+        else={
+          <View class="flex-row items-center gap-3">
+            <Mark
+              icon={
+                catalogPresets(
+                  catalogs(),
+                  props.agents,
+                  props.provider ? [props.provider] : [],
+                ).find(
+                  (preset) =>
+                    preset.id ===
+                    (kind === ProviderKind.ACCOUNT
+                      ? "claude"
+                      : target().kind === "catalog"
+                        ? (target() as Extract<TargetDraft, { kind: "catalog" }>).provider
+                        : ""),
+                )?.icon ?? ApiIcon
+              }
+              class="size-5 tint-foreground shrink-0"
+            />
+            <View class="min-w-0">
+              <Text size="base">
+                {props.provider?.name || sharedText("providers.endpointName")}
+              </Text>
+              <Text size="xs" tone="muted">
+                {[
+                  props.provider?.local
+                    ? sharedText("providers.onlyOn").replace("{node}", props.nodeName)
+                    : sharedText("providers.everywhere"),
+                  agentNames(usersOf({ kind, dialects: dialects() }, props.agents)) ||
+                    sharedText("providers.unused"),
+                  providerAddress({ kind, target: targetOf(target()) }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+            </View>
+          </View>
+        }
+      >
+        <View class="flex-row items-center gap-3">
+          <AgentMark id={owner ?? ""} />
+          <View class="min-w-0">
+            <Text size="base">
+              {props.provider?.name ||
+                sharedText("providers.agentAccountName").replace("{agent}", owner ?? "")}
+            </Text>
+            <Text size="xs" tone="muted">
+              {[
+                sharedText("providers.onlyOn").replace("{node}", props.nodeName),
+                owner,
+                props.provider && providerAddress(props.provider),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          </View>
         </View>
-      </View>
+        <Text size="sm" tone="muted">
+          {sharedText("providers.agentAccountLocalHint")}
+        </Text>
+        <If when={props.provider && props.onSignIn && !wasDeleted()}>
+          <ProviderSignIn
+            open={() => props.onSignIn!(id)}
+            disabled={commandBlocked() || !supported() || deleting()}
+            signedIn={props.provider?.state === AgentState.READY}
+            onBusy={signingIn.set}
+          />
+        </If>
+      </If>
       <If when={!validInputs()}>
         <FieldError>{t("providers.inputLong")}</FieldError>
       </If>
@@ -587,52 +574,54 @@ export function ProviderEditor(props: {
             {(message) => <FieldError>{message()}</FieldError>}
           </Each>
         </If>
-        <If when={!(kind === ProviderKind.ENDPOINT && target().kind === "manual" && noKey())}>
+        <If when={!account}>
+          <If when={!keyless()}>
+            <Field orientation="responsive">
+              <FieldLabel
+                text={sharedText(
+                  kind === ProviderKind.ENDPOINT ? "providers.key" : "providers.token",
+                )}
+              />
+              <Input
+                type="password"
+                testID="provider-secret"
+                value={secret()}
+                onValueChange={(e) => {
+                  const before = validInputs();
+                  secretVersion++;
+                  secret.set(e.value.slice(0, 4097));
+                  if (!before && validInputs()) refresh();
+                }}
+              />
+              <If when={props.provider}>
+                <FieldDescription>
+                  {props.provider?.keyHint
+                    ? sharedText("providers.keepSecret").replace("{hint}", props.provider.keyHint)
+                    : sharedText("providers.keepSecretPlain")}
+                </FieldDescription>
+              </If>
+            </Field>
+          </If>
           <Field orientation="responsive">
-            <FieldLabel
-              text={sharedText(
-                kind === ProviderKind.ENDPOINT ? "providers.key" : "providers.token",
-              )}
-            />
-            <Input
-              type="password"
-              testID="provider-secret"
-              value={secret()}
-              onValueChange={(e) => {
-                const before = validInputs();
-                secretVersion++;
-                secret.set(e.value.slice(0, 4097));
-                if (!before && validInputs()) refresh();
-              }}
-            />
-            <If when={props.provider}>
-              <FieldDescription>
-                {props.provider?.keyHint
-                  ? sharedText("providers.keepSecret").replace("{hint}", props.provider.keyHint)
-                  : sharedText("providers.keepSecretPlain")}
-              </FieldDescription>
-            </If>
+            <FieldLabel text={sharedText("providers.keptOn")} />
+            <FieldFill>
+              <WorkspaceChoice
+                field
+                class="w-full"
+                title={sharedText("providers.keptOn")}
+                value={local() ? "local" : "all"}
+                items={[
+                  { value: "all", label: sharedText("providers.everywhere") },
+                  {
+                    value: "local",
+                    label: sharedText("providers.onlyOn").replace("{node}", props.nodeName),
+                  },
+                ]}
+                onValueChange={(value) => local.set(value === "local")}
+              />
+            </FieldFill>
           </Field>
         </If>
-        <Field orientation="responsive">
-          <FieldLabel text={sharedText("providers.keptOn")} />
-          <FieldFill>
-            <WorkspaceChoice
-              field
-              class="w-full"
-              title={sharedText("providers.keptOn")}
-              value={local() ? "local" : "all"}
-              items={[
-                { value: "all", label: sharedText("providers.everywhere") },
-                {
-                  value: "local",
-                  label: sharedText("providers.onlyOn").replace("{node}", props.nodeName),
-                },
-              ]}
-              onValueChange={(value) => local.set(value === "local")}
-            />
-          </FieldFill>
-        </Field>
         <If when={error()}>
           <FieldError>{error()}</FieldError>
         </If>
@@ -708,7 +697,7 @@ export function ProviderEditor(props: {
         <Button
           testID="provider-save"
           disabled={
-            writeBlocked() ||
+            saveBlocked() ||
             !validInputs() ||
             !name().trim() ||
             (needsSecret() && !secret().trim()) ||
@@ -729,6 +718,50 @@ export function ProviderEditor(props: {
           </Button>
         </If>
       </View>
+      <If when={account && props.provider && !wasDeleted()}>
+        <If when={props.provider?.state === AgentState.SIGNED_OUT}>
+          <Alert variant="warning">
+            <AlertDescription>{t("account.signedOutHint")}</AlertDescription>
+          </Alert>
+        </If>
+        <If when={props.provider?.state !== AgentState.SIGNED_OUT && usage()?.windows.length}>
+          <AgentAppProjectSection title={sharedText("providers.usage")}>
+            <PlanLimitsHeader row={usage()!} />
+          </AgentAppProjectSection>
+        </If>
+        <AgentAppProjectSection title={t("account.models")}>
+          <If
+            when={models().length > 0}
+            else={
+              <Text size="sm" tone="muted">
+                {t("account.noModels")}
+              </Text>
+            }
+          >
+            <ItemGroup>
+              <Each of={models()} key={(model) => model.id}>
+                {(model) => (
+                  <Item size="compact">
+                    <ItemContent>
+                      <ItemTitle text={model().name || model().id} />
+                      <If when={model().description}>
+                        <ItemDescription>{model().description}</ItemDescription>
+                      </If>
+                    </ItemContent>
+                    <If when={model().price}>
+                      <ItemMeta>
+                        <Text size="xs" tone="muted">
+                          {model().price}
+                        </Text>
+                      </ItemMeta>
+                    </If>
+                  </Item>
+                )}
+              </Each>
+            </ItemGroup>
+          </If>
+        </AgentAppProjectSection>
+      </If>
       <AlertDialog
         open={deleting()}
         onOpenChange={(e) => {
@@ -740,7 +773,9 @@ export function ProviderEditor(props: {
           <AlertDialogTitle
             text={sharedText("providers.deleteTitle").replace("{name}", props.provider?.name ?? "")}
           />
-          <AlertDialogDescription text={sharedText("providers.deleteHint")} />
+          <AlertDialogDescription
+            text={sharedText(account ? "providers.deleteAgentAccount" : "providers.deleteHint")}
+          />
         </AlertDialogHeader>
         <If when={error()}>
           <FieldError>{error()}</FieldError>

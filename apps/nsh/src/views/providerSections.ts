@@ -30,11 +30,13 @@ export function providerSections(
     },
   ].filter((section) => section.providers.length) as ProviderSection[];
 }
+export type ProviderPreset = { id: string; name: string; agent?: string };
+
 export function providerPresets(
   providers: readonly Provider[],
   catalog: readonly CatalogProvider[],
   agents: readonly Agent[],
-) {
+): ProviderPreset[] {
   const used = new Set(
     providers.flatMap((provider) =>
       provider.kind === ProviderKind.ENDPOINT && provider.target?.target.case === "catalog"
@@ -47,6 +49,13 @@ export function providerPresets(
       .filter((entry) => !used.has(entry.id))
       .map((entry) => ({ id: entry.id, name: entry.name || entry.id })),
     { id: "endpoint", name: "" },
+    ...agents
+      .filter((agent) => agent.agentAccounts)
+      .map((agent) => ({
+        id: `account:${agent.id}`,
+        name: agent.name && agent.name !== agent.id ? `${agent.name} (${agent.id})` : agent.id,
+        agent: agent.id,
+      })),
     ...(agents.some((agent) => agent.claudeAccount) ||
     providers.some((provider) => provider.kind === ProviderKind.ACCOUNT)
       ? [{ id: "claude", name: "Claude account" }]
