@@ -129,6 +129,7 @@ import {
   pictureQuality,
   savePreferences,
   themePreference,
+  updatePreferences,
 } from "./preferences.ts";
 import { providerNavigation } from "./provider-navigation.ts";
 import { RelayPairing } from "./RelayPairing.tsx";
@@ -3202,17 +3203,14 @@ export function NativeApp(props: {
                     onList={bar.present() && listOver() ? () => listSheet.set(true) : undefined}
                     language={languagePreference()}
                     onLanguageChange={(language) =>
-                      void savePreferences(
-                        themePreference(),
-                        enterSends(),
-                        pictureQuality(),
-                        language,
-                      ).catch((cause) => error.set(String(cause)))
+                      void updatePreferences({ language }).catch((cause) =>
+                        error.set(String(cause)),
+                      )
                     }
                     pictureQuality={pictureQuality()}
-                    onPictureQualityChange={(quality) =>
-                      void savePreferences(themePreference(), enterSends(), quality).catch(
-                        (cause) => error.set(String(cause)),
+                    onPictureQualityChange={(pictureQuality) =>
+                      void updatePreferences({ pictureQuality }).catch((cause) =>
+                        error.set(String(cause)),
                       )
                     }
                     theme={themePreference()}
@@ -3220,23 +3218,17 @@ export function NativeApp(props: {
                     enterSends={platform.idiom === "phone" ? undefined : enterSends()}
                     followUp={followUpBehavior()}
                     onThemeChange={(theme) => {
-                      void savePreferences(theme, enterSends()).catch((cause) =>
-                        error.set(String(cause)),
-                      );
+                      void updatePreferences({ theme }).catch((cause) => error.set(String(cause)));
                     }}
-                    onEnterSendsChange={(sends) => {
-                      void savePreferences(themePreference(), sends).catch((cause) =>
+                    onEnterSendsChange={(enterSends) => {
+                      void updatePreferences({ enterSends }).catch((cause) =>
                         error.set(String(cause)),
                       );
                     }}
                     onFollowUpChange={(followUp) => {
-                      void savePreferences(
-                        themePreference(),
-                        enterSends(),
-                        pictureQuality(),
-                        languagePreference(),
-                        followUp,
-                      ).catch((cause) => error.set(String(cause)));
+                      void updatePreferences({ followUp }).catch((cause) =>
+                        error.set(String(cause)),
+                      );
                     }}
                   />
                   <View class="px-4">

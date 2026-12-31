@@ -1,6 +1,10 @@
 import { Storage, setColorScheme, signal } from "nsh";
 import { type LanguagePreference, languagePreference } from "./language.ts";
-import { parseStoredPreferences } from "./preferences-storage.ts";
+import {
+  createPreferenceSaver,
+  type PreferenceValues,
+  parseStoredPreferences,
+} from "./preferences-storage.ts";
 import type { FollowUpPreference, PictureQuality, ThemePreference } from "./views/SettingsPage.tsx";
 
 export const themePreference = signal<ThemePreference>("system");
@@ -20,28 +24,41 @@ void Storage.getItem("native-preferences").then((raw) => {
   if (value.enterSends !== undefined) enterSends.set(value.enterSends);
   if (value.followUp) followUpBehavior.set(value.followUp);
 });
-export async function savePreferences(
+
+const persistPreferences = createPreferenceSaver(
+  () => ({
+    theme: themePreference(),
+    enterSends: enterSends(),
+    pictureQuality: pictureQuality(),
+    language: languagePreference(),
+    followUp: followUpBehavior(),
+  }),
+  (values) => Storage.setItem("native-preferences", JSON.stringify(values)),
+  (values) => {
+    pictureQuality.set(values.pictureQuality);
+    languagePreference.set(values.language);
+    themePreference.set(values.theme);
+    enterSends.set(values.enterSends);
+    followUpBehavior.set(values.followUp);
+    setColorScheme(values.theme);
+  },
+);
+
+export function updatePreferences(patch: Partial<PreferenceValues>): Promise<void> {
+  changed = true;
+  return persistPreferences(patch);
+}
+
+export function savePreferences(
   theme: ThemePreference,
   sends: boolean,
-  quality: PictureQuality = pictureQuality(),
-  language: LanguagePreference = languagePreference(),
-  followUp: FollowUpPreference = followUpBehavior(),
+  quality?: PictureQuality,
+  language?: LanguagePreference,
+  followUp?: FollowUpPreference,
 ): Promise<void> {
-  changed = true;
-  await Storage.setItem(
-    "native-preferences",
-    JSON.stringify({
-      theme,
-      enterSends: sends,
-      pictureQuality: quality,
-      language,
-      followUp,
-    }),
-  );
-  pictureQuality.set(quality);
-  languagePreference.set(language);
-  themePreference.set(theme);
-  enterSends.set(sends);
-  followUpBehavior.set(followUp);
-  setColorScheme(theme);
+  const patch: Partial<PreferenceValues> = { theme, enterSends: sends };
+  if (quality !== undefined) patch.pictureQuality = quality;
+  if (language !== undefined) patch.language = language;
+  if (followUp !== undefined) patch.followUp = followUp;
+  return updatePreferences(patch);
 }
