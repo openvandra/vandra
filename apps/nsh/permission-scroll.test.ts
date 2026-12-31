@@ -141,14 +141,14 @@ test("many permission options on a short screen keep body and every option reach
 
   await app.scroll("id:permission-request:card-scroll", 4000);
   await app.waitUntil(() => {
-    const lastOption = app.layout("id:answer-opt-1");
+    const lastOption = app.layout("id:answer-opt-7");
     return Boolean(lastOption && inside(lastOption, 0, 500));
   });
-  const lastOption = app.layout("id:answer-opt-1")!;
+  const lastOption = app.layout("id:answer-opt-7")!;
   expect(horizontallyInside(lastOption, card.x, card.x + card.width)).toBe(true);
-  await app.press("id:answer-opt-1");
-  await app.waitUntil(() => app.storage().answered === "opt-1");
-  expect(app.storage().answered).toBe("opt-1");
+  await app.press("id:answer-opt-7");
+  await app.waitUntil(() => app.storage().answered === "opt-7");
+  expect(app.storage().answered).toBe("opt-7");
 });
 
 test("twenty permission options stack vertically inside card width and remain clickable", async () => {
@@ -160,18 +160,18 @@ test("twenty permission options stack vertically inside card width and remain cl
   const card = app.layout("id:permission-request")!;
   await app.scroll("id:permission-request:card-scroll", 4000);
   await app.waitUntil(() => {
-    const lastOption = app.layout("id:answer-opt-1");
+    const lastOption = app.layout("id:answer-opt-19");
     return Boolean(lastOption && inside(lastOption, 0, 420));
   });
-  const lastOption = app.layout("id:answer-opt-1")!;
-  const opt2 = app.layout("id:answer-opt-2")!;
-  expect(opt2.y + opt2.height).toBeLessThan(lastOption.y);
+  const lastOption = app.layout("id:answer-opt-19")!;
+  const prevOption = app.layout("id:answer-opt-18")!;
+  expect(prevOption.y + prevOption.height).toBeLessThan(lastOption.y);
   expect(horizontallyInside(lastOption, card.x, card.x + card.width)).toBe(true);
-  expect(horizontallyInside(opt2, card.x, card.x + card.width)).toBe(true);
+  expect(horizontallyInside(prevOption, card.x, card.x + card.width)).toBe(true);
 
-  await app.press("id:answer-opt-1");
-  await app.waitUntil(() => app.storage().answered === "opt-1");
-  expect(app.storage().answered).toBe("opt-1");
+  await app.press("id:answer-opt-19");
+  await app.waitUntil(() => app.storage().answered === "opt-19");
+  expect(app.storage().answered).toBe("opt-19");
 });
 
 test("guest conversation with a long permission card scrolls and keeps actions clickable", async () => {
@@ -216,26 +216,50 @@ test("collapsed question card ignores 1 and mod+enter until expanded", async () 
   ]);
 });
 
-test("four-option short card keeps primary over three equal secondary buttons", async () => {
-  const app = await openProbe("four-options-permission", 390, 844);
-  await app.waitFor("id:answer-allow-once");
+test("four-option permission card stacks every choice vertically inside card width", async () => {
+  for (const [width, height] of [
+    [390, 844],
+    [1000, 800],
+  ] as const) {
+    const app = await openProbe("four-options-permission", width, height);
+    await app.waitFor("id:answer-allow-once");
+    await app.wait(200);
+
+    const card = app.layout("id:permission-request")!;
+    const primary = app.layout("id:answer-allow-once")!;
+    const session = app.layout("id:answer-allow-session")!;
+    const project = app.layout("id:answer-allow-project")!;
+    const deny = app.layout("id:answer-deny")!;
+
+    expect(primary.y + primary.height).toBeLessThan(session.y);
+    expect(session.y + session.height).toBeLessThan(project.y);
+    expect(project.y + project.height).toBeLessThan(deny.y);
+    for (const box of [primary, session, project, deny]) {
+      expect(horizontallyInside(box, card.x, card.x + card.width)).toBe(true);
+      expect(Math.abs(box.width - primary.width)).toBeLessThanOrEqual(2);
+    }
+  }
+});
+
+test("long permission option labels wrap vertically without horizontal clipping", async () => {
+  const app = await openProbe("long-label-options-permission", 390, 844);
+  await app.waitFor("id:answer-allow-remember");
   await app.wait(200);
 
   const card = app.layout("id:permission-request")!;
-  const primary = app.layout("id:answer-allow-once")!;
-  const session = app.layout("id:answer-allow-session")!;
-  const project = app.layout("id:answer-allow-project")!;
+  const allowOnce = app.layout("id:answer-allow-once")!;
+  const allowRemember = app.layout("id:answer-allow-remember")!;
   const deny = app.layout("id:answer-deny")!;
 
-  expect(card.height).toBeLessThan(420);
-  expect(primary.y + primary.height).toBeLessThan(session.y);
-  expect(Math.abs(session.y - project.y)).toBeLessThan(1);
-  expect(Math.abs(project.y - deny.y)).toBeLessThan(1);
-  expect(Math.abs(session.width - project.width)).toBeLessThanOrEqual(2);
-  expect(Math.abs(project.width - deny.width)).toBeLessThanOrEqual(2);
-  const left = Math.min(session.x, project.x, deny.x);
-  const right = Math.max(session.x + session.width, project.x + project.width, deny.x + deny.width);
-  expect(Math.abs(primary.width - (right - left))).toBeLessThanOrEqual(2);
+  expect(allowOnce.y + allowOnce.height).toBeLessThan(allowRemember.y);
+  expect(allowRemember.y + allowRemember.height).toBeLessThan(deny.y);
+  expect(allowRemember.height).toBeGreaterThan(allowOnce.height);
+  for (const box of [allowOnce, allowRemember, deny]) {
+    expect(horizontallyInside(box, card.x, card.x + card.width)).toBe(true);
+  }
+  await app.press("id:answer-allow-remember");
+  await app.waitUntil(() => app.storage().answered === "allow-remember");
+  expect(app.storage().answered).toBe("allow-remember");
 });
 
 for (const [width, height] of [
