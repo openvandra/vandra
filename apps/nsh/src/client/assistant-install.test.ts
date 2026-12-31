@@ -69,3 +69,25 @@ test("a custom executable never takes a catalog action even with the same ID", (
     ["sample-2", "add"],
   ]);
 });
+
+test("only retry a matching permission failure with a supported user prefix", () => {
+  const data = machine();
+  const method = data.catalog[0]!.methods[0]!;
+  method.userPrefix = true;
+  expect(assistantRows(data)[0]?.userPrefix).toBe(false);
+  const failure = create(AgentOperationSchema, {
+    agent: "local",
+    revision: 3n,
+    method: InstallMethod.NPM,
+    phase: AgentPhase.FAILED,
+    endedMs: 1n,
+    error: { code: "prefix_not_writable" },
+  });
+  data.operations.push(failure);
+  expect(assistantRows(data)[0]?.userPrefix).toBe(true);
+  failure.revision = 2n;
+  expect(assistantRows(data)[0]?.userPrefix).toBe(false);
+  failure.revision = 3n;
+  method.userPrefix = false;
+  expect(assistantRows(data)[0]?.userPrefix).toBe(false);
+});

@@ -159,6 +159,11 @@ export function assistantRows(data: AssistantData) {
       recipe,
       config,
       method,
+      userPrefix:
+        !!method?.userPrefix &&
+        last?.method === method.method &&
+        (last.phase === AgentPhase.FAILED || last.phase === AgentPhase.INTERRUPTED) &&
+        last.error?.code === "prefix_not_writable",
       current,
       version,
       status,
@@ -184,7 +189,7 @@ export function runAssistantAction(
   if (!config) return;
   const request = { agent: id, expectedRevision: config.revision, operationId };
   if (row.action === "action" && method)
-    return installAgent(remote, { ...request, method: method.method });
+    return installAgent(remote, { ...request, method: method.method, userPrefix: row.userPrefix });
   if (row.action === "update" && current)
     return updateAgent(remote, { ...request, installation: current.id });
 }
