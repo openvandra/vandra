@@ -68,3 +68,87 @@
      if showed {
          display_frame(&shader.layer, &shader.view);
      }
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -1300,7 +1300,9 @@
+ pub(crate) fn key(surface: &Rc<Surface>, event: &NSEvent, down: bool) -> bool {
+     // Before the key acts: the focus it moves shows (`focus-visible:`).
+     // A modifier alone is a `flagsChanged`, never a key down.
+-    if down {
++    // CHANGED by Vandra: shortcut modifiers leave input modality unchanged
++    // (upstream longbridge/nsh#5639).
++    if down && !crate::keymap::holds_shortcut(event) {
+         surface.control(|c| c.set_input_modality(InputModality::Keyboard));
+     }
+     if let Some(view) = control_activation_target(surface, event) {
+--- a/src/keyboard.rs
++++ b/src/keyboard.rs
+@@ -187,7 +187,11 @@
+         return false;
+     }
+     // Before the key acts: the focus it moves shows (`focus-visible:`).
+-    surface.control(|c| c.set_input_modality(InputModality::Keyboard));
++    // CHANGED by Vandra: shortcut modifiers leave input modality unchanged
++    // (upstream longbridge/nsh#5639).
++    if !crate::keymap::holds_shortcut(event) {
++        surface.control(|c| c.set_input_modality(InputModality::Keyboard));
++    }
+     let mut key = key_event(event, Phase::Down);
+     let captured = captures(surface, &view, event);
+     // A typing key under a `captureKeys="text"` rule moves into its input
+--- a/src/keymap.rs
++++ b/src/keymap.rs
+@@ -77,7 +77,12 @@
+         return false;
+     };
+     // Before a binding acts: the focus it moves shows (`focus-visible:`).
+-    surface.control(|c| c.set_input_modality(nsh_core::platform::InputModality::Keyboard));
++    // CHANGED by Vandra: shortcut modifiers leave input modality unchanged
++    // (upstream longbridge/nsh#5639), so shortcuts such as Cmd+R or Cmd+C do
++    // not reveal a focus ring on a pointer-focused view.
++    if !holds_shortcut(event) {
++        surface.control(|c| c.set_input_modality(nsh_core::platform::InputModality::Keyboard));
++    }
+     let own = root.ns() != surface.root.ns();
+     let window_root = root.id();
+     if crate::window::blocked(surface, own.then_some(&root)) {
+@@ -195,6 +200,21 @@
+     Some(Keystroke { modifiers, key })
+ }
+ 
++/// Whether `event` holds a shortcut modifier (Command, Control or Option):
++/// such keys do not switch the input modality to `Keyboard` (upstream
++/// longbridge/nsh#5639).
++pub(crate) fn holds_shortcut(event: &NSEvent) -> bool {
++    shortcut_modifiers(event.modifierFlags())
++}
++
++fn shortcut_modifiers(flags: NSEventModifierFlags) -> bool {
++    flags.intersects(
++        NSEventModifierFlags::Command
++            | NSEventModifierFlags::Control
++            | NSEventModifierFlags::Option,
++    )
++}
++
+ /// Whether `event` is the dev host's reload (Cmd+R): the raw keys leave it
+ /// to the reload monitor, as the keymap does.
+ pub(crate) fn reloads(event: &NSEvent) -> bool {
+@@ -329,4 +349,17 @@
+         };
+         assert_eq!(super::shortcut_digit(18, alt_shift), None);
+     }
++
++    #[test]
++    fn shortcut_modifiers_leave_focus_modality_alone() {
++        use objc2_app_kit::NSEventModifierFlags;
++        assert!(super::shortcut_modifiers(NSEventModifierFlags::Command));
++        assert!(super::shortcut_modifiers(NSEventModifierFlags::Control));
++        assert!(super::shortcut_modifiers(NSEventModifierFlags::Option));
++        assert!(super::shortcut_modifiers(
++            NSEventModifierFlags::Command | NSEventModifierFlags::Shift
++        ));
++        assert!(!super::shortcut_modifiers(NSEventModifierFlags::empty()));
++        assert!(!super::shortcut_modifiers(NSEventModifierFlags::Shift));
++    }
+ }
