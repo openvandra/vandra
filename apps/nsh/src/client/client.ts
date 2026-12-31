@@ -1918,6 +1918,7 @@ export class NativeClient {
       const nodes = [...network.nodeKeys, hex(device.node), ...this.#pendingRemovals.keys()];
       void this.#release().catch(() => {});
       void discardOutboxes(ownKey, nodes);
+      this.#localStore = undefined;
       this.#clearPairing({ error: "Access to this Network has ended." });
       void this.sidebarSeen.clear();
     });
