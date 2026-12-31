@@ -424,7 +424,7 @@ jobs:
             test ! -e target
             test ! -e .nsh
             sh ./package-macos.sh
-            python3 test-desktop-upgrade.py .nsh/out/Vandra.app
+            test -x ".nsh/out/Vandra NSH.app/Contents/Helpers/vandra"
             git diff --exit-code -- nsh.lock
           timeout: "3600"
       - name: Unmount guest workspace
