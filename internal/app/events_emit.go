@@ -303,8 +303,8 @@ func turnEnd(s apppb.TurnStatus) apppb.TurnEnd {
 	return apppb.TurnEnd_TURN_END_FAILED
 }
 
-func requestOpened(tx state.Tx, s *apppb.Session, r *apppb.Request) error {
-	opened := &apppb.RequestOpened{Request: r.GetId()}
+func requestOpened(tx state.Tx, s *apppb.Session, r *apppb.Request, autoApproved bool) error {
+	opened := &apppb.RequestOpened{Request: r.GetId(), AutoApproved: autoApproved}
 	switch k := r.GetKind().(type) {
 	case *apppb.Request_Permission:
 		opened.Kind, opened.Title = apppb.RequestKind_REQUEST_KIND_PERMISSION, truncate(k.Permission.GetTitle(), maxTitle)
@@ -321,14 +321,14 @@ func requestOpened(tx state.Tx, s *apppb.Session, r *apppb.Request) error {
 	return err
 }
 
-func requestClosed(tx state.Tx, s *apppb.Session, r *apppb.Request, outcome apppb.RequestOutcome) error {
+func requestClosed(tx state.Tx, s *apppb.Session, r *apppb.Request, outcome apppb.RequestOutcome, autoApproved bool) error {
 	var e *apppb.Event
 	if s != nil {
 		e = sessionEvent(s)
 	} else {
 		e = &apppb.Event{Session: r.GetSessionId()}
 	}
-	e.Payload = &apppb.Event_RequestClosed{RequestClosed: &apppb.RequestClosed{Request: r.GetId(), Outcome: outcome}}
+	e.Payload = &apppb.Event_RequestClosed{RequestClosed: &apppb.RequestClosed{Request: r.GetId(), Outcome: outcome, AutoApproved: autoApproved}}
 	_, err := emit(tx, e)
 	return err
 }

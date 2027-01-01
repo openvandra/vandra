@@ -667,6 +667,9 @@
                           "requestClosed": {
                             "additionalProperties": false,
                             "properties": {
+                              "autoApproved": {
+                                "type": "boolean"
+                              },
                               "outcome": {
                                 "enum": [
                                   "REQUEST_OUTCOME_ANSWERED",
@@ -683,6 +686,9 @@
                           "requestOpened": {
                             "additionalProperties": false,
                             "properties": {
+                              "autoApproved": {
+                                "type": "boolean"
+                              },
                               "kind": {
                                 "enum": [
                                   "REQUEST_KIND_PERMISSION",

@@ -463,7 +463,7 @@ func (o *output) Ask(ctx context.Context, r *apppb.Request) (Answer, error) {
 				return err
 			}
 			if s != nil {
-				if err := requestOpened(tx, s, r); err != nil {
+				if err := requestOpened(tx, s, r, false); err != nil {
 					return err
 				}
 			}
@@ -553,7 +553,7 @@ func (a *App) withdraw(id string) {
 		if err != nil && !isNotFound(err) {
 			return err
 		}
-		return requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN)
+		return requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN, false)
 	})
 }
 

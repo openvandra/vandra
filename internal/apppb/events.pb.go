@@ -1615,7 +1615,10 @@ type RequestOpened struct {
 	Request string      `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
 	Kind    RequestKind `protobuf:"varint,2,opt,name=kind,proto3,enum=vandra.app.v1.RequestKind" json:"kind,omitempty"`
 	// title is a permission's title or a secret's label, cut to 200 bytes.
-	Title         string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	// auto_approved is set when the Node approved the request itself under
+	// Dangerous without waiting for a person.
+	AutoApproved  bool `protobuf:"varint,4,opt,name=auto_approved,json=autoApproved,proto3" json:"auto_approved,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1671,10 +1674,20 @@ func (x *RequestOpened) GetTitle() string {
 	return ""
 }
 
+func (x *RequestOpened) GetAutoApproved() bool {
+	if x != nil {
+		return x.AutoApproved
+	}
+	return false
+}
+
 type RequestClosed struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Request       string                 `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
-	Outcome       RequestOutcome         `protobuf:"varint,2,opt,name=outcome,proto3,enum=vandra.app.v1.RequestOutcome" json:"outcome,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Request string                 `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
+	Outcome RequestOutcome         `protobuf:"varint,2,opt,name=outcome,proto3,enum=vandra.app.v1.RequestOutcome" json:"outcome,omitempty"`
+	// auto_approved is set when the Node approved the request itself under
+	// Dangerous rather than a person answering it.
+	AutoApproved  bool `protobuf:"varint,3,opt,name=auto_approved,json=autoApproved,proto3" json:"auto_approved,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1721,6 +1734,13 @@ func (x *RequestClosed) GetOutcome() RequestOutcome {
 		return x.Outcome
 	}
 	return RequestOutcome_REQUEST_OUTCOME_UNSPECIFIED
+}
+
+func (x *RequestClosed) GetAutoApproved() bool {
+	if x != nil {
+		return x.AutoApproved
+	}
+	return false
 }
 
 // PromptOpened and PromptClosed name a prompt by its id in the prompts
@@ -2519,14 +2539,16 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"decisionId\x12\x1a\n" +
 	"\bpriority\x18\v \x01(\tR\bpriority\x12%\n" +
-	"\x0etrigger_source\x18\f \x01(\tR\rtriggerSource\"o\n" +
+	"\x0etrigger_source\x18\f \x01(\tR\rtriggerSource\"\x94\x01\n" +
 	"\rRequestOpened\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x12.\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1a.vandra.app.v1.RequestKindR\x04kind\x12\x14\n" +
-	"\x05title\x18\x03 \x01(\tR\x05title\"b\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12#\n" +
+	"\rauto_approved\x18\x04 \x01(\bR\fautoApproved\"\x87\x01\n" +
 	"\rRequestClosed\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x127\n" +
-	"\aoutcome\x18\x02 \x01(\x0e2\x1d.vandra.app.v1.RequestOutcomeR\aoutcome\":\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x1d.vandra.app.v1.RequestOutcomeR\aoutcome\x12#\n" +
+	"\rauto_approved\x18\x03 \x01(\bR\fautoApproved\":\n" +
 	"\fPromptOpened\x12\x16\n" +
 	"\x06prompt\x18\x01 \x01(\tR\x06prompt\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\"\xc3\x01\n" +

@@ -27,14 +27,15 @@ test("turns that end are news, unless stopped or followed by another", () => {
   expect(noticeOf(ended(TurnEnd.COMPLETED), [])).toBeUndefined();
 });
 
-test("a request opened is news", () => {
-  const opened = (kind: RequestKind, title = "") =>
+test("a request opened is news unless auto-approved", () => {
+  const opened = (kind: RequestKind, title = "", autoApproved = false) =>
     create(EventSchema, {
       type: "request.opened",
       session: "a",
-      payload: { case: "requestOpened", value: { kind, title } },
+      payload: { case: "requestOpened", value: { kind, title, autoApproved } },
     });
   expect(noticeOf(opened(RequestKind.PERMISSION, "run ls"), sessions)?.body).toBe("Asks to run ls");
+  expect(noticeOf(opened(RequestKind.PERMISSION, "run ls", true), sessions)).toBeUndefined();
   expect(noticeOf(opened(RequestKind.SECRET, "API token"), sessions)?.body).toBe(
     "Asks you for API token",
   );

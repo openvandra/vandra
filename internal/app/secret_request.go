@@ -273,7 +273,7 @@ func (a *App) openSecretRequestCmd(_ context.Context, c state.Call) error {
 	if err := c.Tx.Put(requests, r.GetId(), b); err != nil {
 		return err
 	}
-	if err := requestOpened(c.Tx, s, r); err != nil {
+	if err := requestOpened(c.Tx, s, r, false); err != nil {
 		return err
 	}
 	out, err := proto.Marshal(&apppb.SecretRequestOpened{RequestId: r.GetId()})

@@ -32,6 +32,7 @@ export function noticeOf(e: Event, sessions: Session[], links = true): Notice | 
     }
     case "requestOpened": {
       const r = e.payload.value;
+      if (r.autoApproved) return undefined;
       return notice(
         r.kind === RequestKind.PERMISSION
           ? t("notice.permission", { title: short(r.title) })

@@ -56,7 +56,7 @@ func (a *App) answerSecret(tx state.Tx, peer keywire.Peer, m *apppb.AnswerSecret
 		removeAll(written)
 		return err
 	}
-	if err := requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED); err != nil {
+	if err := requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED, false); err != nil {
 		removeAll(written)
 		return err
 	}
