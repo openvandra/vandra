@@ -1,9 +1,9 @@
 import { Storage, setColorScheme, signal } from "nsh";
 import { type LanguagePreference, languagePreference } from "./language.ts";
 import {
-  createPreferenceSaver,
+  createPreferenceStore,
+  type PreferencesState,
   type PreferenceValues,
-  parseStoredPreferences,
 } from "./preferences-storage.ts";
 import type { DefaultPermissionPreference } from "./shared/defaultPermission.ts";
 import type { FollowUpPreference, PictureQuality, ThemePreference } from "./views/SettingsPage.tsx";
@@ -13,29 +13,13 @@ export const enterSends = signal(true);
 export const followUpBehavior = signal<FollowUpPreference>("queue");
 export const defaultPermissionPreference = signal<DefaultPermissionPreference>("last-used");
 export const pictureQuality = signal<PictureQuality>("auto");
-export const preferencesLoaded = signal(false);
-let changed = false;
-void Storage.getItem("native-preferences")
-  .then((raw) => {
-    if (!raw || changed) return;
-    const value = parseStoredPreferences(raw);
-    if (value.theme) {
-      themePreference.set(value.theme);
-      setColorScheme(value.theme);
-    }
-    if (value.language) languagePreference.set(value.language);
-    if (value.pictureQuality) pictureQuality.set(value.pictureQuality);
-    if (value.enterSends !== undefined) enterSends.set(value.enterSends);
-    if (value.followUp) followUpBehavior.set(value.followUp);
-    if (value.defaultPermission) defaultPermissionPreference.set(value.defaultPermission);
-  })
-  .catch(() => {})
-  .finally(() => {
-    preferencesLoaded.set(true);
-  });
+export const preferencesStatus = signal<PreferencesState>("loading");
+export const preferencesError = signal("");
 
-const persistPreferences = createPreferenceSaver(
-  () => ({
+const preferenceStore = createPreferenceStore({
+  read: () => Storage.getItem("native-preferences"),
+  write: (raw) => Storage.setItem("native-preferences", raw),
+  readCommitted: () => ({
     theme: themePreference(),
     enterSends: enterSends(),
     pictureQuality: pictureQuality(),
@@ -43,8 +27,7 @@ const persistPreferences = createPreferenceSaver(
     followUp: followUpBehavior(),
     defaultPermission: defaultPermissionPreference(),
   }),
-  (values) => Storage.setItem("native-preferences", JSON.stringify(values)),
-  (values) => {
+  commit: (values) => {
     pictureQuality.set(values.pictureQuality);
     languagePreference.set(values.language);
     themePreference.set(values.theme);
@@ -53,12 +36,20 @@ const persistPreferences = createPreferenceSaver(
     defaultPermissionPreference.set(values.defaultPermission);
     setColorScheme(values.theme);
   },
-);
+  onStatusChange: (status, error) => {
+    preferencesStatus.set(status);
+    preferencesError.set(error);
+  },
+});
+
+void preferenceStore.load();
+
+export function reloadPreferences(): Promise<void> {
+  return preferenceStore.load();
+}
 
 export function updatePreferences(patch: Partial<PreferenceValues>): Promise<void> {
-  changed = true;
-  preferencesLoaded.set(true);
-  return persistPreferences(patch);
+  return preferenceStore.update(patch);
 }
 
 export function savePreferences(

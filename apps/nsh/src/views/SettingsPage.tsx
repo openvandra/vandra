@@ -1,5 +1,6 @@
 import {
   AgentAppPage,
+  Button,
   Field,
   FieldDescription,
   FieldGroup,
@@ -34,6 +35,8 @@ export function SettingsPage(props: {
   onFollowUpChange?: (value: FollowUpPreference) => void;
   defaultPermission?: DefaultPermissionPreference;
   onDefaultPermissionChange?: (value: DefaultPermissionPreference) => void;
+  preferencesError?: string;
+  onReloadPreferences?: () => void;
   /** Why the system shows none of the app's notifications, where it does not. */
   noticesTrouble?: "off" | "unavailable";
 }) {
@@ -164,6 +167,16 @@ export function SettingsPage(props: {
               }
             />
             <FieldDescription>{t("defaultPermission.description")}</FieldDescription>
+            <If when={props.preferencesError}>
+              <Text testID="preferences-load-error" size="sm" tone="muted">
+                {props.preferencesError}
+              </Text>
+              <If when={props.onReloadPreferences}>
+                <Button variant="outline" onPress={() => props.onReloadPreferences!()}>
+                  {t("dialog.retry")}
+                </Button>
+              </If>
+            </If>
           </Field>
         </If>
         <If when={props.noticesTrouble}>

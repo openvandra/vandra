@@ -136,6 +136,9 @@ import {
   enterSends,
   followUpBehavior,
   pictureQuality,
+  preferencesError,
+  preferencesStatus,
+  reloadPreferences,
   savePreferences,
   themePreference,
   updatePreferences,
@@ -3391,6 +3394,14 @@ export function NativeApp(props: {
                     enterSends={platform.idiom === "phone" ? undefined : enterSends()}
                     followUp={followUpBehavior()}
                     defaultPermission={defaultPermissionPreference()}
+                    preferencesError={
+                      preferencesStatus() === "error"
+                        ? preferencesError()
+                          ? `${t("defaultPermission.loadFailed")} (${preferencesError()})`
+                          : t("defaultPermission.loadFailed")
+                        : undefined
+                    }
+                    onReloadPreferences={() => void reloadPreferences()}
                     onThemeChange={(theme) => {
                       void updatePreferences({ theme }).catch((cause) => error.set(String(cause)));
                     }}

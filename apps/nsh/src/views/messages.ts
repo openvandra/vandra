@@ -76,6 +76,9 @@ const en = {
   "defaultPermission.unavailable":
     "This agent does not support permission levels, so your default permission setting cannot be enforced. Choose another agent or set Default permission to Last used.",
   "defaultPermission.loading": "Loading preferences…",
+  "defaultPermission.saving": "Saving preferences…",
+  "defaultPermission.loadFailed":
+    "Could not load preferences. Retry or choose a default permission in Settings.",
   "notices.off": "Notifications are off. Turn them on in System Settings › Notifications.",
   "notices.unavailable": "macOS does not let this version show notifications.",
   "notices.elsewhere": "This notification belongs to another Network.",
@@ -593,6 +596,8 @@ const sharedKeys: Partial<Record<keyof typeof en, MessageKey>> = {
   "defaultPermission.unsupported": "defaultPermission.unsupported",
   "defaultPermission.unavailable": "defaultPermission.unavailable",
   "defaultPermission.loading": "defaultPermission.loading",
+  "defaultPermission.saving": "defaultPermission.saving",
+  "defaultPermission.loadFailed": "defaultPermission.loadFailed",
   "time.now": "limits.now",
   "usage.title": "usage.title",
   "usage.showAll": "markdown.more",

@@ -1,3 +1,4 @@
+import type { PreferencesState } from "./preferences-storage.ts";
 import { sharedText, t } from "./views/messages.ts";
 
 export type ComposerWork = "" | "sending" | "checking" | "attaching";
@@ -11,7 +12,8 @@ export function sendBlocked(state: {
   ownBlocked: boolean;
   accountIssue?: "missing" | "signedOut";
   permissionIssue?: "unsupported" | "unavailable";
-  preferencesLoading?: boolean;
+  preferencesStatus?: PreferencesState;
+  preferencesError?: string;
   // waiting says what is still to be known of where it starts.
   waiting?: string;
 }) {
@@ -22,7 +24,12 @@ export function sendBlocked(state: {
   if (state.creation === "uncertain")
     return "The last conversation may not have been created. Check its outcome first.";
   if (state.waiting) return state.waiting;
-  if (state.preferencesLoading) return t("defaultPermission.loading");
+  if (state.preferencesStatus === "loading") return t("defaultPermission.loading");
+  if (state.preferencesStatus === "saving") return t("defaultPermission.saving");
+  if (state.preferencesStatus === "error") {
+    const base = t("defaultPermission.loadFailed");
+    return state.preferencesError ? `${base} (${state.preferencesError})` : base;
+  }
   if (state.disabled) return "Waiting for this project's last change.";
   if (state.ownBlocked) return "Choose another model before sending.";
   if (state.accountIssue === "signedOut") return sharedText("draft.accountSignedOut");

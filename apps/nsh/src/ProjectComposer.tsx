@@ -30,7 +30,13 @@ import { appendDraftParts } from "./draft-parts.ts";
 import { localSendsFor } from "./local-sends.ts";
 import { askForNotices } from "./notifications.ts";
 import { fileError, pickComposerFiles } from "./pick-composer-files.ts";
-import { defaultPermissionPreference, enterSends, preferencesLoaded } from "./preferences.ts";
+import {
+  defaultPermissionPreference,
+  enterSends,
+  preferencesError,
+  preferencesStatus,
+  reloadPreferences,
+} from "./preferences.ts";
 import { type ComposerWork, sendBlocked } from "./send-blocked.ts";
 import { draftPermissionIssue } from "./shared/defaultPermission.ts";
 import { type DraftChoices, draftAccountIssue } from "./shared/draftChoices.ts";
@@ -251,7 +257,8 @@ export function ProjectComposer(props: {
       ownBlocked: !created() && ownBlocked(),
       accountIssue: !created() ? accountIssue() : undefined,
       permissionIssue: !created() ? permissionIssue() : undefined,
-      preferencesLoading: !created() && !preferencesLoaded(),
+      preferencesStatus: !created() ? preferencesStatus() : undefined,
+      preferencesError: !created() ? preferencesError() : undefined,
       waiting: waiting(),
     });
   const send = async (next: ComposerPart[], talk = false) => {
@@ -270,7 +277,10 @@ export function ProjectComposer(props: {
       blocked() ||
       waiting() ||
       (!created() &&
-        (!preferencesLoaded() || ownBlocked() || !!accountIssue() || !!permissionIssue()))
+        (preferencesStatus() !== "ready" ||
+          ownBlocked() ||
+          !!accountIssue() ||
+          !!permissionIssue()))
     ) {
       keepTalk();
       return;
@@ -284,6 +294,8 @@ export function ProjectComposer(props: {
     const originKey = `${props.state.networkId}/${box()}`;
     const client = props.client;
     const settings = { ...effectiveChoices() };
+    const capturedDefaultPermission = defaultPermissionPreference();
+    const pickedPermission = picked().permission;
     // Words talked are sent alone; the draft and its attachments stay in the box.
     const delivered = talk ? undefined : draft.sending();
     const going = start();
@@ -338,6 +350,15 @@ export function ProjectComposer(props: {
       }
       if (!id) {
         const checkAccount = () => {
+          const prefStatus = preferencesStatus();
+          if (prefStatus === "loading") throw new Error(t("defaultPermission.loading"));
+          if (prefStatus === "saving") throw new Error(t("defaultPermission.saving"));
+          if (prefStatus === "error") {
+            const base = t("defaultPermission.loadFailed");
+            throw new Error(preferencesError() ? `${base} (${preferencesError()})` : base);
+          }
+          if (!pickedPermission && defaultPermissionPreference() !== capturedDefaultPermission)
+            throw new Error(t("draft.destinationChanged"));
           const current = client.snapshot;
           const agent = current.agents.find((item) => item.id === settings.agent);
           if (!agent || ownModelUnavailable(agent, settings.provider))
@@ -558,7 +579,7 @@ export function ProjectComposer(props: {
             blocked() ||
             !!waiting() ||
             (!created() &&
-              (!preferencesLoaded() ||
+              (preferencesStatus() !== "ready" ||
                 !agent() ||
                 ownBlocked() ||
                 !!accountIssue() ||
@@ -619,6 +640,11 @@ export function ProjectComposer(props: {
               <Text testID="send-blocked" size="sm" tone="muted" class="px-4">
                 {reason()}
               </Text>
+            </If>
+            <If when={!created() && preferencesStatus() === "error"}>
+              <Button variant="outline" onPress={() => void reloadPreferences()}>
+                {t("dialog.retry")}
+              </Button>
             </If>
             <If when={creation().command?.phase === "uncertain"}>
               <Button

@@ -118,6 +118,9 @@ export const ko = {
   "defaultPermission.unavailable":
     "이 에이전트는 권한 수준을 지원하지 않아 기본 권한 설정을 적용할 수 없습니다. 다른 에이전트를 선택하거나 기본 권한을 「마지막 사용 설정」으로 변경하세요.",
   "defaultPermission.loading": "환경설정을 불러오는 중…",
+  "defaultPermission.saving": "환경설정을 저장하는 중…",
+  "defaultPermission.loadFailed":
+    "환경설정을 불러올 수 없습니다. 다시 시도하거나 설정에서 기본 권한을 다시 선택하세요.",
   "quality.title": "화질",
   "quality.option.auto": "자동",
   "quality.option.save-data": "데이터 절약",
