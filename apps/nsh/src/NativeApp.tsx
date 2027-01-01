@@ -3201,6 +3201,16 @@ export function NativeApp(props: {
                         client={props.client}
                         state={state()}
                         path={place().path}
+                        unarchivingIds={homeUnarchiving()}
+                        restoreFailures={visibleHomeRestoreFailures()}
+                        retryingRestoreIds={homeRetryingRestoreIds()}
+                        onUnarchive={unarchiveHomePast}
+                        onRetryRestore={state().connected ? retryHomeRestore : undefined}
+                        onDismissRestoreFailure={(failure) =>
+                          homeRestoreFailures.set(
+                            removeRestoreFailure(homeRestoreFailures(), failure),
+                          )
+                        }
                         onSession={openSession}
                         onStart={startDraft}
                         onDefaults={() => {
@@ -3341,6 +3351,14 @@ export function NativeApp(props: {
                   <ArchiveView
                     client={props.client}
                     state={state()}
+                    unarchivingIds={homeUnarchiving()}
+                    restoreFailures={visibleHomeRestoreFailures()}
+                    retryingRestoreIds={homeRetryingRestoreIds()}
+                    onUnarchive={unarchiveHomePast}
+                    onRetryRestore={state().connected ? retryHomeRestore : undefined}
+                    onDismissRestoreFailure={(failure) =>
+                      homeRestoreFailures.set(removeRestoreFailure(homeRestoreFailures(), failure))
+                    }
                     onList={bar.present() && listOver() ? () => listSheet.set(true) : undefined}
                     onNode={(id) => {
                       void toNode(id, readerMoved());

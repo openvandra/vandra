@@ -450,7 +450,9 @@ function StoreHomePage(props: {
   const removedProjectArchived = computed(() => {
     archiveRevision();
     const node = activeNode();
-    return node ? archivedInRemovedProjects(node.sessions.list, node.projects.list) : [];
+    return node
+      ? archivedInRemovedProjects(props.history ?? [], node.sessions.list, node.projects.list)
+      : [];
   });
   const shownNoProjectArchived = computed(() =>
     filterPast(noProjectArchived(), query(), t("session.untitled")),
@@ -729,7 +731,7 @@ function SnapshotHomePage(props: {
   );
   const shownRemovedProjectArchived = computed(() =>
     filterArchivedProjectGroups(
-      archivedInRemovedProjects(sessions(), saved()),
+      archivedInRemovedProjects(props.history ?? [], sessions(), saved()),
       query(),
       t("session.untitled"),
     ),

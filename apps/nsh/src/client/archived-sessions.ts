@@ -219,9 +219,11 @@ export function archivedAtHome(
 /**
  * Groups archived Vandra sessions whose project is no longer listed on Home
  * (removed from Vandra via `hidden`, never added as a project, or deleted on
- * disk), sorted by most recent activity per project.
+ * disk), sorted by most recent activity per project. Merges available `past`
+ * history so entries backed by native history keep Fork support.
  */
 export function archivedInRemovedProjects(
+  past: readonly PastSession[],
   sessions: readonly Session[],
   projects: readonly Project[],
 ): ArchivedProjectGroup[] {
@@ -229,19 +231,17 @@ export function archivedInRemovedProjects(
   for (const project of projects) {
     if (!project.hidden) listedPaths.add(project.path);
   }
+  const unlisted = unlistedIds(sessions);
 
-  const orphans = sessions.filter(
-    (session) =>
-      session.unlisted &&
-      !session.nativeTerminal &&
-      !session.home &&
-      !session.scratch &&
-      Boolean(session.cwd) &&
-      !listedPaths.has(session.checkout || session.cwd),
-  );
-  if (orphans.length === 0) return [];
+  const entries = withArchived(past, sessions)
+    .filter((entry) => {
+      if (entry.gone || entry.home || !entry.session || !unlisted.has(entry.session)) return false;
+      const path = entry.checkout || entry.cwd;
+      return Boolean(path) && !listedPaths.has(path);
+    })
+    .sort(comparePast);
+  if (entries.length === 0) return [];
 
-  const entries = withArchived([], orphans).sort(comparePast);
   const byPath = new Map<string, PastSession[]>();
   for (const entry of entries) {
     const path = entry.checkout || entry.cwd;
@@ -436,20 +436,20 @@ export function archiveProjectionKey(
 }
 
 /**
- * Returns the project path that should be re-added when unarchiving `entry`
- * from a removed (`hidden: true`) project, so the restored conversation
- * reappears in the sidebar instead of remaining hidden under `removedAt`.
+ * Returns the project path that should be added when unarchiving `entry`
+ * from a removed (`hidden: true`) or unlisted project, so the restored
+ * conversation appears in Home and the sidebar.
  */
 export function needsProjectRestore(
   entry: PastSession,
   projects: readonly Project[],
 ): string | undefined {
   // A deleted worktree (`removed: true` with `checkout` set) may still have an
-  // existing hidden parent repo at `checkout`; only skip when the project's own
+  // existing parent repo at `checkout`; only skip when the project's own
   // directory is removed.
   if (entry.home || (entry.removed && !entry.checkout)) return undefined;
   const path = entry.checkout || entry.cwd;
   if (!path) return undefined;
   const record = projects.find((project) => project.path === path);
-  return record?.hidden ? path : undefined;
+  return !record || record.hidden ? path : undefined;
 }

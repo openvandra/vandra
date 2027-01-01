@@ -10,12 +10,6 @@ import {
   MessageError,
 } from "agentui/native";
 import { cleanup, computed, effect, signal, View } from "nsh";
-import {
-  ProjectRestoreError,
-  removeRestoreFailure,
-  unarchivePastEntry,
-  upsertRestoreFailure,
-} from "./ArchiveView.tsx";
 import { archiveProjectionKey, pastInProject, withArchived } from "./client/archived-sessions.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { openMade } from "./notifications.ts";
@@ -32,6 +26,12 @@ export function ProjectDetails(props: {
   client: NativeClient;
   state: Snapshot;
   path: string;
+  unarchivingIds?: ReadonlySet<string>;
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
+  onUnarchive?: (entry: PastSession) => void;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
   onSession: (id: string) => void;
   onStart: (path?: string) => void;
   onDefaults: () => void;
@@ -45,14 +45,7 @@ export function ProjectDetails(props: {
   const scratchOpen = signal(false);
   const scratchPath = signal("");
   const error = signal("");
-  const restoreFailures = signal<readonly ProjectRestoreFailure[]>([]);
-  const retryingRestoreIds = signal<ReadonlySet<string>>(new Set());
   const starting = signal(false);
-  const unarchiving = signal<ReadonlySet<string>>(new Set());
-  let disposed = false;
-  cleanup(() => {
-    disposed = true;
-  });
   cleanup(manager.watch(held.set));
   const mentions = pageMentions(props.client, props.path);
   const searched = signal("");
@@ -127,78 +120,8 @@ export function ProjectDetails(props: {
   };
   const open = (made: Promise<string | undefined>) => run(openMade(made, props.onSession));
   const visibleRestoreFailures = computed(() =>
-    restoreFailures().filter(
-      (failure) => failure.nodeId === props.state.nodeId && failure.path === props.path,
-    ),
+    (props.restoreFailures ?? []).filter((failure) => failure.path === props.path),
   );
-  const unarchive = (entry: PastSession) => {
-    const id = entry.session;
-    if (!id || !available() || unarchiving().has(id)) return;
-    const originNode = props.state.nodeId;
-    const projects = props.state.projects;
-    error.set("");
-    const next = new Set(unarchiving());
-    next.add(id);
-    unarchiving.set(next);
-    void unarchivePastEntry({
-      client: props.client,
-      entry,
-      nodeId: originNode,
-      projects,
-      onOpenSession: (sessionId) => {
-        if (!disposed && props.client.snapshot.nodeId === originNode) props.onSession(sessionId);
-      },
-    })
-      .catch((cause) => {
-        if (disposed) return;
-        if (cause instanceof ProjectRestoreError) {
-          restoreFailures.set(
-            upsertRestoreFailure(restoreFailures(), {
-              nodeId: originNode,
-              path: cause.path,
-              sessionId: cause.sessionId,
-              message: cause.causeMessage,
-            }),
-          );
-        } else if (props.client.snapshot.nodeId === originNode) {
-          error.set(cause instanceof Error ? cause.message : String(cause));
-        }
-      })
-      .finally(() => {
-        if (disposed) return;
-        const done = new Set(unarchiving());
-        done.delete(id);
-        unarchiving.set(done);
-      });
-  };
-  const retryRestore = (failed: ProjectRestoreFailure) => {
-    const key = `${failed.nodeId}:${failed.sessionId}`;
-    if (!available() || retryingRestoreIds().has(key)) return;
-    const next = new Set(retryingRestoreIds());
-    next.add(key);
-    retryingRestoreIds.set(next);
-    void props.client
-      .addProject(failed.path, failed.nodeId)
-      .then(() => {
-        if (!disposed) restoreFailures.set(removeRestoreFailure(restoreFailures(), failed));
-      })
-      .catch((cause) => {
-        if (!disposed) {
-          restoreFailures.set(
-            upsertRestoreFailure(restoreFailures(), {
-              ...failed,
-              message: cause instanceof Error ? cause.message : String(cause),
-            }),
-          );
-        }
-      })
-      .finally(() => {
-        if (disposed) return;
-        const done = new Set(retryingRestoreIds());
-        done.delete(key);
-        retryingRestoreIds.set(done);
-      });
-  };
   const connected = () => props.state.connected;
   const available = connected;
   const missing = () => checkoutPath() !== props.path && !checkout();
@@ -249,12 +172,10 @@ export function ProjectDetails(props: {
       <If when={visibleRestoreFailures().length > 0}>
         <ProjectRestoreBanners
           failures={visibleRestoreFailures()}
-          retryingIds={retryingRestoreIds()}
-          onRetry={available() ? retryRestore : undefined}
+          retryingIds={props.retryingRestoreIds}
+          onRetry={available() ? props.onRetryRestore : undefined}
           onOpenSession={props.onSession}
-          onDismiss={(failure) =>
-            restoreFailures.set(removeRestoreFailure(restoreFailures(), failure))
-          }
+          onDismiss={props.onDismissRestoreFailure}
         />
       </If>
       <If when={held().error && available()}>
@@ -298,8 +219,8 @@ export function ProjectDetails(props: {
         requests={props.state.requests}
         past={past()}
         onPast={available() ? (entry) => open(manager.openPast(entry)) : undefined}
-        onUnarchivePast={available() ? unarchive : undefined}
-        unarchivingIds={unarchiving()}
+        onUnarchivePast={available() ? props.onUnarchive : undefined}
+        unarchivingIds={props.unarchivingIds}
         pastBusy={[...held().commands.values()].some(
           (command) =>
             command.operation === "open" &&

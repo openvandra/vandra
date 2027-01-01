@@ -242,7 +242,7 @@ test("groups archived sessions whose project was removed or never listed", () =>
     }),
   ];
 
-  const groups = archivedInRemovedProjects(sessions, projects);
+  const groups = archivedInRemovedProjects([], sessions, projects);
   expect(groups.map((g) => ({ path: g.path, name: g.name, removed: g.removed }))).toEqual([
     { path: "/work/removed-proj", name: "removed-proj", removed: false },
     { path: "/work/gone-folder", name: "gone-folder", removed: true },
@@ -272,7 +272,7 @@ test("filters past entries and removed-project groups by title, branch, project 
       unlisted: true,
     }),
   ];
-  const groups = archivedInRemovedProjects(sessions, projects);
+  const groups = archivedInRemovedProjects([], sessions, projects);
 
   expect(filterPast(groups[0]!.entries, "login", "Untitled").map((e) => e.session)).toEqual(["s1"]);
   expect(
@@ -589,7 +589,7 @@ test("keeps Open project available when a hidden project only contains deleted w
     unlisted: true,
   });
 
-  const removedGroups = archivedInRemovedProjects([deletedWorktreeSession], projects);
+  const removedGroups = archivedInRemovedProjects([], [deletedWorktreeSession], projects);
   expect(removedGroups.map((g) => [g.path, g.removed])).toEqual([["/work/parent-repo", false]]);
 
   const allGroups = allArchivedGroups([], [deletedWorktreeSession], projects, {
@@ -611,6 +611,7 @@ test("keeps Open project available when a hidden project only contains deleted w
     unlisted: true,
   });
   const combined = archivedInRemovedProjects(
+    [],
     [deletedWorktreeSession, deletedParentSession],
     projects,
   );
@@ -643,4 +644,35 @@ test("excludes nativeTerminal sessions from Archive even when native history lin
     allArchivedGroups(history, [terminal], projects, { noProjectLabel: "Without a project" }),
   ).toEqual([]);
   expect(pastInProject(history, [terminal], "/work/app")).toEqual([]);
+});
+
+test("preserves native fork metadata on Home removed-project groups and restores unlisted projects", () => {
+  const projects = [create(ProjectSchema, { path: "/work/kept", hidden: false })];
+  const archived = create(SessionSchema, {
+    id: "s-unlisted",
+    agent: "claude",
+    native: "nat-u",
+    cwd: "/work/never-added",
+    title: "Unlisted project chat",
+    stoppedMs: 500n,
+    unlisted: true,
+  });
+  const history = [
+    create(PastSessionSchema, {
+      id: "claude:nat-u",
+      agent: "claude",
+      native: "nat-u",
+      cwd: "/work/never-added",
+      title: "Unlisted project chat",
+      updatedMs: 490n,
+    }),
+  ];
+
+  const groups = archivedInRemovedProjects(history, [archived], projects);
+  expect(groups).toHaveLength(1);
+  expect([groups[0]!.entries[0]!.session, groups[0]!.entries[0]!.native]).toEqual([
+    "s-unlisted",
+    "nat-u",
+  ]);
+  expect(needsProjectRestore(groups[0]!.entries[0]!, projects)).toBe("/work/never-added");
 });
