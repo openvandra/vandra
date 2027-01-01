@@ -295,7 +295,8 @@ export function ProjectComposer(props: {
     const client = props.client;
     const settings = { ...effectiveChoices() };
     const capturedDefaultPermission = defaultPermissionPreference();
-    const pickedPermission = picked().permission;
+    const hasExplicitPermission =
+      Boolean(picked().permission) && picked().permission === settings.permission;
     // Words talked are sent alone; the draft and its attachments stay in the box.
     const delivered = talk ? undefined : draft.sending();
     const going = start();
@@ -357,7 +358,7 @@ export function ProjectComposer(props: {
             const base = t("defaultPermission.loadFailed");
             throw new Error(preferencesError() ? `${base} (${preferencesError()})` : base);
           }
-          if (!pickedPermission && defaultPermissionPreference() !== capturedDefaultPermission)
+          if (!hasExplicitPermission && defaultPermissionPreference() !== capturedDefaultPermission)
             throw new Error(t("draft.destinationChanged"));
           const current = client.snapshot;
           const agent = current.agents.find((item) => item.id === settings.agent);
@@ -366,6 +367,11 @@ export function ProjectComposer(props: {
           const issue = draftAccountIssue(agent, current.providers, settings.provider);
           if (issue === "signedOut") throw new Error(sharedText("draft.accountSignedOut"));
           if (issue === "missing") throw new Error(sharedText("draft.accountRemoved"));
+          if (
+            settings.permission &&
+            !agent.permissions.some((level) => level.id === settings.permission)
+          )
+            throw new Error(t("draft.destinationChanged"));
           const permIssue = draftPermissionIssue(
             agent,
             settings.permission,

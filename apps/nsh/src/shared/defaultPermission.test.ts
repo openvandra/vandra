@@ -192,6 +192,11 @@ test("unsupported defaults never reuse dangerous history and require explicit pe
   const term = create(AgentSchema, { id: "shell", terminal: true, permissions: [] });
   expect(resolveUnifiedPermission(term, "read-only")).toEqual({ kind: "inherit" });
   expect(draftPermissionIssue(term, "", "read-only")).toBeUndefined();
+
+  // A captured permission ID that the agent no longer declares is rejected even if
+  // another level matches the configured default.
+  expect(draftPermissionIssue(claude, "removed-level", "read-only")).toBe("unsupported");
+  expect(draftPermissionIssue(noPerms, "removed-level", "read-only")).toBe("unavailable");
 });
 
 test("temporary per-draft permission overrides only that draft and never alters global default", () => {

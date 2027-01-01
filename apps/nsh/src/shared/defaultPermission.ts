@@ -119,8 +119,9 @@ export function draftPermissionIssue(
   preference: DefaultPermissionPreference | undefined,
 ): "unsupported" | "unavailable" | undefined {
   if (!agent) return undefined;
-  if (permission && agent.permissions.some((level) => level.id === permission)) {
-    return undefined;
+  if (permission) {
+    if (agent.permissions.some((level) => level.id === permission)) return undefined;
+    return agent.permissions.length === 0 ? "unavailable" : "unsupported";
   }
   if (resolveUnifiedPermission(agent, preference).kind !== "unsupported") {
     return undefined;
