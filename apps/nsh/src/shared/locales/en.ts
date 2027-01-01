@@ -792,6 +792,8 @@ export const en = {
   "limits.minutes": "{n}m",
   "limits.hours": "{n}h",
   "limits.days": "{n}d",
+  "limits.in": "in {duration}",
+  "limits.resets": "Resets {time}",
   "limits.warning": "Warning",
   "limits.reached": "Limit reached",
   "limits.fiveHour": "5h",

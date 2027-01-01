@@ -769,6 +769,8 @@ export const zhHans = {
   "limits.minutes": "{n} 分钟",
   "limits.hours": "{n} 小时",
   "limits.days": "{n} 天",
+  "limits.in": "{duration}后",
+  "limits.resets": "重置时间：{time}",
   "limits.warning": "警告",
   "limits.reached": "已达限制",
   "limits.fiveHour": "5h",

@@ -19,7 +19,7 @@ const usageJSON = `{"conversation_id":"","status":"SUCCESS","response":"Usage\tt
   {"id":"gemini-daily","name":"Daily","window":"daily","remaining_fraction":0.5,"reset_time":"2030-01-02T00:00:00Z"}]},
  {"name":"Claude and GPT models","description":"d","buckets":[
   {"id":"3p-weekly","window":"weekly","remaining_fraction":-0.2,"reset_time":"1970-01-01T00:00:00Z"},
-  {"id":"3p-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}`
+  {"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}`
 
 func TestParseReadsEachGroupsWindows(t *testing.T) {
 	got, err := parse([]byte(usageJSON))
@@ -39,7 +39,7 @@ func TestParseReadsEachGroupsWindows(t *testing.T) {
 		{"gemini-weekly", "Gemini Models", apppb.LimitKind_LIMIT_KIND_WEEK, .75, week, apppb.LimitStatus_LIMIT_STATUS_OK},
 		// More than all remaining is none used.
 		{"gemini-5h", "Gemini Models", apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, 0, five, apppb.LimitStatus_LIMIT_STATUS_OK},
-		// Negative remaining includes overage; the epoch is not started.
+		// Negative remaining includes overage; epoch and omitted reset_time are not started.
 		{"3p-weekly", "Claude and GPT models", apppb.LimitKind_LIMIT_KIND_WEEK, 1.2, 0, apppb.LimitStatus_LIMIT_STATUS_REACHED},
 		{"3p-5h", "Claude and GPT models", apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, 0, 0, apppb.LimitStatus_LIMIT_STATUS_OK},
 	}
@@ -97,9 +97,9 @@ func TestParseKeepsWhatIsGoodOfAgysUsage(t *testing.T) {
 	got, err := parse(doc(
 		group("A", good("a-w", "weekly"), bucket("a-5", "5h", `,"reset_time":"2030-01-01T00:00:00Z"`)),
 		group("", good("x-w", "weekly")),
-		group("B", good("a-w", "weekly"), bucket("b-5", "5h", `,"remaining_fraction":1,"reset_time":""`), good("b-w", "weekly")),
+		group("B", good("a-w", "weekly"), bucket("b-bad", "5h", `,"remaining_fraction":1,"reset_time":"soon"`), bucket("b-5", "5h", `,"remaining_fraction":1,"reset_time":""`), good("b-w", "weekly")),
 	))
-	if err != nil || ids(got) != "a-w b-w" {
+	if err != nil || ids(got) != "a-w b-5 b-w" {
 		t.Fatalf("bad buckets and groups not left out alone: %q, %v", ids(got), err)
 	}
 	// Nine windows do not fit in eight: the groups that do, first.
