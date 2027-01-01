@@ -25,6 +25,11 @@ message PluginInstance {
   repeated string asks = 10;
   // Absent on older Nodes and for plugins without settings at this scope.
   PluginConfigSummary config = 11;
+  // Optional presentation from the manifest. Localized text falls back to English.
+  string category = 12;
+  string icon = 13;
+  map<string, string> description = 14;
+  map<string, string> note = 15;
 }
 
 // PluginGrant is a permission granted to an instance.

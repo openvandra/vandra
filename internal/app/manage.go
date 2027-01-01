@@ -161,7 +161,7 @@ func (a *App) updateSessionCmdWith(tx state.Tx, peer keywire.Peer, s *apppb.Sess
 		return err
 	}
 	if m.CompactThreshold != nil || m.CompactPriority != nil {
-		if err := touchCompactConfig(tx, s.Id); err != nil {
+		if err := a.touchCompactConfig(tx, s.Id); err != nil {
 			return err
 		}
 	}

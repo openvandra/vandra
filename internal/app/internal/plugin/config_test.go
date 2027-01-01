@@ -115,3 +115,20 @@ func TestConfigPatchIsStrictAndBounded(t *testing.T) {
 		t.Fatal("canonical integer visibleWhen mismatch")
 	}
 }
+
+func TestConfigTableBounds(t *testing.T) {
+	const raw = `{"type":"object","x-ui":{"version":1},"properties":{"routes":{"type":"string","title":"Routes","maxLength":100,"x-ui":{"scopes":["node"],"control":"table","table":{"maxRows":2,"columns":[{"title":{"en":"Route"}},{"title":{"en":"Name"},"separator":"|"}]}}}}}`
+	config, err := compileConfig([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	field := config.Node.Fields["routes"]
+	if !field.Accepts("a|vendor/model, b|x|y") || field.Accepts("a|1,b|2,c|3") || field.Accepts("missing") {
+		t.Fatal("invalid table bounds or separator handling")
+	}
+	for _, bad := range []string{strings.Replace(raw, `"maxRows":2`, `"maxRows":65`, 1), strings.Replace(raw, `"separator":"|"`, `"separator":","`, 1), strings.Replace(raw, `"Route"`, `"\u202eRoute"`, 1)} {
+		if _, err := compileConfig([]byte(bad)); err == nil {
+			t.Fatal("accepted unsafe table declaration")
+		}
+	}
+}

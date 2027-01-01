@@ -87,7 +87,7 @@ func (g *Grants) SeedInstance(ctx context.Context, id string) error {
 	in := Instance{ID: id, Generation: NewGeneration(), Permissions: ms[id].Permissions}
 	// Carry a prior opt-out across the shipped policy rename, including
 	// a restriction that has only reached the local overlay.
-	if id == "auto-compact" {
+	if _, policy := ms[id].Contributes[KindCompactPolicy]; policy {
 		old, err := loadInstance(ctx, r, "idle-compact")
 		if err != nil && !errors.Is(err, ErrStaleGeneration) {
 			return err
@@ -283,9 +283,11 @@ func (g *Grants) setDisabled(ctx context.Context, id string, disabled bool) (Ins
 // Kind answers what an instance contributes, by its shipped manifest;
 // "" if it is not shipped.
 func (in Instance) Kind() Kind {
-	ms, err := Shipped()
-	m := ms[in.ID]
-	if err != nil || m == nil {
+	return in.Manifest().Kind()
+}
+
+func (m *Manifest) Kind() Kind {
+	if m == nil {
 		return ""
 	}
 	for _, k := range []Kind{KindAgent, KindRouter, KindCompactPolicy, KindAdmission, KindApprovals, KindNoticePolicy, KindConsensus} {

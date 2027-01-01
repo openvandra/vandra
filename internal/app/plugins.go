@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/autocompact"
 	"github.com/openvandra/vandra/internal/app/internal/plugin"
 	"github.com/openvandra/vandra/internal/app/internal/registrar"
 	"github.com/openvandra/vandra/internal/apppb"
@@ -27,10 +28,12 @@ const (
 // plugins are the Network's plugins as this Node knows them: the
 // registrar it writes the control document through, and the grants.
 type plugins struct {
-	config map[string]configAdapter
-	local  *registrar.Local
-	reg    registrar.Registrar
-	grants *plugin.Grants
+	manifests map[string]*plugin.Manifest
+	compact   *autocompact.Policy
+	config    map[string]configAdapter
+	local     *registrar.Local
+	reg       registrar.Registrar
+	grants    *plugin.Grants
 	// held are the rows of what grants holds as last kept; only Keep,
 	// serialized by the grants, touches them.
 	held  map[string][]byte
@@ -52,10 +55,26 @@ func (a *App) pluginsLoaded() (*plugins, error) {
 // registrar is fresh only then, until the consensus group stands.
 func (a *App) alone() bool { return a.Nodes == nil || a.Nodes.Alone() }
 
+func (a *App) bindPlugins(shipped map[string]*plugin.Manifest) (*plugins, error) {
+	policy, err := autocompact.Bind(shipped)
+	if err != nil {
+		return nil, err
+	}
+	config := map[string]configAdapter{}
+	if policy != nil {
+		config[policy.Manifest.ID] = a.compactConfig(policy)
+	}
+	return &plugins{manifests: shipped, compact: policy, config: config}, nil
+}
+
 // loadPlugins reads what this Node kept of the control document and of
 // its revokes, and adds the shipped plugins the document lacks.
 func (a *App) loadPlugins(ctx context.Context) error {
-	config, err := a.pluginConfigs()
+	shipped, err := plugin.Shipped()
+	if err != nil {
+		return err
+	}
+	p, err := a.bindPlugins(shipped)
 	if err != nil {
 		return err
 	}
@@ -65,7 +84,8 @@ func (a *App) loadPlugins(ctx context.Context) error {
 		return err
 	}
 	if g := a.group.node.Load(); g != nil && g.Bound() {
-		p := &plugins{config: config, reg: g, local: local, grants: &plugin.Grants{Registrar: g, Authority: g, Node: g.Origin()}}
+		p.reg, p.local = g, local
+		p.grants = &plugin.Grants{Registrar: g, Authority: g, Node: g.Origin()}
 		a.plugins.Store(p)
 		return nil
 	}
@@ -84,7 +104,7 @@ func (a *App) loadPlugins(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	p := &plugins{config: config, reg: reg, local: local, held: map[string][]byte{}}
+	p.reg, p.local, p.held = reg, local, map[string][]byte{}
 	var held plugin.Held
 	if err := a.readRows(ctx, pluginHeldName, func(b []byte) error {
 		var h plugin.Held

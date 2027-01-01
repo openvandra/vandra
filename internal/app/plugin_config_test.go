@@ -296,7 +296,9 @@ func TestPluginConfigMixedVersions(t *testing.T) {
 	file := protodesc.ToFileDescriptorProto(apppb.File_vandra_app_v1_plugin_proto)
 	for _, m := range file.MessageType {
 		switch m.GetName() {
-		case "PluginInstance", "PluginDetail":
+		case "PluginInstance":
+			m.Field = m.Field[:10] // Before config and presentation metadata.
+		case "PluginDetail":
 			m.Field = m.Field[:len(m.Field)-1]
 		}
 	}

@@ -272,7 +272,7 @@ func (c configAdapter) validate(tx state.Tx, target configTarget, x configSnapsh
 		if _, changed := patch[name]; changed && !v.Visible(name, effective) {
 			return invalid("hidden setting: " + name)
 		}
-		if !ok || f.UI.Control == "" {
+		if !ok || f.UI.Control != "provider" && f.UI.Control != "model" {
 			continue
 		}
 		provider, _ := value.(string)

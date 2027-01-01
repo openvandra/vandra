@@ -101,7 +101,7 @@ func TestPluginOfflineNarrowingBeforeReadIndex(t *testing.T) {
 	}
 	b := blockedReads{g, make(chan struct{})}
 	defer close(b.wait)
-	f.app.plugins.Store(&plugins{reg: b, grants: &plugin.Grants{Registrar: b, Authority: g, Node: "synthetic"}})
+	f.app.plugins.Store(&plugins{manifests: p.manifests, reg: b, grants: &plugin.Grants{Registrar: b, Authority: g, Node: "synthetic"}})
 	ctx, cancel := context.WithTimeout(f.ctx, 2*time.Second)
 	defer cancel()
 	result := make(chan error, 1)

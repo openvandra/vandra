@@ -12,7 +12,6 @@ import (
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
-	"github.com/openvandra/vandra/internal/app/internal/autocompact"
 	"github.com/openvandra/vandra/internal/app/internal/consensus"
 	"github.com/openvandra/vandra/internal/app/internal/consensus/raft"
 	consgroup "github.com/openvandra/vandra/internal/app/internal/group"
@@ -154,7 +153,15 @@ func (a *App) groupLoop(ctx context.Context, g *consgroup.Node) {
 			seeded.Store(true)
 			nextSeed = time.Now().Add(30 * time.Second)
 			a.turns.Go(func() {
-				if err := (&plugin.Grants{Registrar: g, Authority: g}).SeedInstance(ctx, autocompact.ID); err != nil && ctx.Err() == nil {
+				p, err := a.pluginsLoaded()
+				if err != nil {
+					seeded.Store(false)
+					return
+				}
+				if p.compact == nil {
+					return
+				}
+				if err := (&plugin.Grants{Registrar: g, Authority: g}).SeedInstance(ctx, p.compact.Manifest.ID); err != nil && ctx.Err() == nil {
 					seeded.Store(false)
 					slog.Warn("seeding automatic compaction policy failed", "err", err)
 				}

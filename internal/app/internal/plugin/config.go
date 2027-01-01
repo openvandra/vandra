@@ -61,6 +61,7 @@ type ConfigField struct {
 		Advanced    bool     `json:"advanced,omitempty"`
 		Scopes      []string `json:"scopes"`
 		Unit        string   `json:"unit,omitempty"`
+		Table       *Table   `json:"table,omitempty"`
 		Control     string   `json:"control,omitempty"`
 		Provider    string   `json:"provider,omitempty"`
 		VisibleWhen *struct {
@@ -172,6 +173,9 @@ func plain(s string) bool {
 
 func (f *ConfigField) valid(groups map[string]bool) bool {
 	ui := f.UI
+	if (ui.Control == "table") != (ui.Table != nil) || ui.Table != nil && !ui.Table.valid() {
+		return false
+	}
 	if !validName(f.Title) || len(f.Description) > 256 || !plain(f.Description) ||
 		ui.Group != "" && !groups[ui.Group] || !unique(ui.Scopes, 2) ||
 		ui.Provider != "" && ui.Control != "model" || ui.Unit != "" && (f.Type != "integer" || !validName(ui.Unit)) {
@@ -206,7 +210,7 @@ func (f *ConfigField) valid(groups map[string]bool) bool {
 		if f.Secret && (f.Default != nil || f.Enum != nil || ui.Control != "") {
 			return false
 		}
-		if ui.Control != "" && (ui.Control != "provider" && ui.Control != "model" || f.Enum != nil || f.Default != nil) {
+		if ui.Control != "" && (ui.Control != "provider" && ui.Control != "model" && ui.Control != "table" || f.Enum != nil || f.Default != nil) {
 			return false
 		}
 		if f.Enum != nil && !unique(f.Enum, 16) {
@@ -248,7 +252,7 @@ func (f *ConfigField) Accepts(value any) bool {
 			(f.Minimum == nil || n >= *f.Minimum) && (f.Maximum == nil || n <= *f.Maximum)
 	case string:
 		return f.Type == "string" && !f.Secret && len(v) <= *f.MaxLength && plain(v) &&
-			(len(f.Enum) == 0 || slices.Contains(f.Enum, v)) && (f.UI.Control == "" || v != "")
+			(len(f.Enum) == 0 || slices.Contains(f.Enum, v)) && (f.UI.Control == "" || f.UI.Control == "table" || v != "") && (f.UI.Table == nil || f.UI.Table.accepts(v))
 	}
 	return false
 }
@@ -314,7 +318,7 @@ func configJSON(raw []byte, dst any, schema bool) bool {
 
 func configTokens(d *json.Decoder, depth int, rules bool) bool {
 	t, err := d.Token()
-	if err != nil || t == nil || depth > 6 {
+	if err != nil || t == nil || depth > 8 {
 		return false
 	}
 	if t != json.Delim('{') && t != json.Delim('[') {
@@ -332,13 +336,13 @@ func configTokens(d *json.Decoder, depth int, rules bool) bool {
 			seen[key] = true
 			if rules {
 				switch key {
-				case "properties", "type", "required", "x-ui", "version", "groups", "id", "title", "advanced", "description", "minimum", "maximum", "maxLength", "secret", "enum", "default", "scopes", "unit", "control", "group", "provider", "visibleWhen", "field", "equals":
+				case "properties", "type", "required", "x-ui", "version", "groups", "id", "title", "advanced", "description", "minimum", "maximum", "maxLength", "secret", "enum", "default", "scopes", "unit", "control", "group", "provider", "visibleWhen", "field", "equals", "table", "columns", "maxRows", "initial", "separator":
 				default:
 					return false
 				}
 			}
 		}
-		if !configTokens(d, depth+1, key != "properties" || depth != 0) {
+		if !configTokens(d, depth+1, !(key == "properties" && depth == 0 || key == "title" && depth == 6)) {
 			return false
 		}
 	}

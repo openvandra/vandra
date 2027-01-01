@@ -44,7 +44,12 @@ type PluginInstance struct {
 	// asks are the permissions its manifest asks for.
 	Asks []string `protobuf:"bytes,10,rep,name=asks,proto3" json:"asks,omitempty"`
 	// Absent on older Nodes and for plugins without settings at this scope.
-	Config        *PluginConfigSummary `protobuf:"bytes,11,opt,name=config,proto3" json:"config,omitempty"`
+	Config *PluginConfigSummary `protobuf:"bytes,11,opt,name=config,proto3" json:"config,omitempty"`
+	// Optional presentation from the manifest. Localized text falls back to English.
+	Category      string            `protobuf:"bytes,12,opt,name=category,proto3" json:"category,omitempty"`
+	Icon          string            `protobuf:"bytes,13,opt,name=icon,proto3" json:"icon,omitempty"`
+	Description   map[string]string `protobuf:"bytes,14,rep,name=description,proto3" json:"description,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Note          map[string]string `protobuf:"bytes,15,rep,name=note,proto3" json:"note,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -152,6 +157,34 @@ func (x *PluginInstance) GetAsks() []string {
 func (x *PluginInstance) GetConfig() *PluginConfigSummary {
 	if x != nil {
 		return x.Config
+	}
+	return nil
+}
+
+func (x *PluginInstance) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *PluginInstance) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
+func (x *PluginInstance) GetDescription() map[string]string {
+	if x != nil {
+		return x.Description
+	}
+	return nil
+}
+
+func (x *PluginInstance) GetNote() map[string]string {
+	if x != nil {
+		return x.Note
 	}
 	return nil
 }
@@ -1930,7 +1963,7 @@ var File_vandra_app_v1_plugin_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/plugin.proto\x12\rvandra.app.v1\"\xc1\x02\n" +
+	"\x1avandra/app/v1/plugin.proto\x12\rvandra.app.v1\"\xf9\x04\n" +
 	"\x0ePluginInstance\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
@@ -1945,7 +1978,17 @@ const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\x06hosted\x18\t \x01(\bR\x06hosted\x12\x12\n" +
 	"\x04asks\x18\n" +
 	" \x03(\tR\x04asks\x12:\n" +
-	"\x06config\x18\v \x01(\v2\".vandra.app.v1.PluginConfigSummaryR\x06config\"\xf0\x01\n" +
+	"\x06config\x18\v \x01(\v2\".vandra.app.v1.PluginConfigSummaryR\x06config\x12\x1a\n" +
+	"\bcategory\x18\f \x01(\tR\bcategory\x12\x12\n" +
+	"\x04icon\x18\r \x01(\tR\x04icon\x12P\n" +
+	"\vdescription\x18\x0e \x03(\v2..vandra.app.v1.PluginInstance.DescriptionEntryR\vdescription\x12;\n" +
+	"\x04note\x18\x0f \x03(\v2'.vandra.app.v1.PluginInstance.NoteEntryR\x04note\x1a>\n" +
+	"\x10DescriptionEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a7\n" +
+	"\tNoteEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf0\x01\n" +
 	"\vPluginGrant\x12\x1e\n" +
 	"\n" +
 	"permission\x18\x01 \x01(\tR\n" +
@@ -2140,7 +2183,7 @@ func file_vandra_app_v1_plugin_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_plugin_proto_rawDescData
 }
 
-var file_vandra_app_v1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_vandra_app_v1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_vandra_app_v1_plugin_proto_goTypes = []any{
 	(*PluginInstance)(nil),      // 0: vandra.app.v1.PluginInstance
 	(*PluginGrant)(nil),         // 1: vandra.app.v1.PluginGrant
@@ -2166,26 +2209,30 @@ var file_vandra_app_v1_plugin_proto_goTypes = []any{
 	(*ReadPluginOp)(nil),        // 21: vandra.app.v1.ReadPluginOp
 	(*ForwardPluginOp)(nil),     // 22: vandra.app.v1.ForwardPluginOp
 	(*PluginOutcome)(nil),       // 23: vandra.app.v1.PluginOutcome
-	nil,                         // 24: vandra.app.v1.PluginLatency.OutcomesEntry
-	nil,                         // 25: vandra.app.v1.GrantPlugin.AfterEntry
+	nil,                         // 24: vandra.app.v1.PluginInstance.DescriptionEntry
+	nil,                         // 25: vandra.app.v1.PluginInstance.NoteEntry
+	nil,                         // 26: vandra.app.v1.PluginLatency.OutcomesEntry
+	nil,                         // 27: vandra.app.v1.GrantPlugin.AfterEntry
 }
 var file_vandra_app_v1_plugin_proto_depIdxs = []int32{
 	6,  // 0: vandra.app.v1.PluginInstance.config:type_name -> vandra.app.v1.PluginConfigSummary
-	0,  // 1: vandra.app.v1.ListedPlugins.plugins:type_name -> vandra.app.v1.PluginInstance
-	0,  // 2: vandra.app.v1.PluginDetail.plugin:type_name -> vandra.app.v1.PluginInstance
-	1,  // 3: vandra.app.v1.PluginDetail.grants:type_name -> vandra.app.v1.PluginGrant
-	7,  // 4: vandra.app.v1.PluginDetail.config:type_name -> vandra.app.v1.PluginConfig
-	8,  // 5: vandra.app.v1.PluginConfig.fields:type_name -> vandra.app.v1.PluginConfigField
-	7,  // 6: vandra.app.v1.ConfiguredPlugin.current:type_name -> vandra.app.v1.PluginConfig
-	12, // 7: vandra.app.v1.PluginStats.latency:type_name -> vandra.app.v1.PluginLatency
-	24, // 8: vandra.app.v1.PluginLatency.outcomes:type_name -> vandra.app.v1.PluginLatency.OutcomesEntry
-	25, // 9: vandra.app.v1.GrantPlugin.after:type_name -> vandra.app.v1.GrantPlugin.AfterEntry
-	21, // 10: vandra.app.v1.ForwardPluginOp.request:type_name -> vandra.app.v1.ReadPluginOp
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	24, // 1: vandra.app.v1.PluginInstance.description:type_name -> vandra.app.v1.PluginInstance.DescriptionEntry
+	25, // 2: vandra.app.v1.PluginInstance.note:type_name -> vandra.app.v1.PluginInstance.NoteEntry
+	0,  // 3: vandra.app.v1.ListedPlugins.plugins:type_name -> vandra.app.v1.PluginInstance
+	0,  // 4: vandra.app.v1.PluginDetail.plugin:type_name -> vandra.app.v1.PluginInstance
+	1,  // 5: vandra.app.v1.PluginDetail.grants:type_name -> vandra.app.v1.PluginGrant
+	7,  // 6: vandra.app.v1.PluginDetail.config:type_name -> vandra.app.v1.PluginConfig
+	8,  // 7: vandra.app.v1.PluginConfig.fields:type_name -> vandra.app.v1.PluginConfigField
+	7,  // 8: vandra.app.v1.ConfiguredPlugin.current:type_name -> vandra.app.v1.PluginConfig
+	12, // 9: vandra.app.v1.PluginStats.latency:type_name -> vandra.app.v1.PluginLatency
+	26, // 10: vandra.app.v1.PluginLatency.outcomes:type_name -> vandra.app.v1.PluginLatency.OutcomesEntry
+	27, // 11: vandra.app.v1.GrantPlugin.after:type_name -> vandra.app.v1.GrantPlugin.AfterEntry
+	21, // 12: vandra.app.v1.ForwardPluginOp.request:type_name -> vandra.app.v1.ReadPluginOp
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_plugin_proto_init() }
@@ -2201,7 +2248,7 @@ func file_vandra_app_v1_plugin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_plugin_proto_rawDesc), len(file_vandra_app_v1_plugin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   26,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

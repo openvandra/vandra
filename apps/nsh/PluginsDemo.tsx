@@ -56,7 +56,45 @@ const compactSchema = (chinese: boolean, node: boolean) =>
               type: "string",
               title: chinese ? "Agent 和模型规则" : "Agent and model rules",
               maxLength: 4096,
-              "x-ui": { group: "idle", scopes: ["node"] },
+              "x-ui": {
+                group: "idle",
+                scopes: ["node"],
+                control: "table",
+                table: {
+                  maxRows: 64,
+                  columns: [
+                    {
+                      title: {
+                        en: "Agent ID",
+                        "zh-Hans": "Agent ID",
+                        ja: "エージェント ID",
+                        ko: "에이전트 ID",
+                      },
+                      initial: "*",
+                    },
+                    {
+                      title: {
+                        en: "Model ID",
+                        "zh-Hans": "模型 ID",
+                        ja: "モデル ID",
+                        ko: "모델 ID",
+                      },
+                      initial: "*",
+                      separator: "/",
+                    },
+                    {
+                      title: {
+                        en: "Tokens or context %",
+                        "zh-Hans": "Token 数或上下文占比",
+                        ja: "トークン数または使用率 (%)",
+                        ko: "토큰 수 또는 컨텍스트 비율 (%)",
+                      },
+                      initial: "60%",
+                      separator: "=",
+                    },
+                  ],
+                },
+              },
             },
           }
         : {}),
@@ -150,12 +188,15 @@ const demoPlugins = [
     name: "Auto-compact",
     version: "0.2.0",
     kind: "compact_policy",
+    category: "automation",
+    icon: "RotateClockwise",
+    description: { en: "Set thresholds by agent and model." },
     generation: "g2",
     enabled: true,
     hosted: true,
     config: create(PluginConfigSummarySchema, {
       version: 1,
-      fields: 2,
+      fields: 3,
       editable: true,
       schemaRevision: "s1",
     }),

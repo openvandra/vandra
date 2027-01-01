@@ -34,6 +34,7 @@ var drivers = map[Driver]bool{
 
 // Manifest is a plugin's vandra-plugin.json.
 type Manifest struct {
+	Presentation  *Presentation     `json:"presentation,omitempty"`
 	Manifest      int               `json:"manifest"`
 	ID            string            `json:"id"`
 	Name          string            `json:"name"`
@@ -185,6 +186,9 @@ func (m *Manifest) check(shipped bool) error {
 	}
 	if m.Placement != "every" && m.Placement != "nodes" {
 		return fmt.Errorf("placement: every or nodes")
+	}
+	if m.Presentation != nil && (!shipped || !m.Presentation.valid()) {
+		return fmt.Errorf("invalid plugin presentation")
 	}
 	if err := checkContributes(m.Contributes, m.Driver, m.ID); err != nil {
 		return err

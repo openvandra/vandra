@@ -170,6 +170,13 @@ attempt for that match. The Node accepts up to 64 unique rows, 4,096 bytes
 in total. `compactRules` stores the example as
 `*/*=60%, claude/*=120000, claude/opus=75%`.
 
+The shipped `inproc/1` plugin declares its category, icon and localized
+help in `presentation`. Its `config` schema describes the table columns,
+separators and initial values. NSH renders the table with the shared
+settings form. The Node binds `contributes.compact_policy` to the declared
+threshold, rules and priority fields and checks the plugin's enabled state
+before running the policy. The Node owns session state and queue admission.
+
 Explicit limits accept 0 to 1,000,000 tokens or 1% to 100%. Percentages
 round up and wait for a known window. The provider's declared capacity
 wins over a model lookup or measurement. Unmatched sessions use the Node

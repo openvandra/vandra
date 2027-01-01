@@ -34,6 +34,8 @@ import {
   parsePluginSchema,
   setDraftField,
   supportsSessionConfig,
+  tableRows,
+  tableValue,
   unsetDraftField,
   validatePluginDraft,
   visiblePluginGroups,
@@ -539,7 +541,7 @@ test("disable and revoke confirmations cover lockout, dangerous plugins and untr
 
   // Untrusted text strips control chars and bidi overrides.
   expect(sanitizePluginText("Bad\u202eName\x00\n\t<b>bold</b>")).toBe("Bad Name <b>bold</b>");
-  expect(pluginGroupOf("auto-compact", "compact_policy")).toBe("automation");
+  expect(pluginGroupOf("sample", "events", "automation")).toBe("automation");
 });
 
 test("custom-path agents are listed read-only without duplicating shipped plugins", () => {
@@ -655,4 +657,46 @@ test("a partial save clears only submitted entries with the same identity", () =
     note: { kind: "set", value: "more" },
   });
   expect(drafts.get("a")?.base.revision).toBe("r2");
+});
+
+test("table settings follow declared columns, preserve nested IDs and reject lossy edits", () => {
+  const parse = (separator: string) =>
+    parsePluginSchema(
+      enc({
+        type: "object",
+        "x-ui": { version: 1 },
+        properties: {
+          routes: {
+            type: "string",
+            title: "Routes",
+            maxLength: 256,
+            "x-ui": {
+              scopes: ["node"],
+              control: "table",
+              table: {
+                maxRows: 2,
+                columns: [{ title: { en: "Route" } }, { title: { en: "Name" }, separator }],
+              },
+            },
+          },
+        },
+      }),
+    );
+  expect(parse(",").ok).toBe(false);
+  const result = parse("|");
+  if (!result.ok) throw new Error(result.reason);
+  const table = result.schema.byName.get("routes")?.table;
+  if (!table) throw new Error("missing table");
+  const rows = [
+    ["a", "vendor/model"],
+    ["b", "x|y"],
+  ];
+  expect(tableRows(table, tableValue(table, rows))).toEqual(rows);
+  expect(tableRows(table, "a|b,c|d,e|f")).toBe(undefined);
+  expect(tableRows(table, "incomplete")).toBe(undefined);
+  expect(tableRows(table, "")).toEqual([]);
+  const states = new Map([["routes", create(PluginConfigFieldSchema, { localJson: enc("a|b") })]]);
+  expect(setDraftField(result.schema, states, {}, "routes", "")).toEqual({
+    routes: { kind: "unset" },
+  });
 });

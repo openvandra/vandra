@@ -13,8 +13,15 @@
     "x-ui": {
       "version": 1,
       "groups": [
-        { "id": "idle", "title": "Automatic compaction" },
-        { "id": "queue", "title": "Queue", "advanced": true }
+        {
+          "id": "idle",
+          "title": "Automatic compaction"
+        },
+        {
+          "id": "queue",
+          "title": "Queue",
+          "advanced": true
+        }
       ]
     },
     "properties": {
@@ -25,22 +32,97 @@
         "minimum": 0,
         "maximum": 1000000,
         "default": 300000,
-        "x-ui": { "group": "idle", "unit": "tokens", "scopes": ["node", "session"] }
+        "x-ui": {
+          "group": "idle",
+          "unit": "tokens",
+          "scopes": [
+            "node",
+            "session"
+          ]
+        }
       },
       "compactRules": {
         "type": "string",
         "title": "Agent and model rules",
         "description": "Use * for any ID. Exact pairs win, then agent, model and */*. Enter 120000 for tokens, 60% for context usage or 0 to disable. Percentages wait for a known window.",
         "maxLength": 4096,
-        "x-ui": { "group": "idle", "scopes": ["node"] }
+        "x-ui": {
+          "group": "idle",
+          "scopes": [
+            "node"
+          ],
+          "control": "table",
+          "table": {
+            "maxRows": 64,
+            "columns": [
+              {
+                "title": {
+                  "en": "Agent ID",
+                  "zh-Hans": "Agent ID",
+                  "ja": "エージェント ID",
+                  "ko": "에이전트 ID"
+                },
+                "initial": "*"
+              },
+              {
+                "title": {
+                  "en": "Model ID",
+                  "zh-Hans": "模型 ID",
+                  "ja": "モデル ID",
+                  "ko": "모델 ID"
+                },
+                "initial": "*",
+                "separator": "/"
+              },
+              {
+                "title": {
+                  "en": "Tokens or context %",
+                  "zh-Hans": "Token 数或上下文占比",
+                  "ja": "トークン数または使用率 (%)",
+                  "ko": "토큰 수 또는 컨텍스트 비율 (%)"
+                },
+                "initial": "60%",
+                "separator": "="
+              }
+            ]
+          }
+        }
       },
       "compactPriority": {
         "type": "boolean",
         "title": "Give compaction urgent priority",
         "default": true,
-        "x-ui": { "group": "queue", "scopes": ["node", "session"] }
+        "x-ui": {
+          "group": "queue",
+          "scopes": [
+            "node",
+            "session"
+          ]
+        }
       }
     }
   },
-  "contributes": { "compact_policy": {} }
+  "contributes": {
+    "compact_policy": {
+      "threshold": "compactThreshold",
+      "rules": "compactRules",
+      "priority": "compactPriority"
+    }
+  },
+  "presentation": {
+    "category": "automation",
+    "icon": "RotateClockwise",
+    "description": {
+      "en": "Set automatic compaction thresholds by agent and model.",
+      "zh-Hans": "按 Agent 和模型设置自动压缩阈值。",
+      "ja": "エージェントとモデルごとに自動圧縮のしきい値を設定します。",
+      "ko": "에이전트와 모델별로 자동 압축 기준을 설정합니다."
+    },
+    "note": {
+      "en": "Claude Code and pi use Vandra for automatic compaction. Codex and agy-acp can also trigger native compaction. A single long turn can exhaust the window before Vandra runs.",
+      "zh-Hans": "Claude Code 和 pi 由 Vandra 统一触发压缩。Codex 和 agy-acp 仍可能自行压缩。Vandra 在回合结束后检查，单次长回合可能提前耗尽窗口。",
+      "ja": "Claude Code と pi の自動圧縮は Vandra が制御します。Codex と agy-acp は上限で独自に圧縮する場合があります。長いターンは終了前に上限に達することがあります。",
+      "ko": "Vandra가 Claude Code와 pi의 자동 압축을 관리합니다. Codex와 agy-acp는 자체 한도에서 압축할 수 있습니다. 긴 턴은 종료 전에 한도에 도달할 수 있습니다."
+    }
+  }
 }

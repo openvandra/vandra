@@ -12,13 +12,16 @@ import (
 )
 
 // Grants can themselves write state. Never look them up inside a store transaction.
-func (a *App) idlePlugin(ctx context.Context) bool {
+func (a *App) activeCompactPolicy(ctx context.Context) *autocompact.Policy {
 	p, err := a.pluginsLoaded()
-	if err != nil {
-		return false
+	if err != nil || p.compact == nil {
+		return nil
 	}
-	in, err := p.grants.Enabled(ctx, autocompact.ID)
-	return err == nil && hosted(in)
+	in, err := p.grants.Enabled(ctx, p.compact.Manifest.ID)
+	if err != nil || !p.hosted(in) {
+		return nil
+	}
+	return p.compact
 }
 
 // Use the selected provider even on its first turn, before there is
@@ -183,16 +186,13 @@ func (c compactReading) finishPolicy(tx state.Tx, s *apppb.Session, r *apppb.Tur
 
 // The queue has already had its turn. Claim the empty slot or leave the
 // decision to a later measurement. No detached timer or startup rescan.
-func (a *App) idleCompact(tx state.Tx, s *apppb.Session, t *turn, c compactReading) error {
-	if c.tokens <= 0 || c.compacted || t.record.Compaction {
-		return nil
-	}
+func (a *App) idleCompact(tx state.Tx, s *apppb.Session, t *turn, c compactReading, policy *autocompact.Policy) error {
 	if s.Provider != t.record.GetProvider() || s.Model != t.record.GetModel() {
 		return nil
 	}
 	limit := t.record.GetCompactThreshold()
 	tokens := c.tokens
-	attempt, blocked := autocompact.Decide(tokens, limit, s.CompactBlocked)
+	attempt, blocked := policy.OnTurnEnd(tokens, limit, s.CompactBlocked, c.compacted || t.record.Compaction)
 	s.CompactBlocked = blocked
 	if !attempt || s.State != apppb.SessionState_SESSION_STATE_IDLE || s.Native == "" || s.Unlisted || s.Removed || s.Retry != nil || s.Elsewhere != nil || s.NativeTerminal || s.PromptFlow {
 		return nil

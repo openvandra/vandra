@@ -30,7 +30,8 @@ export type PluginSchemaField = {
   readonly advanced: boolean;
   readonly scopes: readonly ("node" | "session")[];
   readonly unit: string;
-  readonly control: "" | "provider" | "model";
+  readonly control: "" | "provider" | "model" | "table";
+  readonly table?: TableSpec;
   readonly providerField: string;
   readonly visibleWhen?: PluginVisibleWhen;
 };
@@ -112,6 +113,7 @@ const FIELD_UI_KEYS = new Set([
   "scopes",
   "unit",
   "control",
+  "table",
   "provider",
   "visibleWhen",
 ]);
@@ -149,7 +151,7 @@ function fieldAccepts(field: PluginSchemaField, value: unknown): value is Plugin
   if (field.maxLength !== undefined && value.length > field.maxLength) return false;
   if (!isPlain(value)) return false;
   if (field.enumValues && !field.enumValues.includes(value)) return false;
-  if (field.control !== "" && value === "") return false;
+  if (field.control !== "" && field.control !== "table" && value === "") return false;
   return true;
 }
 
@@ -281,9 +283,12 @@ export function parsePluginSchema(raw: Uint8Array | undefined): ParseSchemaResul
       return { ok: false, reason: "unsupported" };
     }
     const control = fieldUI.control === undefined ? "" : fieldUI.control;
-    if (control !== "" && control !== "provider" && control !== "model") {
+    if (control !== "" && control !== "provider" && control !== "model" && control !== "table") {
       return { ok: false, reason: "unsupported" };
     }
+    const table = parseTable(fieldUI.table);
+    if (control === "table" ? !table : fieldUI.table !== undefined)
+      return { ok: false, reason: "unsupported" };
     const providerField = typeof fieldUI.provider === "string" ? fieldUI.provider : "";
     if (
       fieldUI.provider !== undefined &&
@@ -397,6 +402,7 @@ export function parsePluginSchema(raw: Uint8Array | undefined): ParseSchemaResul
       scopes,
       unit,
       control,
+      table,
       providerField,
       visibleWhen,
     };
@@ -413,7 +419,7 @@ export function parsePluginSchema(raw: Uint8Array | undefined): ParseSchemaResul
   for (const field of fields) {
     if (field.control === "model") {
       const provider = byName.get(field.providerField);
-      if (!provider || provider.control !== "provider") {
+      if (provider?.control !== "provider") {
         return { ok: false, reason: "unsupported" };
       }
     }
@@ -542,6 +548,8 @@ export function setDraftField(
   const field = schema.byName.get(name);
   if (!field || field.secret) return draft;
   const next: Record<string, DraftEntry> = { ...draft };
+  if (field.table && !field.required && value === "")
+    return unsetDraftField(schema, states, draft, name);
   const serverLocal = decodeConfigScalar(states.get(name)?.localJson);
   let matchesServer = false;
   if (serverLocal !== undefined) {
@@ -668,7 +676,10 @@ export function validatePluginDraft(
           errors[field.name] = { code: "invalidOption" };
           continue;
         }
-        if ((field.required || field.control !== "") && text === "") {
+        if (
+          (field.required || (field.control !== "" && field.control !== "table")) &&
+          text === ""
+        ) {
           errors[field.name] = { code: "required" };
           continue;
         }
@@ -779,4 +790,94 @@ export function supportsSessionConfig(config?: PluginConfig) {
   if (!config) return false;
   const parsed = parsePluginSchema(config.schemaJson);
   return parsed.ok && parsed.schema.fields.some((field) => field.scopes.includes("session"));
+}
+
+export type TableSpec = {
+  maxRows: number;
+  columns: { title: Record<string, string>; separator: string; initial: string }[];
+};
+
+function parseTable(raw: unknown): TableSpec | undefined {
+  if (
+    !isRecord(raw) ||
+    !hasOnlyKeys(raw, new Set(["maxRows", "columns"])) ||
+    !isSafeInt(raw.maxRows) ||
+    raw.maxRows < 1 ||
+    raw.maxRows > 64 ||
+    !Array.isArray(raw.columns) ||
+    raw.columns.length < 2 ||
+    raw.columns.length > 8
+  )
+    return;
+  const columns: TableSpec["columns"] = [];
+  let reserved = ",";
+  for (let i = raw.columns.length - 1; i >= 0; i--) {
+    const col: unknown = raw.columns[i];
+    if (
+      !isRecord(col) ||
+      !hasOnlyKeys(col, new Set(["title", "separator", "initial"])) ||
+      !isRecord(col.title) ||
+      !col.title.en ||
+      Object.keys(col.title).length > 16
+    )
+      return;
+    const title: Record<string, string> = Object.create(null);
+    for (const [locale, label] of Object.entries(col.title)) {
+      if (
+        !locale ||
+        locale.length > 128 ||
+        !isPlain(locale) ||
+        typeof label !== "string" ||
+        !label ||
+        label.length > 128 ||
+        !isPlain(label)
+      )
+        return;
+      title[locale] = label;
+    }
+    const initial = col.initial === undefined ? "" : col.initial;
+    const separator = col.separator === undefined ? "" : col.separator;
+    if (
+      typeof initial !== "string" ||
+      initial.length > 128 ||
+      !isPlain(initial) ||
+      [...reserved].some((ch) => initial.includes(ch))
+    )
+      return;
+    if (
+      typeof separator !== "string" ||
+      (i === 0
+        ? separator !== ""
+        : separator.length !== 1 || !"/=|:;".includes(separator) || reserved.includes(separator))
+    )
+      return;
+    columns.unshift({ title, initial, separator });
+    reserved += separator;
+  }
+  return { columns, maxRows: raw.maxRows };
+}
+
+export function tableRows(table: TableSpec, value: string): string[][] | undefined {
+  if (!value) return [];
+  const rows: string[][] = [];
+  for (const row of value.split(",", table.maxRows + 1)) {
+    if (rows.length === table.maxRows) return;
+    let rest = row.trim();
+    const cells: string[] = [];
+    for (const col of table.columns.slice(1)) {
+      const at = rest.indexOf(col.separator);
+      if (at < 0) return;
+      cells.push(rest.slice(0, at));
+      rest = rest.slice(at + 1);
+    }
+    cells.push(rest);
+    rows.push(cells);
+  }
+  return rows;
+}
+
+export function tableValue(table: TableSpec, rows: string[][]): string {
+  return rows
+    .map((cells) => table.columns.map((col, i) => col.separator + cells[i]).join(""))
+    .join(", ");
 }

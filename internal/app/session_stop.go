@@ -255,7 +255,7 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 		return
 	}
 	var r SessionRef
-	idleEnabled := ask.start && a.idlePlugin(ctx)
+	idleEnabled := ask.start && a.activeCompactPolicy(ctx) != nil
 	var resolveWindow bool
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)

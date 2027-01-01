@@ -168,7 +168,7 @@ func TestRouterSyncRejectsInvalidOrUncommittedTables(t *testing.T) {
 		}
 	}
 	valid := map[string]string{a: "sticky"}
-	f.app.plugins.Store(&plugins{reg: unavailableWriter{p.reg}, grants: p.grants})
+	f.app.plugins.Store(&plugins{manifests: p.manifests, reg: unavailableWriter{p.reg}, grants: p.grants})
 	for range 2 {
 		if err := receive(valid); err == nil {
 			t.Fatal("acknowledged failed import")

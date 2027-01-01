@@ -71,9 +71,6 @@ func compactModel(s *apppb.Session) string {
 }
 
 func threshold(tx state.Tx, s *apppb.Session, model string) (autocompact.Target, error) {
-	if s.CompactThreshold != nil {
-		return autocompact.Target{Tokens: s.GetCompactThreshold()}, nil
-	}
 	raw, _, err := tx.Get(compactPolicies, "rules")
 	if err != nil {
 		return autocompact.Target{}, err
@@ -82,17 +79,11 @@ func threshold(tx state.Tx, s *apppb.Session, model string) (autocompact.Target,
 	if err != nil {
 		return autocompact.Target{}, err
 	}
-	if target, ok := rules.Match(s.Agent, model); ok {
-		return target, nil
-	}
 	p, err := storedPolicy(tx)
 	if err != nil {
 		return autocompact.Target{}, err
 	}
-	if p.CompactThreshold == nil {
-		return autocompact.Target{Tokens: autocompact.Default, UseDefault: true}, nil
-	}
-	return autocompact.Target{Tokens: p.GetCompactThreshold()}, nil
+	return autocompact.Resolve(rules, s.Agent, model, s.CompactThreshold, p.CompactThreshold), nil
 }
 
 func (a *App) compactPolicyCmd(ctx context.Context, c state.Call) error {
@@ -120,7 +111,7 @@ func (a *App) compactPolicyCmd(ctx context.Context, c state.Call) error {
 		if p.Enabled != nil {
 			current.Enabled = p.Enabled
 		}
-		if err := saveCompactPolicy(c.Tx, current); err != nil {
+		if err := a.saveCompactPolicy(c.Tx, current); err != nil {
 			return err
 		}
 	}

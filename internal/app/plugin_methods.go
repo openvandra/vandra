@@ -144,10 +144,14 @@ func decodePlugin[M any, PM interface {
 }
 
 func (a *App) instanceView(p *plugins, in plugin.Instance) *apppb.PluginInstance {
-	v := &apppb.PluginInstance{Id: in.ID, Kind: string(in.Kind()), Generation: in.Generation.String(),
-		Enabled: !in.Disabled, DisabledHere: p.grants.DisabledHere(in), Hosted: hosted(in)}
-	if m := in.Manifest(); m != nil {
+	v := &apppb.PluginInstance{Id: in.ID, Kind: string(p.manifests[in.ID].Kind()), Generation: in.Generation.String(),
+		Enabled: !in.Disabled, DisabledHere: p.grants.DisabledHere(in), Hosted: p.hosted(in)}
+	if m := p.manifests[in.ID]; m != nil {
 		v.Name, v.Version, v.Driver = m.Name, m.Version, string(m.Driver)
+		if ui := m.Presentation; ui != nil {
+			v.Category, v.Icon = ui.Category, ui.Icon
+			v.Description, v.Note = ui.Description, ui.Note
+		}
 	}
 	for _, r := range in.Permissions {
 		v.Asks = append(v.Asks, r.Name)
@@ -311,7 +315,7 @@ func (a *App) enablePlugin(ctx context.Context, peer keywire.Peer, args []byte) 
 	if err != nil {
 		return nil, err
 	}
-	if !hosted(in) {
+	if !p.hosted(in) {
 		return nil, errNotHosted
 	}
 	caller := a.pluginCaller(ctx, peer)
@@ -348,7 +352,7 @@ func (a *App) disablePlugin(ctx context.Context, peer keywire.Peer, args []byte)
 	if err := stopsConfirmed(caller, in, m.GetConfirm()); err != nil {
 		return nil, err
 	}
-	if !hosted(in) {
+	if !p.hosted(in) {
 		return nil, errNotHosted
 	}
 	d, recs, err := p.grants.Disable(ctx, in.ID, caller)
@@ -373,7 +377,7 @@ func (a *App) grantPlugin(ctx context.Context, peer keywire.Peer, args []byte) (
 	if err != nil {
 		return nil, err
 	}
-	if !hosted(in) {
+	if !p.hosted(in) {
 		return nil, errNotHosted
 	}
 	caller := a.pluginCaller(ctx, peer)
@@ -443,7 +447,7 @@ func (a *App) revokePlugin(ctx context.Context, peer keywire.Peer, args []byte) 
 	if err := stopsConfirmed(caller, in, m.GetConfirm()); err != nil {
 		return nil, err
 	}
-	if !hosted(in) {
+	if !p.hosted(in) {
 		return nil, errNotHosted
 	}
 	gen := in.Generation
@@ -470,7 +474,7 @@ func (a *App) runnable(ctx context.Context, args []byte) (*plugins, plugin.Insta
 	if err != nil {
 		return nil, in, err
 	}
-	if !hosted(in) {
+	if !p.hosted(in) {
 		return nil, in, errNotHosted
 	}
 	if _, err := p.grants.Enabled(ctx, in.ID); err != nil {

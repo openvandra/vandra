@@ -1,11 +1,13 @@
 package app
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/app/internal/autocompact"
+	"github.com/openvandra/vandra/internal/app/internal/plugin"
 	"github.com/openvandra/vandra/internal/apppb"
 )
 
@@ -99,5 +101,56 @@ func TestAutoCompactResolveWindowAndReportedModel(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAutoCompactManifestBinding(t *testing.T) {
+	f, g := idleFixture(t)
+	original := loadedPlugins(t, f)
+	raw, err := os.ReadFile("internal/plugin/shipped/auto-compact.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := strings.NewReplacer("auto-compact", "sample-policy", "compactThreshold", "limit", "compactRules", "entries", "compactPriority", "urgent").Replace(string(raw))
+	m, err := plugin.ParseManifest([]byte(renamed), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := *m
+	bad.Contributes = plugin.Contributes{plugin.KindCompactPolicy: []byte(`{"threshold":"limit","rules":"limit","priority":"urgent"}`)}
+	if _, err := f.app.bindPlugins(map[string]*plugin.Manifest{bad.ID: &bad}); err == nil {
+		t.Fatal("accepted an integer field for rules")
+	}
+	manifests := map[string]*plugin.Manifest{m.ID: m}
+	p, err := f.app.bindPlugins(manifests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := autocompact.Bind(map[string]*plugin.Manifest{m.ID: m, autocompact.ID: original.compact.Manifest}); err == nil {
+		t.Fatal("accepted competing policies")
+	}
+	p.reg, p.local, p.grants = original.reg, original.local, original.grants
+	seedConfig(t, p, m.ID, p.config[m.ID])
+	f.app.plugins.Store(p)
+	detail := configInfo(t, f, m.ID, "")
+	if !detail.Plugin.Hosted || detail.Plugin.Category != "automation" || detail.Plugin.Description["en"] == "" {
+		t.Fatal(detail.Plugin)
+	}
+	configApply(t, f, "sample", configEdit(detail, `{"entries":"gate/*=80%","limit":0,"urgent":false}`), false)
+	setCompactSession(f, func(s *apppb.Session) { s.CompactWindow = 250000 })
+	if got := configField(t, configInfo(t, f, m.ID, sid).Config, "limit"); string(got.EffectiveJson) != "200000" {
+		t.Fatal(got)
+	}
+	f.send(sid, "match")
+	f.started("match")
+	g.release <- nil
+	f.started("compact")
+	g.release <- nil
+	f.waitIdle(sid)
+	if _, _, err := p.grants.Disable(f.ctx, m.ID, plugin.Caller{Device: &plugin.Device{Key: "c1", Member: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if f.app.activeCompactPolicy(f.ctx) != nil {
+		t.Fatal("disabled policy still active")
 	}
 }
