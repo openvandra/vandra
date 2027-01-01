@@ -255,6 +255,9 @@ const en = {
   "archive.noMatches": "No matching archived conversations",
   "archive.unarchive": "Unarchive",
   "archive.unarchiveFailed": "Could not unarchive conversation",
+  "archive.restoreProjectFailed": "Conversation unarchived, but project could not be restored",
+  "archive.retryRestoreProject": "Retry restore project",
+  "archive.openConversation": "Open conversation",
   "archive.projectRemoved": "Project removed",
   "archive.count": "{n} archived",
 } as const;
@@ -344,6 +347,24 @@ const localized: Partial<Record<keyof typeof en, Record<Language, string>>> = {
     "zh-Hans": "取消归档失败",
     ja: "アーカイブ解除に失敗しました",
     ko: "보관 해제에 실패했습니다",
+  },
+  "archive.restoreProjectFailed": {
+    en: en["archive.restoreProjectFailed"],
+    "zh-Hans": "对话已取消归档，但未能恢复对应项目",
+    ja: "会話のアーカイブは解除されましたが、プロジェクトを復元できませんでした",
+    ko: "대화 보관은 해제되었지만 프로젝트를 복원하지 못했습니다",
+  },
+  "archive.retryRestoreProject": {
+    en: en["archive.retryRestoreProject"],
+    "zh-Hans": "重试恢复项目",
+    ja: "プロジェクト復元を再試行",
+    ko: "프로젝트 복원 다시 시도",
+  },
+  "archive.openConversation": {
+    en: en["archive.openConversation"],
+    "zh-Hans": "打开对话",
+    ja: "会話を開く",
+    ko: "대화 열기",
   },
   "archive.projectRemoved": {
     en: en["archive.projectRemoved"],

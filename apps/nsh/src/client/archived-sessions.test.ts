@@ -109,6 +109,9 @@ test("synthesizes archived sessions omitted from agent history without duplicati
     projectEntries[0]!.updatedMs,
     projectEntries[0]!.home,
   ]).toEqual(["s-proj", "", "main", 50n, false]);
+  // Native history entries without a session id gain the matching archived
+  // session id so Unarchive and direct open work while preserving native Fork.
+  expect([projectEntries[1]!.session, projectEntries[1]!.native]).toEqual(["s-nat-only", "nat-4"]);
 
   const homeEntries = archivedAtHome(existing, sessions);
   expect(homeEntries.map((entry) => entry.session)).toEqual(["s-scratch"]);
@@ -339,4 +342,88 @@ test("builds centralized archive groups across active, removed, and no-project c
   expect(needsProjectRestore(newest[0]!.entries[0]!, projects)).toBe("/work/removed");
   expect(needsProjectRestore(newest[1]!.entries[0]!, projects)).toBe(undefined);
   expect(needsProjectRestore(newest[2]!.entries[0]!, projects)).toBe(undefined);
+});
+
+test("keeps archived sessions visible when history is gone, linked to a listed wrapper, or shared across duplicate wrappers", () => {
+  const archivedWithGoneHistory = create(SessionSchema, {
+    id: "s-gone-match",
+    agent: "claude",
+    native: "nat-gone",
+    cwd: "/work/app",
+    title: "Archived despite gone history",
+    stoppedMs: 300n,
+    unlisted: true,
+  });
+  const listedWrapper = create(SessionSchema, {
+    id: "s-listed-wrap",
+    agent: "claude",
+    native: "nat-shared",
+    cwd: "/work/app",
+    title: "Active wrapper",
+    stoppedMs: 250n,
+    unlisted: false,
+  });
+  const archivedWrapper1 = create(SessionSchema, {
+    id: "s-arch-1",
+    agent: "claude",
+    native: "nat-shared",
+    cwd: "/work/app",
+    title: "First archived wrapper",
+    stoppedMs: 200n,
+    unlisted: true,
+  });
+  const archivedWrapper2 = create(SessionSchema, {
+    id: "s-arch-2",
+    agent: "claude",
+    native: "nat-shared",
+    cwd: "/work/app",
+    title: "Second archived wrapper",
+    stoppedMs: 150n,
+    unlisted: true,
+  });
+  const history = [
+    create(PastSessionSchema, {
+      id: "claude:nat-gone",
+      agent: "claude",
+      native: "nat-gone",
+      cwd: "/work/app",
+      gone: true,
+      updatedMs: 100n,
+    }),
+    create(PastSessionSchema, {
+      id: "claude:nat-shared",
+      agent: "claude",
+      native: "nat-shared",
+      cwd: "/work/app",
+      session: "s-listed-wrap",
+      updatedMs: 240n,
+    }),
+  ];
+
+  const visible = pastInProject(
+    history,
+    [archivedWithGoneHistory, listedWrapper, archivedWrapper1, archivedWrapper2],
+    "/work/app",
+  );
+  expect(visible.map((entry) => entry.session)).toEqual(["s-gone-match", "s-arch-1", "s-arch-2"]);
+  expect(new Set(visible.map((entry) => entry.id)).size).toBe(3);
+});
+
+test("restores hidden parent project for a deleted worktree session but skips deleted standalone projects", () => {
+  const projects = [create(ProjectSchema, { path: "/work/parent", hidden: true })];
+  const deletedWorktree = create(PastSessionSchema, {
+    id: "session:s-wt",
+    cwd: "/work/parent-wt",
+    checkout: "/work/parent",
+    removed: true,
+    session: "s-wt",
+  });
+  const deletedStandalone = create(PastSessionSchema, {
+    id: "session:s-dir",
+    cwd: "/work/parent",
+    removed: true,
+    session: "s-dir",
+  });
+  expect(needsProjectRestore(deletedWorktree, projects)).toBe("/work/parent");
+  expect(needsProjectRestore(deletedStandalone, projects)).toBe(undefined);
 });

@@ -37,18 +37,29 @@ export type ArchiveMachine = {
   readonly connected: boolean;
 };
 
+export type ArchiveRestoreFailure = {
+  readonly path: string;
+  readonly sessionId: string;
+  readonly message: string;
+};
+
 export function ArchivePage(props: {
   nodeId: string;
   machines: readonly ArchiveMachine[];
   groups: readonly ArchivedGroup[];
   sort: ArchivedSortOrder;
   error?: string;
+  restoreFailure?: ArchiveRestoreFailure;
+  retryingRestore?: boolean;
   busy?: boolean;
   unarchivingIds?: ReadonlySet<string>;
   onList?: () => void;
   onNode: (id: string) => void;
   onSortChange: (sort: ArchivedSortOrder) => void;
   onDismissError?: () => void;
+  onRetryRestore?: () => void;
+  onOpenRestoredSession?: (sessionId: string) => void;
+  onDismissRestoreFailure?: () => void;
   onOpen?: (entry: PastSession) => void;
   onUnarchive?: (entry: PastSession) => void;
   onFork?: (entry: PastSession) => void;
@@ -129,6 +140,40 @@ export function ArchivePage(props: {
                 Dismiss
               </Button>
             ) : undefined
+          }
+        />
+      </If>
+      <If when={props.restoreFailure}>
+        <MessageError
+          title={t("archive.restoreProjectFailed")}
+          description={`${props.restoreFailure!.path}: ${props.restoreFailure!.message}`}
+          action={
+            <View class="flex-row flex-wrap items-center gap-1">
+              <If when={props.onRetryRestore}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={props.retryingRestore}
+                  onPress={props.onRetryRestore}
+                >
+                  {t("archive.retryRestoreProject")}
+                </Button>
+              </If>
+              <If when={props.onOpenRestoredSession}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => props.onOpenRestoredSession?.(props.restoreFailure!.sessionId)}
+                >
+                  {t("archive.openConversation")}
+                </Button>
+              </If>
+              <If when={props.onDismissRestoreFailure}>
+                <Button variant="ghost" size="sm" onPress={props.onDismissRestoreFailure}>
+                  Dismiss
+                </Button>
+              </If>
+            </View>
           }
         />
       </If>

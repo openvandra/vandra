@@ -71,29 +71,52 @@ export function withArchived(
   past: readonly PastSession[],
   sessions: readonly Session[],
 ): PastSession[] {
+  const unlisted = unlistedIds(sessions);
+  const result = past.slice();
   const bySession = new Set<string>();
-  const byNative = new Set<string>();
+  const unlinkedNativeIndex = new Map<string, number>();
   const seenIds = new Set<string>();
-  for (const entry of past) {
-    if (entry.session) bySession.add(entry.session);
-    if (entry.native) byNative.add(`${entry.agent}:${entry.native}`);
+
+  for (let i = 0; i < result.length; i++) {
+    const entry = result[i]!;
     seenIds.add(entry.id);
+    // Only entries that remain visible in archive/history views may stand for
+    // an archived session; `gone` entries or ones tied to a still-listed
+    // wrapper are filtered out later and must never suppress synthesis.
+    const visible = !entry.gone && (!entry.session || unlisted.has(entry.session));
+    if (!visible) continue;
+    if (entry.session) {
+      bySession.add(entry.session);
+    } else if (entry.native) {
+      const key = `${entry.agent}:${entry.native}`;
+      if (!unlinkedNativeIndex.has(key)) unlinkedNativeIndex.set(key, i);
+    }
   }
 
   const synthetic: PastSession[] = [];
   for (const session of sessions) {
-    if (
-      !session.unlisted ||
-      session.nativeTerminal ||
-      bySession.has(session.id) ||
-      (session.native && byNative.has(`${session.agent}:${session.native}`))
-    ) {
+    if (!session.unlisted || session.nativeTerminal || bySession.has(session.id)) {
+      continue;
+    }
+    const nativePair = session.native ? `${session.agent}:${session.native}` : "";
+    const matchIndex = nativePair ? unlinkedNativeIndex.get(nativePair) : undefined;
+    if (matchIndex !== undefined) {
+      // Attach this archived session ID so Unarchive and direct open work, and
+      // consume the slot so any additional archived wrapper around the same
+      // native id still gets its own synthetic row.
+      unlinkedNativeIndex.delete(nativePair);
+      bySession.add(session.id);
+      const matched = result[matchIndex]!;
+      result[matchIndex] = create(PastSessionSchema, {
+        ...matched,
+        session: session.id,
+      });
       continue;
     }
     const nativeKey = session.native ? usageId(session.agent, session.native) : "";
     const id = nativeKey && !seenIds.has(nativeKey) ? nativeKey : `session:${session.id}`;
     seenIds.add(id);
-    if (session.native) byNative.add(`${session.agent}:${session.native}`);
+    bySession.add(session.id);
     synthetic.push(
       create(PastSessionSchema, {
         id,
@@ -110,7 +133,7 @@ export function withArchived(
       }),
     );
   }
-  return synthetic.length > 0 ? [...past, ...synthetic] : [...past];
+  return synthetic.length > 0 ? [...result, ...synthetic] : result;
 }
 
 /**
@@ -348,7 +371,10 @@ export function needsProjectRestore(
   entry: PastSession,
   projects: readonly Project[],
 ): string | undefined {
-  if (entry.home || entry.removed) return undefined;
+  // A deleted worktree (`removed: true` with `checkout` set) may still have an
+  // existing hidden parent repo at `checkout`; only skip when the project's own
+  // directory is removed.
+  if (entry.home || (entry.removed && !entry.checkout)) return undefined;
   const path = entry.checkout || entry.cwd;
   if (!path) return undefined;
   const record = projects.find((project) => project.path === path);
