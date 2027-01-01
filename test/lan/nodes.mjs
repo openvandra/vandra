@@ -13,7 +13,7 @@ let page;
 async function reportFailure(error) {
   console.error(`nodes: ${error.stack ?? error}`);
   if (page) {
-    console.error(await page.locator("body").innerText({ timeout: 2_000 }).catch(String));
+    console.error(await page.locator("body").textContent({ timeout: 2_000 }).catch(String));
     await page.screenshot({ path: "/io/browser.png", timeout: 2_000 }).catch(() => {});
   }
 }

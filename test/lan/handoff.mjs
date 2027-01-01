@@ -114,7 +114,7 @@ try {
   console.error(`handoff: ${error.stack ?? error}`);
   for (const [name, page] of pages) {
     console.error(`--- ${name}`);
-    console.error(await page.locator("body").innerText({ timeout: 2_000 }).catch(String));
+    console.error(await page.locator("body").textContent({ timeout: 2_000 }).catch(String));
     await page.screenshot({ path: `/io/handoff-${name}.png`, timeout: 2_000 }).catch(() => {});
   }
   process.exitCode = 1;

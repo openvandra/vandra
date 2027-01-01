@@ -251,7 +251,7 @@ try {
 } catch (error) {
   console.error(`${name}: ${error.stack ?? error}`);
   if (page) {
-    console.error(await page.locator("body").innerText({ timeout: 2_000 }).catch(String));
+    console.error(await page.locator("body").textContent({ timeout: 2_000 }).catch(String));
     await page.screenshot({ path: `/io/${name}.png`, timeout: 2_000 }).catch(() => {});
   }
   process.exitCode = 1;
