@@ -19,7 +19,7 @@ const success = () => ({
 
 test("a direct press on either shown image still works after eighteen user photos", async () => {
   const shown = [1140, 390].map((width, i) => ({
-    blob: "image/sample/" + i,
+    blob: `image/sample/${i}`,
     name: i ? "Portrait.png" : "Landscape.png",
     type: "image/png",
     width,
@@ -29,8 +29,8 @@ test("a direct press on either shown image still works after eighteen user photo
   const items = [
     ...Array.from({ length: 18 }, (_, i) =>
       create(ItemSchema, {
-        id: "sample" + i,
-        kind: { case: "user", value: { images: [picture("user" + i)] } },
+        id: `sample${i}`,
+        kind: { case: "user", value: { images: [picture(`user${i}`)] } },
       }),
     ),
     create(ItemSchema, {
