@@ -17,7 +17,7 @@ async function sample(name: string) {
     await app.wait(100);
     return app.texts().join("\n");
   }
-  const during = await press("id:" + name);
+  const during = await press(`id:${name}`);
   return {
     app,
     press,

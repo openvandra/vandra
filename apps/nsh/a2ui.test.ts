@@ -528,7 +528,7 @@ for (const scheme of ["light", "dark"] as const) {
     await app.wait(300);
     const scroll = "id:transcript";
     const viewport = app.layout(scroll)!;
-    const marks = buttons.map((id) => id + ":origin").filter((id) => app.count(id) === 1);
+    const marks = buttons.map((id) => `${id}:origin`).filter((id) => app.count(id) === 1);
     const visibleMark = () =>
       marks.some((id) => {
         const b = app.layout(id)!;

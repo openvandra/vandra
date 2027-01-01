@@ -576,7 +576,7 @@ mount(() => {
         find("deploy_lbl").text =
           "\u00a0  Deploy to Staging\r\n\t\u200b\u00a0\u00a0 and run the complete release checklist  \u00a0";
       } else if (name === "tall") {
-        const ids = Array.from({ length: 36 }, (_, i) => "step" + i);
+        const ids = Array.from({ length: 36 }, (_, i) => `step${i}`);
         body.components.push(
           ...ids.map((id, i) => ({
             id,

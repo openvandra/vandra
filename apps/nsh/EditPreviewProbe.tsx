@@ -27,12 +27,12 @@ mount(() => {
     const path = "src/trails.ts";
     const lines = Array.from(
       { length: count },
-      (_, i) => "const mile" + (i + 1) + " = " + (i + 1) + ";",
+      (_, i) => `const mile${i + 1} = ${i + 1};`,
     );
     const diff =
       kind === FileChangeKind.UPDATE
         ? [
-            "@@ -21," + count + " +21," + count + " @@ route",
+            `@@ -21,${count} +21,${count} @@ route`,
             ...lines.map((line, i) => (i === 1 ? "-" : i === 2 ? "+" : " ") + line),
           ].join("\n")
         : lines.join("\n");

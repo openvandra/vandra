@@ -11,12 +11,12 @@ async function reader() {
     height: 920,
   });
   const step = async (id: string) => {
-    await app.press("id:" + id);
+    await app.press(`id:${id}`);
     await app.wait(80);
     return app.texts().join("\n");
   };
   const states = async (n: number, same = true) => {
-    const during = await step("sample-" + n);
+    const during = await step(`sample-${n}`);
     const end = await step("end");
     const reopened = await step("reopen");
     expect(end === reopened).toBe(true);
@@ -38,7 +38,7 @@ async function reader() {
     const button = `label:${title}`;
     const box = app.layout(button)!;
     await app.press(button, { position: { x: Math.min(42, box.width / 2), y: box.height / 2 } });
-    expect(app.storage().visit).toBe(++visits + "/" + target);
+    expect(app.storage().visit).toBe(`${++visits}/${target}`);
   };
   return { app, step, states, inert, visit };
 }
@@ -107,7 +107,7 @@ test("a still growing URI after a tag cannot open a session", async () => {
   expect(mid).not.toContain(b);
   await inert("Untitled conversation");
   const rejected = await step("sample-14");
-  expect(rejected).toContain(b + "#open=bad");
+  expect(rejected).toContain(`${b}#open=bad`);
   expect(await step("end")).toBe(rejected);
   expect(await step("reopen")).toBe(rejected);
   expect(app.storage().visit).toBeUndefined();
@@ -116,7 +116,7 @@ test("a still growing URI after a tag cannot open a session", async () => {
 test("a long run cannot promote trailing visible prose to a definition", async () => {
   const { states } = await reader();
   const { end } = await states(15);
-  expect(end.includes('[keep]: /manual "' + "x".repeat(7000) + '"')).toBe(true);
+  expect(end.includes(`[keep]: /manual "${"x".repeat(7000)}"`)).toBe(true);
 });
 
 test("image code keeps its complete original element in alt text", async () => {
