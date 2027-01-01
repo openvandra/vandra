@@ -407,6 +407,8 @@ test("keeps archived sessions visible when history is gone, linked to a listed w
     "/work/app",
   );
   expect(visible.map((entry) => entry.session)).toEqual(["s-gone-match", "s-arch-1", "s-arch-2"]);
+  // A gone history entry must not steal the archived session's native usageId.
+  expect(visible[0]!.id).toBe(usageId("claude", "nat-gone"));
   expect(new Set(visible.map((entry) => entry.id)).size).toBe(3);
 });
 

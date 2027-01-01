@@ -119,12 +119,13 @@ export function withArchived(
 
   for (let i = 0; i < result.length; i++) {
     const entry = result[i]!;
-    seenIds.add(entry.id);
     // Only entries that remain visible in archive/history views may stand for
-    // an archived session; `gone` entries or ones tied to a still-listed
-    // wrapper are filtered out later and must never suppress synthesis.
+    // an archived session or reserve an id; `gone` entries or ones tied to a
+    // still-listed wrapper are filtered out later and must never suppress
+    // synthesis or force a synthetic entry off its native usageId.
     const visible = !entry.gone && (!entry.session || unlisted.has(entry.session));
     if (!visible) continue;
+    seenIds.add(entry.id);
     if (entry.session) {
       if (!linkedSessionIndex.has(entry.session)) linkedSessionIndex.set(entry.session, i);
     } else if (entry.native) {

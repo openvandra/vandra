@@ -94,7 +94,7 @@ export function ArchiveView(props: {
 
   const sort = signal<ArchivedSortOrder>("newest");
   const error = signal("");
-  const opening = signal(false);
+  const openingNodes = signal<ReadonlySet<string>>(new Set());
   let disposed = false;
   cleanup(() => {
     disposed = true;
@@ -131,10 +131,12 @@ export function ArchiveView(props: {
 
   const openEntry = (entry: PastSession, fork = false) => {
     if (entry.session && !fork) return props.onSession(entry.session);
-    if (!props.state.connected || opening()) return;
     const originNode = props.state.nodeId;
+    if (!props.state.connected || openingNodes().has(originNode)) return;
     error.set("");
-    opening.set(true);
+    const next = new Set(openingNodes());
+    next.add(originNode);
+    openingNodes.set(next);
     void openMade(props.client.projectSettings.openPast(entry, fork), (id) => {
       if (!disposed && props.client.snapshot.nodeId === originNode) props.onSession(id);
     })
@@ -142,7 +144,10 @@ export function ArchiveView(props: {
         if (!disposed && props.client.snapshot.nodeId === originNode) error.set(errorText(cause));
       })
       .finally(() => {
-        if (!disposed) opening.set(false);
+        if (disposed) return;
+        const done = new Set(openingNodes());
+        done.delete(originNode);
+        openingNodes.set(done);
       });
   };
 
@@ -155,7 +160,7 @@ export function ArchiveView(props: {
       error={error()}
       restoreFailures={props.restoreFailures}
       retryingRestoreIds={props.retryingRestoreIds}
-      busy={opening()}
+      busy={openingNodes().has(props.state.nodeId)}
       unarchivingIds={props.unarchivingIds}
       onList={props.onList}
       onNode={props.onNode}
