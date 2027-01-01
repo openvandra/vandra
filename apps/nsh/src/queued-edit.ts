@@ -40,6 +40,11 @@ export function isUnchangedQueuedEdit(parts: ComposerPart[], initial: ComposerPa
   return parts.length === initial.length && parts.every((part, i) => samePart(part, initial[i]!));
 }
 
+/** Whether two part lists hold the same content, regardless of array identity. */
+export function sameParts(a: ComposerPart[], b: ComposerPart[]): boolean {
+  return a === b || isUnchangedQueuedEdit(a, b);
+}
+
 export type QueuedEditAttempt = {
   typed: ComposerPart[];
   spoken?: ComposerPart[];
@@ -63,7 +68,7 @@ export function draftAfterQueuedEdit(
 ): ComposerPart[] {
   if (attempt?.pending) {
     if (attempt.spoken) return isUnchangedQueuedEdit(edited, initial) ? [] : edited;
-    return edited !== attempt.typed ? edited : [];
+    return sameParts(edited, attempt.typed) ? [] : edited;
   }
   const typed = isUnchangedQueuedEdit(edited, initial) ? [] : edited;
   return appendDraftParts(attempt?.spoken ?? [], typed);
@@ -80,7 +85,7 @@ export function draftAfterQueuedSave(
   talk: boolean,
 ): ComposerPart[] {
   if (talk) return isUnchangedQueuedEdit(edited, initial) ? [] : edited;
-  return edited !== submitted ? edited : [];
+  return sameParts(edited, submitted) ? [] : edited;
 }
 
 /**

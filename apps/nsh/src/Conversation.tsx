@@ -63,6 +63,7 @@ import {
   isUnchangedQueuedEdit,
   type QueuedEditAttempt,
   queuedEditParts,
+  sameParts,
   shouldReleaseQueuedEdit,
 } from "./queued-edit.ts";
 import { SessionRecovery } from "./SessionRecovery.tsx";
@@ -188,6 +189,7 @@ export function Conversation(props: {
       currentScope() !== originScope ||
       attaching() ||
       editingBusy() ||
+      opBusy("edit-queued") ||
       editing()?.phase === "uncertain"
     )
       return;
@@ -246,7 +248,7 @@ export function Conversation(props: {
     const attempt = queuedEditAttempt;
     queuedEditAttempt = undefined;
     if (held?.owns() && reason !== "discard") {
-      if (attempt) attempt.newer = edited() !== attempt.typed;
+      if (attempt) attempt.newer = !sameParts(edited(), attempt.typed);
       const recovered = draftAfterQueuedEdit(edited(), held.initialParts, attempt);
       if (recovered.length) recoverDraft(props.client.drafts, held.key, recovered);
     }
@@ -534,7 +536,7 @@ export function Conversation(props: {
       if (talk && !disposed) setValue(appendDraftParts(next, value()));
     };
     if (heldQueued) {
-      if (!props.snapshot.connected || queueBusy() || editingBusy()) {
+      if (!props.snapshot.connected || queueEditBusy()) {
         keepTalk();
         return;
       }
@@ -553,6 +555,8 @@ export function Conversation(props: {
         queuedEditAttempt === attempt &&
         heldQueued.owns() &&
         sameScope(originNetwork, originNode, originSession);
+      const saveKey = JSON.stringify([originKey, "edit-queued"]);
+      pendingOps.set(new Set(pendingOps()).add(saveKey));
       editingBusy.set(true);
       error.set("");
       unattached.set("");
@@ -578,6 +582,12 @@ export function Conversation(props: {
           );
         }
         return;
+      } finally {
+        if (!disposed) {
+          const after = new Set(pendingOps());
+          after.delete(saveKey);
+          pendingOps.set(after);
+        }
       }
       attempt.pending = false;
       if (!current()) return;
@@ -864,6 +874,7 @@ export function Conversation(props: {
     (["unqueue", "edit-queued", "reorder"] as const).some((op) =>
       ["pending", "uncertain"].includes(actionPhase(op) ?? ""),
     );
+  const queueEditBusy = () => queueBusy() || editingBusy() || opBusy("edit-queued");
   const compactDisabled = () =>
     !compact().enabled || !props.snapshot.connected || compacting() || compactBusy();
   const compactSession = async () => {
@@ -1356,7 +1367,7 @@ export function Conversation(props: {
                       paused={!running()}
                       pausedReason="Waiting for you"
                       editing={queuedEdit() ? String(queuedEdit()!.id) : undefined}
-                      sending={!props.snapshot.connected || queueBusy()}
+                      sending={!props.snapshot.connected || queueEditBusy()}
                       edits
                       onEdit={({ id }) =>
                         beginQueuedEdit(id, originNode, originSession, originScope)
@@ -1382,10 +1393,17 @@ export function Conversation(props: {
                       }}
                       savesEdits
                       onSaveEdit={({ id, text }) => {
-                        if (currentScope() !== originScope) return;
+                        if (
+                          currentScope() !== originScope ||
+                          !props.snapshot.connected ||
+                          queueEditBusy()
+                        )
+                          return;
                         const entry = sends().entries.find((item) => String(item.id) === id);
                         if (!entry || !canEditQueued(entry)) return;
                         const restored = editableRefs(entry.text).restore(text);
+                        const saveKey = JSON.stringify([originScope, "edit-queued"]);
+                        pendingOps.set(new Set(pendingOps()).add(saveKey));
                         switches.dismiss(originScope);
                         void props.client
                           .editQueued(entry.id, restored, originNode, originSession)
@@ -1401,6 +1419,13 @@ export function Conversation(props: {
                           })
                           .catch((cause) => {
                             ops.setErrorFor(originScope, String(cause));
+                          })
+                          .finally(() => {
+                            if (!disposed) {
+                              const after = new Set(pendingOps());
+                              after.delete(saveKey);
+                              pendingOps.set(after);
+                            }
                           });
                       }}
                       reorderable
@@ -1428,7 +1453,7 @@ export function Conversation(props: {
                 onSuggestionQueryChange={suggestions.query}
                 onSuggestionPathChange={suggestions.path}
                 enterSends={enterSends()}
-                history={editing() ? undefined : composerHistory()}
+                history={activeEdit() ? undefined : composerHistory()}
                 value={value()}
                 onValueChange={(next) => {
                   if (!activeEdit()) files.sync(next);
@@ -1551,7 +1576,7 @@ export function Conversation(props: {
                   attaching() ||
                   editingBusy() ||
                   (queuedEdit()
-                    ? !props.snapshot.connected || queueBusy()
+                    ? !props.snapshot.connected || queueEditBusy()
                     : sendDisabled() || editing()?.phase === "uncertain")
                 }
                 status={

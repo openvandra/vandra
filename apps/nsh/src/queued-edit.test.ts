@@ -8,11 +8,16 @@ import {
   draftAfterQueuedSave,
   isUnchangedQueuedEdit,
   queuedEditParts,
+  sameParts,
   shouldReleaseQueuedEdit,
 } from "./queued-edit.ts";
 
 function sessionRef(id: string, title: string) {
-  const uri = sessionUri(new Uint8Array(32), "0123456789abcdef0123456789abcdef", id.repeat(26));
+  const uri = sessionUri(
+    new Uint8Array(32),
+    "0123456789abcdef0123456789abcdef",
+    `${id.repeat(25)}a`,
+  );
   return formatRef("ref", { uri, title });
 }
 
@@ -73,7 +78,12 @@ test("draftAfterQueuedEdit drops untouched parts and defers submitted text while
   ]);
 
   // While save is pending, do not eagerly recover the submitted revision; keep only newer edits.
+  const revisedCopy: ComposerPart[] = revised.map((part) =>
+    part.mention ? { mention: { ...part.mention } } : { ...part },
+  );
+  expect(sameParts(revisedCopy, revised)).toBe(true);
   expect(draftAfterQueuedEdit(revised, initial, { typed: revised, pending: true })).toEqual([]);
+  expect(draftAfterQueuedEdit(revisedCopy, initial, { typed: revised, pending: true })).toEqual([]);
   expect(draftAfterQueuedEdit(newer, initial, { typed: revised, pending: true })).toEqual(newer);
   expect(draftAfterQueuedEdit(initial, initial, { typed: initial, spoken, pending: true })).toEqual(
     [],
@@ -86,9 +96,11 @@ test("draftAfterQueuedEdit drops untouched parts and defers submitted text while
 test("draftAfterQueuedSave discards saved text but keeps revisions typed mid-save", () => {
   const initial: ComposerPart[] = [{ text: "Queued text" }];
   const submitted: ComposerPart[] = [{ text: "Updated text" }];
+  const submittedCopy: ComposerPart[] = [{ text: "Updated text" }];
   const newer: ComposerPart[] = [{ text: "Updated text + more" }];
 
   expect(draftAfterQueuedSave(submitted, submitted, initial, false)).toEqual([]);
+  expect(draftAfterQueuedSave(submittedCopy, submitted, initial, false)).toEqual([]);
   expect(draftAfterQueuedSave(newer, submitted, initial, false)).toEqual(newer);
   expect(draftAfterQueuedSave(initial, initial, initial, true)).toEqual([]);
   expect(draftAfterQueuedSave(newer, initial, initial, true)).toEqual(newer);
