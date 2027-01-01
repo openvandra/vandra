@@ -59,6 +59,8 @@ export function NewConversationComposer(props: {
   disabled?: boolean;
   submitDisabled?: boolean;
   enterSends?: boolean;
+  editingQueued?: boolean;
+  onCancelEdit?: () => void;
   error?: string;
   /** Takes the error away: its row has a button for it. */
   onErrorDismiss?: () => void;
@@ -152,6 +154,9 @@ export function NewConversationComposer(props: {
             onStop={props.onStop}
             disabled={props.disabled}
             submitDisabled={props.submitDisabled}
+            editing={props.editingQueued ? "queued" : "none"}
+            cancellable={!!props.onCancelEdit}
+            onCancelEdit={() => props.onCancelEdit?.()}
             // An empty message still draws the warning mark; only a message is an error.
             error={props.error || undefined}
             retryable={!!props.onErrorDismiss}
