@@ -1,5 +1,3 @@
-import { ApiIcon } from "@hugeicons/core-free-icons";
-import type { IconSvgElement } from "@hugeicons/react";
 import type { Remote } from "@openvandra/keywire/state";
 import {
   type Agent,
@@ -18,7 +16,6 @@ import type { ProviderSelection, Route } from "./route.ts";
 export type ProviderPlace = {
   selection: ProviderSelection;
   name: string;
-  icon: IconSvgElement;
   provider?: Provider;
   preset?: ProviderPreset;
   // node is the Node whose agents' own configurations it is.
@@ -59,7 +56,6 @@ export function providerPlaces(
     return {
       selection: { id: provider.id },
       name: provider.name,
-      icon: preset?.icon ?? ApiIcon,
       provider,
       ...(preset ? { preset } : {}),
     };
@@ -68,7 +64,6 @@ export function providerPlaces(
   const toAdd = (preset: ProviderPreset): ProviderPlace => ({
     selection: { preset: preset.id },
     name: preset.name,
-    icon: preset.icon,
     preset,
   });
   const accountPresets = presets.filter(
@@ -82,10 +77,10 @@ export function providerPlaces(
       .map(saved),
     own: nodes
       .filter((node) => ownAgents(node.agents).length > 0)
-      .map((node) => ({ selection: { own: true }, name: node.name, icon: ApiIcon, node })),
+      .map((node) => ({ selection: { own: true }, name: node.name, node })),
     add: [
       ...endpoints.filter((preset) => !shown.some((p) => offered(p) === preset)).map(toAdd),
-      { selection: { preset: "endpoint" }, name: t("providers.endpointName"), icon: ApiIcon },
+      { selection: { preset: "endpoint" }, name: t("providers.endpointName") },
       ...accountPresets.map(toAdd),
     ],
   };

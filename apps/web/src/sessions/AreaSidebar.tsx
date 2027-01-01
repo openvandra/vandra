@@ -21,6 +21,7 @@ import type { NodeClient } from "../node/nodes.ts";
 import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
+import { agentIcon } from "./agentIcon.tsx";
 import type { Area } from "./area.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { NetworkMark } from "./NetworkMark.tsx";
@@ -44,6 +45,7 @@ import { type Route, routeHref, sharingViews } from "./route.ts";
 import { sharingLabels } from "./SharingPage.tsx";
 import { type SettingsPageId, settingsLabels } from "./settingsPages.ts";
 import { useProviderCatalog } from "./useProviderCatalog.ts";
+import { ProviderIcon } from "./VendorIcon.tsx";
 
 const settingsIcons = {
   general: SlidersHorizontalIcon,
@@ -276,8 +278,10 @@ export function AreaSidebar({
         label: providerLabel(p.name, !!p.node, masked),
         icon: p.node ? (
           <NodeIcon os={p.node.os} />
+        ) : p.preset?.agent ? (
+          agentIcon(p.preset.agent)
         ) : (
-          <HugeiconsIcon icon={p.icon} strokeWidth={2} />
+          <ProviderIcon id={p.preset?.id} />
         ),
         ...(p.node && off
           ? { count: ownOffLabel(p.node) }
