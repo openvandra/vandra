@@ -28,7 +28,7 @@ async function sample(name: string) {
       return end;
     },
     async visit(label: string, target: string) {
-      await app.press("label:" + label);
+      await app.press(`label:${label}`);
       expect(app.storage().visit).toBe(`${++visits}/${target}`);
     },
   };

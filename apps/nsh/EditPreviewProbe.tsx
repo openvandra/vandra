@@ -33,7 +33,7 @@ mount(() => {
       kind === FileChangeKind.UPDATE
         ? [
             `@@ -21,${count} +21,${count} @@ route`,
-            ...lines.map((line, i) => (i === 1 ? "-" : i === 2 ? "+" : " ") + line),
+            ...lines.map((line, i) => `${i === 1 ? "-" : i === 2 ? "+" : " "}${line}`),
           ].join("\n")
         : lines.join("\n");
     return editToolParts(
