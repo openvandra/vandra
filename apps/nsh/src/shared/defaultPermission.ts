@@ -5,10 +5,7 @@ import { type Agent, PermissionRisk } from "@vandra/app";
 export type DefaultPermissionPreference =
   "last-used" | "read-only" | "ask" | "auto-edit" | "full" | "dangerous";
 
-export type ResolvedUnifiedPermission =
-  | { kind: "inherit" }
-  | { kind: "matched"; id: string }
-  | { kind: "unsupported" };
+export type ResolvedUnifiedPermission = { kind: "inherit" } | { kind: "matched"; id: string } | { kind: "unsupported" };
 
 const validPreferences: ReadonlySet<string> = new Set<DefaultPermissionPreference>([
   "last-used",
