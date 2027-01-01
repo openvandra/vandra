@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/openvandra/keywire/go/state"
-	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
+	"github.com/openvandra/vandra/internal/app/internal/autocompact"
 	"github.com/openvandra/vandra/internal/app/internal/plugin"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -155,7 +155,7 @@ func TestNativeCompactAndPluginDisable(t *testing.T) {
 			t.Fatalf("history %d %v", code, body)
 		}
 	}
-	if _, _, err := loadedPlugins(t, f).grants.Disable(f.ctx, idlecompact.ID, plugin.Caller{Device: &plugin.Device{Key: "c1", Member: true}}); err != nil {
+	if _, _, err := loadedPlugins(t, f).grants.Disable(f.ctx, autocompact.ID, plugin.Caller{Device: &plugin.Device{Key: "c1", Member: true}}); err != nil {
 		t.Fatal(err)
 	}
 	f.send(sid, "high")
@@ -466,7 +466,7 @@ func TestCompactLineLaunchMatrix(t *testing.T) {
 						if s.CompactWindow == 0 {
 							resolveCompactLaunch(f.ctx, agent, &tr.ref)
 						}
-						if tr.ref.IdleCompact != (want > 0) || tr.ref.IdleCompactThreshold != want {
+						if tr.ref.IdleCompact != (mode != "disabled") || tr.ref.IdleCompactThreshold != want {
 							t.Fatalf("managed %t, threshold %d, want %d", tr.ref.IdleCompact, tr.ref.IdleCompactThreshold, want)
 						}
 					})
@@ -494,7 +494,7 @@ func TestCompactLineModelChange(t *testing.T) {
 			t.Fatal("retained the previous model window")
 		}
 		r := ref(s)
-		compactLaunch(s, &r, idlecompact.Default, true)
+		compactLaunch(s, &r, autocompact.Target{Tokens: autocompact.Default, UseDefault: true}, true)
 		resolveCompactLaunch(f.ctx, compactModelGate{}, &r)
 		if r.IdleCompactThreshold != tc.want {
 			t.Fatalf("%s: got %d, want %d", tc.model, r.IdleCompactThreshold, tc.want)

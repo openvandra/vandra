@@ -355,9 +355,9 @@ type PluginSessionRef struct {
 	// receipt is the execution receipt the turn acknowledged, set only when
 	// a turn is followed again.
 	Receipt string `protobuf:"bytes,15,opt,name=receipt,proto3" json:"receipt,omitempty"`
-	// "idle-compact" agents keep native auto-compaction as a safety net.
+	// The Node manages compaction. Suppress native triggers where supported.
 	IdleCompact bool `protobuf:"varint,16,opt,name=idle_compact,json=idleCompact,proto3" json:"idle_compact,omitempty"`
-	// Effective idle threshold in tokens. Zero if unmanaged or from an older Node.
+	// Effective threshold in tokens. Zero also covers off and unresolved rules.
 	IdleCompactThreshold int64 `protobuf:"varint,17,opt,name=idle_compact_threshold,json=idleCompactThreshold,proto3" json:"idle_compact_threshold,omitempty"`
 	// The user entered this model outside the catalog.
 	CustomModel bool `protobuf:"varint,18,opt,name=custom_model,json=customModel,proto3" json:"custom_model,omitempty"`
@@ -1252,8 +1252,11 @@ func (x *PluginLines) GetLines() [][]byte {
 }
 
 type PluginMeterState struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	State         []byte                 `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	State []byte                 `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	// Read the last context measurement, including window updates that repeat
+	// a billed request. Never use these readings for accounting.
+	ForCompaction bool `protobuf:"varint,2,opt,name=for_compaction,json=forCompaction,proto3" json:"for_compaction,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1293,6 +1296,13 @@ func (x *PluginMeterState) GetState() []byte {
 		return x.State
 	}
 	return nil
+}
+
+func (x *PluginMeterState) GetForCompaction() bool {
+	if x != nil {
+		return x.ForCompaction
+	}
+	return false
 }
 
 // PluginReadResult is what the lines were read as: read is a
@@ -6540,9 +6550,10 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\tmax_lines\x18\x04 \x01(\rR\bmaxLines\x12\x1b\n" +
 	"\tmax_bytes\x18\x05 \x01(\x03R\bmaxBytes\"#\n" +
 	"\vPluginLines\x12\x14\n" +
-	"\x05lines\x18\x01 \x03(\fR\x05lines\"(\n" +
+	"\x05lines\x18\x01 \x03(\fR\x05lines\"O\n" +
 	"\x10PluginMeterState\x12\x14\n" +
-	"\x05state\x18\x01 \x01(\fR\x05state\"<\n" +
+	"\x05state\x18\x01 \x01(\fR\x05state\x12%\n" +
+	"\x0efor_compaction\x18\x02 \x01(\bR\rforCompaction\"<\n" +
 	"\x10PluginReadResult\x12\x12\n" +
 	"\x04read\x18\x01 \x01(\fR\x04read\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\fR\x05state\"\xc1\x01\n" +

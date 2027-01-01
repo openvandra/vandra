@@ -21,6 +21,11 @@ export default async function (pi) {
   } catch {
     return;
   }
+  if (turn.managedCompact) {
+    pi.on("session_before_compact", async (event) => {
+      if (event.reason !== "manual") return { cancel: true };
+    });
+  }
   // The gate below is registered whatever becomes of the provider.
   const provider = turn.provider && (await registerProvider(pi, turn.provider));
   const ask = (kind, body) => JSON.stringify({ vandra: turn.token, kind, ...body });

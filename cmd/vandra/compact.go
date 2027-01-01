@@ -18,7 +18,7 @@ func runCompact(name string, args []string, out io.Writer) error {
 		f.StringVar(&instructions, "instructions", "", "guidance for compaction")
 	} else {
 		f.UintVar(&page, "page", 0, "older history page from previousPage (session read only)")
-		f.StringVar(&threshold, "threshold", "", "idle token count, off, or inherit (session only)")
+		f.StringVar(&threshold, "threshold", "", "automatic compaction token threshold, off, or inherit (session only)")
 		f.StringVar(&session, "session", "", "session id or URI (default: Node policy)")
 	}
 	var pos []string

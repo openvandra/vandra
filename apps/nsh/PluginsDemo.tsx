@@ -28,7 +28,7 @@ import type { ReferenceCatalog } from "./src/views/pluginSchema.ts";
 
 const enc = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
-const compactSchema = (chinese: boolean) =>
+const compactSchema = (chinese: boolean, node: boolean) =>
   enc({
     type: "object",
     "x-ui": {
@@ -50,6 +50,54 @@ const compactSchema = (chinese: boolean) =>
         default: 300000,
         "x-ui": { group: "idle", unit: "tokens", scopes: ["node", "session"] },
       },
+      ...(node
+        ? {
+            compactRules: {
+              type: "string",
+              title: chinese ? "Agent 和模型规则" : "Agent and model rules",
+              maxLength: 4096,
+              "x-ui": {
+                group: "idle",
+                scopes: ["node"],
+                control: "table",
+                table: {
+                  maxRows: 64,
+                  columns: [
+                    {
+                      title: {
+                        en: "Agent ID",
+                        "zh-Hans": "Agent ID",
+                        ja: "エージェント ID",
+                        ko: "에이전트 ID",
+                      },
+                      initial: "*",
+                    },
+                    {
+                      title: {
+                        en: "Model ID",
+                        "zh-Hans": "模型 ID",
+                        ja: "モデル ID",
+                        ko: "모델 ID",
+                      },
+                      initial: "*",
+                      separator: "/",
+                    },
+                    {
+                      title: {
+                        en: "Tokens or context %",
+                        "zh-Hans": "Token 数或上下文占比",
+                        ja: "トークン数または使用率 (%)",
+                        ko: "토큰 수 또는 컨텍스트 비율 (%)",
+                      },
+                      initial: "60%",
+                      separator: "=",
+                    },
+                  ],
+                },
+              },
+            },
+          }
+        : {}),
       compactPriority: {
         type: "boolean",
         title: chinese ? "优先处理压缩任务" : "Give compaction urgent priority",
@@ -136,16 +184,19 @@ const demoPlugins = [
     hosted: false,
   }),
   create(PluginInstanceSchema, {
-    id: "idle-compact",
-    name: "Idle compaction",
-    version: "0.1.0",
+    id: "auto-compact",
+    name: "Auto-compact",
+    version: "0.2.0",
     kind: "compact_policy",
+    category: "automation",
+    icon: "RotateClockwise",
+    description: { en: "Set thresholds by agent and model." },
     generation: "g2",
     enabled: true,
     hosted: true,
     config: create(PluginConfigSummarySchema, {
       version: 1,
-      fields: 2,
+      fields: 3,
       editable: true,
       schemaRevision: "s1",
     }),
@@ -286,7 +337,7 @@ function makeCompactDetail(opts: {
     updatedAt: Date.now(),
     detail: create(PluginDetailSchema, {
       plugin: opts.chinese
-        ? create(PluginInstanceSchema, { ...demoPlugins[2], name: "空闲压缩" })
+        ? create(PluginInstanceSchema, { ...demoPlugins[2], name: "自动压缩" })
         : demoPlugins[2],
       fresh: true,
       grants: [
@@ -302,8 +353,17 @@ function makeCompactDetail(opts: {
         revision: opts.revision,
         parentRevision: opts.scope === "session" ? "r-node-1" : "",
         schemaRevision: "s1",
-        schemaJson: compactSchema(Boolean(opts.chinese)),
+        schemaJson: compactSchema(Boolean(opts.chinese), opts.scope === "node"),
         fields: [
+          ...(opts.scope === "node"
+            ? [
+                create(PluginConfigFieldSchema, {
+                  name: "compactRules",
+                  editable: opts.editable,
+                  visible: true,
+                }),
+              ]
+            : []),
           create(PluginConfigFieldSchema, {
             name: "compactThreshold",
             localJson:
@@ -340,7 +400,7 @@ function makeCompactDetail(opts: {
       }),
     }),
     stats: create(PluginStatsSchema, {
-      instance: "idle-compact",
+      instance: "auto-compact",
       calls: 42n,
       failures: 0n,
       timeouts: 0n,
@@ -511,7 +571,7 @@ mount(() => {
     key: "demo:saving",
     networkId: "net-demo",
     nodeId: "node-a",
-    instance: "idle-compact",
+    instance: "auto-compact",
     scope: "node",
     sessionId: "",
     action: "configure",
@@ -525,7 +585,7 @@ mount(() => {
     key: "demo:conflict",
     networkId: "net-demo",
     nodeId: "node-a",
-    instance: "idle-compact",
+    instance: "auto-compact",
     scope: "node",
     sessionId: "",
     action: "configure",
@@ -542,7 +602,7 @@ mount(() => {
     key: "demo:failure",
     networkId: "net-demo",
     nodeId: "node-a",
-    instance: "idle-compact",
+    instance: "auto-compact",
     scope: "node",
     sessionId: "",
     action: "configure",
@@ -634,7 +694,7 @@ mount(() => {
 
           <If when={scene() === "detail"}>
             <PluginDetailPage
-              instanceId="idle-compact"
+              instanceId="auto-compact"
               summary={demoPlugins[2]}
               nodeDetail={refreshed() ? serverChangedCompact : baseCompact}
               onRefresh={() => refreshed.set(true)}
@@ -659,7 +719,7 @@ mount(() => {
 
           <If when={scene() === "detail-zh"}>
             <PluginDetailPage
-              instanceId="idle-compact"
+              instanceId="auto-compact"
               summary={demoPlugins[2]}
               nodeDetail={chineseCompact}
               machineName="工作站"
@@ -699,7 +759,7 @@ mount(() => {
 
           <If when={scene() === "saving"}>
             <PluginDetailPage
-              instanceId="idle-compact"
+              instanceId="auto-compact"
               summary={demoPlugins[2]}
               nodeDetail={baseCompact}
               machineName="Workstation"
@@ -728,7 +788,7 @@ mount(() => {
 
           <If when={scene() === "conflict"}>
             <PluginDetailPage
-              instanceId="idle-compact"
+              instanceId="auto-compact"
               summary={demoPlugins[2]}
               nodeDetail={conflictShown() ? serverChangedCompact : baseCompact}
               machineName="Workstation"
@@ -747,7 +807,7 @@ mount(() => {
 
           <If when={scene() === "failure"}>
             <PluginDetailPage
-              instanceId="idle-compact"
+              instanceId="auto-compact"
               summary={demoPlugins[2]}
               nodeDetail={baseCompact}
               machineName="Workstation"
@@ -761,7 +821,7 @@ mount(() => {
 
           <If when={scene() === "no-permission"}>
             <PluginDetailPage
-              instanceId="idle-compact"
+              instanceId="auto-compact"
               summary={demoPlugins[2]}
               nodeDetail={readOnlyCompact}
               machineName="Workstation"

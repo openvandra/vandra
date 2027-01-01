@@ -2233,7 +2233,9 @@ type Session struct {
 	CompactBlocked   bool           `protobuf:"varint,63,opt,name=compact_blocked,json=compactBlocked,proto3" json:"compact_blocked,omitempty"`
 	CompactWindow    int64          `protobuf:"varint,64,opt,name=compact_window,json=compactWindow,proto3" json:"compact_window,omitempty"`
 	// The next prompt should restore the known default for this model.
-	ResetEffort   bool `protobuf:"varint,65,opt,name=reset_effort,json=resetEffort,proto3" json:"reset_effort,omitempty"`
+	ResetEffort bool `protobuf:"varint,65,opt,name=reset_effort,json=resetEffort,proto3" json:"reset_effort,omitempty"`
+	// Last main model reported for a session using the agent default.
+	CompactModel  string `protobuf:"bytes,66,opt,name=compact_model,json=compactModel,proto3" json:"compact_model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2651,6 +2653,13 @@ func (x *Session) GetResetEffort() bool {
 		return x.ResetEffort
 	}
 	return false
+}
+
+func (x *Session) GetCompactModel() string {
+	if x != nil {
+		return x.CompactModel
+	}
+	return ""
 }
 
 // PriorNative is a native session from an earlier provider handoff, read
@@ -29424,7 +29433,7 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\xcc\x0f\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\xf1\x0f\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -29489,7 +29498,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x11compact_threshold\x18> \x01(\x05H\x01R\x10compactThreshold\x88\x01\x01\x12'\n" +
 	"\x0fcompact_blocked\x18? \x01(\bR\x0ecompactBlocked\x12%\n" +
 	"\x0ecompact_window\x18@ \x01(\x03R\rcompactWindow\x12!\n" +
-	"\freset_effort\x18A \x01(\bR\vresetEffortB\f\n" +
+	"\freset_effort\x18A \x01(\bR\vresetEffort\x12#\n" +
+	"\rcompact_model\x18B \x01(\tR\fcompactModelB\f\n" +
 	"\n" +
 	"_user_sentB\x14\n" +
 	"\x12_compact_thresholdJ\x04\b\x1b\x10\x1cJ\x04\b,\x10-J\x04\b-\x10.\"9\n" +

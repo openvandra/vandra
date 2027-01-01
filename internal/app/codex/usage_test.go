@@ -132,3 +132,19 @@ func TestMeterInvalidatesContextOnAutomaticCompaction(t *testing.T) {
 		t.Fatalf("boundaries: %v", got)
 	}
 }
+
+func TestCompactionReadsFirstRequestWindow(t *testing.T) {
+	m := app.CompactionMeter(&Agent{})
+	var last app.Usage
+	for _, l := range meterRollout {
+		for _, u := range m.Line([]byte(l)) {
+			last = u
+		}
+		if strings.Contains(l, "model_context_window") {
+			break
+		}
+	}
+	if last.Model != "gpt-x" || last.Window != 258400 || last.Tokens.Prompt()+last.Tokens.Output != 1050 {
+		t.Fatalf("measurement %+v", last)
+	}
+}

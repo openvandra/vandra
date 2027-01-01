@@ -24,6 +24,8 @@ type configAdapter struct {
 	read   func(state.Tx, *apppb.Session) (configValues, error)
 	write  func(state.Tx, configTarget, map[string]any) error
 	reason func(*apppb.Session, string) string
+	// Resolve inherited fields after computing the shared Node revision.
+	inherit func(*apppb.Session, configValues) error
 	// reference checks a provider, or a model under it, as this caller.
 	reference func(state.Tx, configTarget, string, string) bool
 }
@@ -172,6 +174,9 @@ func (c configAdapter) snapshot(tx state.Tx, instance string, target configTarge
 		}
 	}
 	x.parentRevision, err = configRevision(tx, target.node, instance, "", x.parent)
+	if err == nil && c.inherit != nil {
+		err = c.inherit(target.session, x.parent)
+	}
 	return x, err
 }
 
@@ -267,7 +272,7 @@ func (c configAdapter) validate(tx state.Tx, target configTarget, x configSnapsh
 		if _, changed := patch[name]; changed && !v.Visible(name, effective) {
 			return invalid("hidden setting: " + name)
 		}
-		if !ok || f.UI.Control == "" {
+		if !ok || f.UI.Control != "provider" && f.UI.Control != "model" {
 			continue
 		}
 		provider, _ := value.(string)

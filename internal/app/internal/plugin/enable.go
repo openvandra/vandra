@@ -33,7 +33,7 @@ func Instances(ctx context.Context, r registrar.Registrar) ([]Instance, error) {
 		if err := json.Unmarshal(e.Value, &in); err != nil {
 			return nil, err
 		}
-		if instancePrefix+in.ID != e.Key {
+		if instancePrefix+in.ID != e.Key || in.ID == "idle-compact" {
 			continue
 		}
 		in.revision = e.Revision
@@ -51,7 +51,7 @@ func LoadInstance(ctx context.Context, r registrar.Registrar, id string) (Instan
 // SeedShipped adds to the document, enabled, each shipped plugin it does
 // not hold, with a new generation, asking for what its manifest asks.
 // It stands in for the import a Network's bootstrap makes.
-func SeedShipped(ctx context.Context, r registrar.Registrar) error {
+func (g *Grants) SeedShipped(ctx context.Context) error {
 	ms, err := Shipped()
 	if err != nil {
 		return err
@@ -62,7 +62,7 @@ func SeedShipped(ctx context.Context, r registrar.Registrar) error {
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		if err := SeedInstance(ctx, r, id); err != nil {
+		if err := g.SeedInstance(ctx, id); err != nil {
 			return err
 		}
 	}
@@ -71,7 +71,8 @@ func SeedShipped(ctx context.Context, r registrar.Registrar) error {
 
 // SeedInstance adds a newly shipped plugin without replacing an existing
 // generation, including a disabled or removed one.
-func SeedInstance(ctx context.Context, r registrar.Registrar, id string) error {
+func (g *Grants) SeedInstance(ctx context.Context, id string) error {
+	r := g.Registrar
 	ms, err := Shipped()
 	if err != nil {
 		return err
@@ -84,6 +85,17 @@ func SeedInstance(ctx context.Context, r registrar.Registrar, id string) error {
 		return nil
 	}
 	in := Instance{ID: id, Generation: NewGeneration(), Permissions: ms[id].Permissions}
+	// Carry a prior opt-out across the shipped policy rename, including
+	// a restriction that has only reached the local overlay.
+	if _, policy := ms[id].Contributes[KindCompactPolicy]; policy {
+		old, err := loadInstance(ctx, r, "idle-compact")
+		if err != nil && !errors.Is(err, ErrStaleGeneration) {
+			return err
+		}
+		if err == nil {
+			in.Disabled = old.Disabled || old.Removed || g.DisabledHere(old)
+		}
+	}
 	b, err := json.Marshal(in)
 	if err != nil {
 		return err
@@ -271,9 +283,11 @@ func (g *Grants) setDisabled(ctx context.Context, id string, disabled bool) (Ins
 // Kind answers what an instance contributes, by its shipped manifest;
 // "" if it is not shipped.
 func (in Instance) Kind() Kind {
-	ms, err := Shipped()
-	m := ms[in.ID]
-	if err != nil || m == nil {
+	return in.Manifest().Kind()
+}
+
+func (m *Manifest) Kind() Kind {
+	if m == nil {
 		return ""
 	}
 	for _, k := range []Kind{KindAgent, KindRouter, KindCompactPolicy, KindAdmission, KindApprovals, KindNoticePolicy, KindConsensus} {

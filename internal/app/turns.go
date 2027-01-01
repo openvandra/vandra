@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/autocompact"
 	"github.com/openvandra/vandra/internal/app/internal/turnctx"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -141,7 +142,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			a.endAccountTurnStart(startingAccount)
 		}
 	}()
-	idleEnabled := a.idlePlugin(ctx)
+	idleEnabled := a.activeCompactPolicy(ctx) != nil
 	err := a.updateFollowing(ctx, id, func(tx state.Tx, ask **heldAsk, procs **processAsk) error {
 		waitingForMemory = false
 		start, running, seen = nil, nil, nil
@@ -690,7 +691,10 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	if a.liveLogs.end(id, t) {
 		a.liveChanged(id)
 	}
-	idleEnabled := idleCapable && a.idlePlugin(ctx)
+	var policy *autocompact.Policy
+	if idleCapable {
+		policy = a.activeCompactPolicy(ctx)
+	}
 	committed := a.recordEnd(ctx, id, t, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
@@ -807,8 +811,8 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 				return err
 			}
 		}
-		if idleEnabled && !paused && !cancelling && completed && ctx.Err() == nil && t.ctx.Err() == nil {
-			if err := a.idleCompact(tx, s, t, reading); err != nil {
+		if policy != nil && !paused && !cancelling && completed && ctx.Err() == nil && t.ctx.Err() == nil {
+			if err := a.idleCompact(tx, s, t, reading, policy); err != nil {
 				return err
 			}
 		}

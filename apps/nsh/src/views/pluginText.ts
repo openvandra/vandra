@@ -33,10 +33,11 @@ export function sanitizePluginText(value: string | undefined, maxLength = 200): 
   return `${cleaned.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
 }
 
-export function pluginGroupOf(id: string, kind: string): PluginGroupKey {
+export function pluginGroupOf(id: string, kind: string, category?: string): PluginGroupKey {
+  const declared = PLUGIN_GROUP_ORDER.find((key) => key === category);
+  if (declared) return declared;
   if (kind === "agent" || AGENT_IDS.has(id)) return "assistants";
   if (kind === "translation" || id === "translate") return "text";
-  if (kind === "compact_policy" || id === "idle-compact") return "automation";
   if (kind === "router" || id === "sticky") return "routing";
   if (kind === "approvals" || id === "dangerous") return "approvals";
   if (kind === "admission" || id === "password" || id === "oidc") return "signin";
@@ -47,8 +48,20 @@ export function isAgentPlugin(id: string, kind: string): boolean {
   return kind === "agent" || AGENT_IDS.has(id);
 }
 
-export function pluginIconOf(id: string, kind: string): IconName {
-  if (id === "idle-compact" || kind === "compact_policy") return "RotateClockwise";
+const pluginIcons: readonly IconName[] = [
+  "RotateClockwise",
+  "Globe02",
+  "CloudServer",
+  "Shield01",
+  "SecurityCheck",
+  "Link01",
+  "Robot01",
+  "GridView",
+];
+
+export function pluginIconOf(id: string, kind: string, icon?: string): IconName {
+  const declared = pluginIcons.find((name) => name === icon);
+  if (declared) return declared;
   if (id === "translate" || kind === "translation") return "Globe02";
   if (id === "sticky" || kind === "router") return "CloudServer";
   if (id === "dangerous" || kind === "approvals") return "Shield01";
@@ -65,7 +78,6 @@ export type PluginDescriptionKey =
   | "plugins.desc.agyAcp"
   | "plugins.desc.omp"
   | "plugins.desc.pi"
-  | "plugins.desc.idleCompact"
   | "plugins.desc.sticky"
   | "plugins.desc.dangerous"
   | "plugins.desc.password"
@@ -87,8 +99,6 @@ export function pluginDescriptionKey(id: string, kind: string): PluginDescriptio
       return "plugins.desc.omp";
     case "pi":
       return "plugins.desc.pi";
-    case "idle-compact":
-      return "plugins.desc.idleCompact";
     case "sticky":
       return "plugins.desc.sticky";
     case "dangerous":
@@ -100,7 +110,6 @@ export function pluginDescriptionKey(id: string, kind: string): PluginDescriptio
     case "translate":
       return "plugins.desc.translate";
     default:
-      if (kind === "compact_policy") return "plugins.desc.idleCompact";
       if (kind === "router") return "plugins.desc.sticky";
       if (kind === "approvals") return "plugins.desc.dangerous";
       if (kind === "admission") return "plugins.desc.oidc";

@@ -437,7 +437,9 @@ func TestRealCompact(t *testing.T) {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		fakeModel(w, r)
 	}))
-	s := turnOn(t, a, realSession(t, levelAsk), &recorder{}, "hello")
+	s := realSession(t, levelAsk)
+	s.IdleCompact = true
+	s = turnOn(t, a, s, &recorder{}, "hello")
 	// pi keeps this much of the latest unsummarized: none here.
 	settings := filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "settings.json")
 	if err := os.WriteFile(settings, []byte(`{"compaction":{"keepRecentTokens":1}}`), 0o600); err != nil {

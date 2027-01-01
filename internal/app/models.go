@@ -266,7 +266,7 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 		}
 	}
 	if s.Provider != provider || s.Model != model {
-		s.CompactWindow = 0
+		resetCompactModel(s)
 	}
 	// Keep a deliberate reset across retries, but never carry it to a
 	// different model or login. An unchanged empty effort is not a reset.

@@ -50,9 +50,10 @@ func writeExtension(dir string) (string, error) {
 
 // turnConfig is what the extension is told of a turn, in VANDRA_PI.
 type turnConfig struct {
-	Token string     `json:"token"`
-	Level string     `json:"level"`
-	Tools []turnTool `json:"tools"`
+	ManagedCompact bool       `json:"managedCompact,omitempty"`
+	Token          string     `json:"token"`
+	Level          string     `json:"level"`
+	Tools          []turnTool `json:"tools"`
 	// Provider is the session's, nil for pi's own configuration.
 	Provider *turnProvider `json:"provider,omitempty"`
 }

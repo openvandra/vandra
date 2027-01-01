@@ -2262,6 +2262,10 @@
                           },
                           "type": "array"
                         },
+                        "category": {
+                          "description": "Optional presentation from the manifest. Localized text falls back to English.",
+                          "type": "string"
+                        },
                         "config": {
                           "additionalProperties": false,
                           "description": "Absent on older Nodes and for plugins without settings at this scope.",
@@ -2284,6 +2288,12 @@
                           },
                           "type": "object"
                         },
+                        "description": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
                         "disabledHere": {
                           "type": "boolean"
                         },
@@ -2302,6 +2312,9 @@
                           "description": "hosted says this Node runs it as a plugin; one that is not still runs the way it did before plugins.",
                           "type": "boolean"
                         },
+                        "icon": {
+                          "type": "string"
+                        },
                         "id": {
                           "type": "string"
                         },
@@ -2311,6 +2324,12 @@
                         },
                         "name": {
                           "type": "string"
+                        },
+                        "note": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "type": "object"
                         },
                         "version": {
                           "type": "string"
@@ -2375,6 +2394,10 @@
                             },
                             "type": "array"
                           },
+                          "category": {
+                            "description": "Optional presentation from the manifest. Localized text falls back to English.",
+                            "type": "string"
+                          },
                           "config": {
                             "additionalProperties": false,
                             "description": "Absent on older Nodes and for plugins without settings at this scope.",
@@ -2397,6 +2420,12 @@
                             },
                             "type": "object"
                           },
+                          "description": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
                           "disabledHere": {
                             "type": "boolean"
                           },
@@ -2415,6 +2444,9 @@
                             "description": "hosted says this Node runs it as a plugin; one that is not still runs the way it did before plugins.",
                             "type": "boolean"
                           },
+                          "icon": {
+                            "type": "string"
+                          },
                           "id": {
                             "type": "string"
                           },
@@ -2424,6 +2456,12 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "note": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "type": "object"
                           },
                           "version": {
                             "type": "string"

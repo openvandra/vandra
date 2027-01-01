@@ -29,6 +29,7 @@ import {
 import { canReviewOperation, operationLocked, type PluginOpRecord } from "../client/plugins.ts";
 import { FieldFill } from "./FieldRow.tsx";
 import { PluginOperation } from "./PluginOperation.tsx";
+import { PluginTable } from "./PluginTable.tsx";
 import { pt } from "./pluginMessages.ts";
 import {
   decodeConfigScalar,
@@ -222,6 +223,7 @@ export function PluginConfigForm(props: {
   };
 
   const renderField = (schema: ParsedPluginSchema, field: PluginSchemaField) => {
+    const table = field.table;
     const state = () => states().get(field.name);
     const visible = () => isSchemaFieldVisible(schema, states(), draft(), field.name);
     const fieldError = () => {
@@ -281,13 +283,13 @@ export function PluginConfigForm(props: {
 
     return (
       <If when={visible()}>
-        <Field orientation={narrow() ? "vertical" : "responsive"}>
+        <Field orientation={table || narrow() ? "vertical" : "responsive"}>
           <FieldLabel text={field.title} />
           <FieldFill>
             <View class="w-full min-w-0 gap-2">
               <View
                 class={
-                  narrow()
+                  table || narrow()
                     ? "w-full min-w-0 items-start gap-1"
                     : "w-full min-w-0 flex-row items-center justify-between gap-2"
                 }
@@ -301,6 +303,13 @@ export function PluginConfigForm(props: {
                       {pt("plugins.secret.dedicated")}
                     </Text>
                   </View>
+                ) : table ? (
+                  <PluginTable
+                    table={table}
+                    value={String(draftDisplayInput(field, state(), draft()))}
+                    disabled={fieldDisabled()}
+                    onChange={change}
+                  />
                 ) : field.type === "boolean" ? (
                   <Switch
                     testID={`plugin-field:${field.name}`}

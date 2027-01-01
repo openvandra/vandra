@@ -7,8 +7,9 @@ const maxIDLen = 48
 // router and the kernel's tool prefixes. Shipped ids are reserved too,
 // for every plugin but the shipped one itself (see Shipped).
 var reservedIDs = map[string]bool{
-	"manual":  true,
-	"session": true, "message": true, "turn": true, "request": true,
+	"idle-compact": true,
+	"manual":       true,
+	"session":      true, "message": true, "turn": true, "request": true,
 	"prompt": true, "file": true, "browser": true, "watch": true,
 	"plugin": true, "token": true, "device": true, "node": true,
 	"network": true,

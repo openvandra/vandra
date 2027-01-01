@@ -59,7 +59,12 @@ func threadOf(path string) string {
 // start.
 func (*Agent) Meter() app.Meter { return &meter{} }
 
+// The token count following a usage record carries the current window.
+// It updates the last measurement without billing the request twice.
+func (*Agent) CompactionMeter() app.Meter { return &meter{forCompaction: true} }
+
 type meter struct {
+	forCompaction        bool
 	provider, model, cwd string
 	window               int64
 	// recorded marks a request recorded on its own since the last token
@@ -159,6 +164,9 @@ func (m *meter) Line(b []byte) []app.Usage {
 			m.cwd = p.Cwd
 		}
 	case l.Type == "turn_context":
+		if m.forCompaction && m.model != p.Model {
+			m.window = 0
+		}
 		m.model = p.Model
 		if p.Cwd != "" {
 			m.cwd = p.Cwd
@@ -173,7 +181,7 @@ func (m *meter) Line(b []byte) []app.Usage {
 		recorded := m.recorded
 		m.recorded = false
 		// Older rollouts count tokens only here.
-		if !recorded && p.Info.Last != nil {
+		if (!recorded || m.forCompaction) && p.Info.Last != nil {
 			return []app.Usage{m.usage("", l.Timestamp, *p.Info.Last)}
 		}
 	}

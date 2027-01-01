@@ -8,6 +8,7 @@ import (
 )
 
 func (*Agent) CompactsWithoutChatModel() {}
+func (*Agent) SupportsIdleCompact()      {}
 
 // Compact has agy summarize s's context by its own /compact on the session's
 // chosen account, which, given nothing more, ends the turn once it has.

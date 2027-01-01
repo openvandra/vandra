@@ -41,7 +41,7 @@ const (
 	capSteer              = "steer"
 	capCompact            = "compact"
 	capCompactNoModel     = "compact-without-chat-model"
-	capIdleCompact        = "idle-compact"
+	capIdleCompact        = "auto-compact"
 	capCompactGuide       = "compactInstructions"
 	capUsage              = "usage"
 	capContextWindows     = "context-windows"

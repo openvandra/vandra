@@ -129,8 +129,8 @@ func memoryEnv(env []string, memory string) []string {
 func sessionSettings(p *app.Provider, memory string, fallback map[string]string) ([]string, error) {
 	settings := providerSettings(p)
 	if fallback != nil {
-		if fallback["DISABLE_AUTO_COMPACT"] == "0" {
-			settings["autoCompactEnabled"] = true
+		if fallback["DISABLE_AUTO_COMPACT"] == "1" {
+			settings["autoCompactEnabled"] = false
 			settings["idleCompaction"] = false
 		}
 		if p == nil {

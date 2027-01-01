@@ -15,6 +15,7 @@ import (
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/app/internal/api"
+	"github.com/openvandra/vandra/internal/app/internal/autocompact"
 	"github.com/openvandra/vandra/internal/app/internal/prices"
 	"github.com/openvandra/vandra/internal/apppb"
 	"github.com/openvandra/vandra/internal/exit"
@@ -80,6 +81,7 @@ type SessionRef struct {
 	// ClaudeAutoMemory is empty to inherit, or "on" or "off".
 	ClaudeAutoMemory string
 	IdleCompact      bool
+	compactTarget    autocompact.Target
 	// Effective launch threshold. Older Nodes send only IdleCompact.
 	IdleCompactThreshold int64
 	// Provider is where the turn's model is to run; nil means where the

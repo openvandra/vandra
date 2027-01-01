@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/openvandra/vandra/internal/app"
@@ -56,7 +57,7 @@ func levelOf(s app.SessionRef) string {
 // choose another.
 func threadPolicy(s app.SessionRef) map[string]any {
 	l := codexLevels[levelOf(s)]
-	return map[string]any{
+	params := map[string]any{
 		"cwd":               s.Cwd,
 		"approvalPolicy":    l.approval,
 		"approvalsReviewer": "user",
@@ -68,6 +69,11 @@ func threadPolicy(s app.SessionRef) map[string]any {
 			"exclude_slash_tmp":      true,
 		}},
 	}
+	if s.IdleCompact {
+		// Defer earlier user thresholds to the model's own 90% ceiling.
+		params["config"].(map[string]any)["model_auto_compact_token_limit"] = math.MaxInt32
+	}
+	return params
 }
 
 type threadReply struct {

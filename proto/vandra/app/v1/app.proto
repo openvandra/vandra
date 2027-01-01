@@ -172,6 +172,8 @@ message Session {
   int64 compact_window = 64;
   // The next prompt should restore the known default for this model.
   bool reset_effort = 65;
+  // Last main model reported for a session using the agent default.
+  string compact_model = 66;
 }
 
 // PriorNative is a native session from an earlier provider handoff, read

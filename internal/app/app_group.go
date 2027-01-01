@@ -16,7 +16,6 @@ import (
 	"github.com/openvandra/vandra/internal/app/internal/consensus/raft"
 	consgroup "github.com/openvandra/vandra/internal/app/internal/group"
 	"github.com/openvandra/vandra/internal/app/internal/groupnet"
-	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
 	"github.com/openvandra/vandra/internal/app/internal/plugin"
 	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
@@ -154,9 +153,17 @@ func (a *App) groupLoop(ctx context.Context, g *consgroup.Node) {
 			seeded.Store(true)
 			nextSeed = time.Now().Add(30 * time.Second)
 			a.turns.Go(func() {
-				if err := plugin.SeedInstance(ctx, g, idlecompact.ID); err != nil && ctx.Err() == nil {
+				p, err := a.pluginsLoaded()
+				if err != nil {
 					seeded.Store(false)
-					slog.Warn("seeding idle compaction policy failed", "err", err)
+					return
+				}
+				if p.compact == nil {
+					return
+				}
+				if err := (&plugin.Grants{Registrar: g, Authority: g}).SeedInstance(ctx, p.compact.Manifest.ID); err != nil && ctx.Err() == nil {
+					seeded.Store(false)
+					slog.Warn("seeding automatic compaction policy failed", "err", err)
 				}
 			})
 		}

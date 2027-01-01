@@ -440,6 +440,7 @@ func TestRealCancelInterruptsTurn(t *testing.T) {
 func TestRealCompactionIsShown(t *testing.T) {
 	a := realAgent(t)
 	s := realSession(t)
+	s.IdleCompact = true
 	r := &recorder{answer: optionAllow}
 	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "search"}, r); err != nil {
 		t.Fatal(err)

@@ -47,8 +47,8 @@ const COMPACT_SCHEMA = enc({
 function makeDetail(revision: string, threshold: number, editable = true, reason = "") {
   return create(PluginDetailSchema, {
     plugin: create(PluginInstanceSchema, {
-      id: "idle-compact",
-      name: "Idle compaction",
+      id: "auto-compact",
+      name: "Auto-compact",
       kind: "compact_policy",
       generation: "g1",
       enabled: true,
@@ -88,7 +88,7 @@ function fakeRemote(handlers: Partial<PluginRemote>): PluginRemote {
 test("cached plugins remain visible during refresh and late reads are dropped", async () => {
   const client = new PluginsClient();
   const cached = [
-    create(PluginInstanceSchema, { id: "idle-compact", name: "Cached", kind: "compact_policy" }),
+    create(PluginInstanceSchema, { id: "auto-compact", name: "Cached", kind: "compact_policy" }),
   ];
   client.seedList("net-1", "node-1", cached);
   expect(client.getList("net-1", "node-1").plugins[0]?.name).toBe("Cached");
@@ -109,7 +109,7 @@ test("cached plugins remain visible during refresh and late reads are dropped", 
           create(ListedPluginsSchema, {
             plugins: [
               create(PluginInstanceSchema, {
-                id: "idle-compact",
+                id: "auto-compact",
                 name: "Fresh",
                 kind: "compact_policy",
               }),
@@ -135,7 +135,7 @@ test("cached plugins remain visible during refresh and late reads are dropped", 
       create(ListedPluginsSchema, {
         plugins: [
           create(PluginInstanceSchema, {
-            id: "idle-compact",
+            id: "auto-compact",
             name: "Stale",
             kind: "compact_policy",
           }),
@@ -209,7 +209,7 @@ test("timeout keeps the original command ID for plugin.op and blocks resubmissio
                 opStatus === "accepted"
                   ? toBinary(
                       ConfiguredPluginSchema,
-                      create(ConfiguredPluginSchema, { revision: "r2", instance: "idle-compact" }),
+                      create(ConfiguredPluginSchema, { revision: "r2", instance: "auto-compact" }),
                     )
                   : new Uint8Array(),
             }),
@@ -223,7 +223,7 @@ test("timeout keeps the original command ID for plugin.op and blocks resubmissio
     },
   });
 
-  client.seedDetail("net-1", "node-1", "idle-compact", makeDetail("r1", 240000));
+  client.seedDetail("net-1", "node-1", "auto-compact", makeDetail("r1", 240000));
 
   let caught: unknown;
   try {
@@ -232,7 +232,7 @@ test("timeout keeps the original command ID for plugin.op and blocks resubmissio
       "node-1",
       remote,
       {
-        instance: "idle-compact",
+        instance: "auto-compact",
         generation: "g1",
         target: { scope: "node" },
         schemaRevision: "s1",
@@ -247,18 +247,18 @@ test("timeout keeps the original command ID for plugin.op and blocks resubmissio
   }
   expect(caught instanceof Uncertain).toBe(true);
 
-  const key = pluginOpKey("net-1", "node-1", "idle-compact", "configure", { scope: "node" });
+  const key = pluginOpKey("net-1", "node-1", "auto-compact", "configure", { scope: "node" });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  const op = client.getOp("net-1", "node-1", "idle-compact", "configure", { scope: "node" });
+  const op = client.getOp("net-1", "node-1", "auto-compact", "configure", { scope: "node" });
   expect(op?.phase).toBe("uncertain");
   expect(op?.commandId).toEqual(wireId);
   // Cached detail did NOT optimistically change before confirmation.
-  expect(client.getDetail("net-1", "node-1", "idle-compact").detail?.config?.revision).toBe("r1");
+  expect(client.getDetail("net-1", "node-1", "auto-compact").detail?.config?.revision).toBe("r1");
 
   // Re-submitting while uncertain is blocked — never auto-resends.
   await expect(
     client.configure("net-1", "node-1", remote, {
-      instance: "idle-compact",
+      instance: "auto-compact",
       generation: "g1",
       target: { scope: "node" },
       schemaRevision: "s1",
@@ -270,8 +270,8 @@ test("timeout keeps the original command ID for plugin.op and blocks resubmissio
   expect(commandsSent).toEqual(["plugin.configure"]);
 
   // The single automatic check still reports pending.
-  expect(client.getOp("net-1", "node-1", "idle-compact", "configure")?.phase).toBe("uncertain");
-  expect(client.getOp("net-1", "node-1", "idle-compact", "configure")?.checkStatus).toBe("pending");
+  expect(client.getOp("net-1", "node-1", "auto-compact", "configure")?.phase).toBe("uncertain");
+  expect(client.getOp("net-1", "node-1", "auto-compact", "configure")?.checkStatus).toBe("pending");
   expect(opQueries.length).toBe(1);
   expect(opQueries[0]).toEqual(wireId);
   expect(commandsSent).toEqual(["plugin.configure"]);
@@ -279,7 +279,7 @@ test("timeout keeps the original command ID for plugin.op and blocks resubmissio
   // Once Node reports accepted, checkOutcome settles and refreshes plugin.info.
   opStatus = "accepted";
   await client.checkOutcome(key, remote);
-  expect(client.getOp("net-1", "node-1", "idle-compact", "configure")?.phase).toBe("accepted");
+  expect(client.getOp("net-1", "node-1", "auto-compact", "configure")?.phase).toBe("accepted");
   expect(opQueries.length).toBe(2);
   expect(opQueries[1]).toEqual(wireId);
   expect(commandsSent).toEqual(["plugin.configure"]);
@@ -309,12 +309,12 @@ test("locking one plugin switch leaves other plugins available", async () => {
 
   const first = client.enable("net-1", "node-1", remote, "sticky", { timeoutMs: 5000 });
   expect(client.getOp("net-1", "node-1", "sticky", "enable")?.phase).toBe("pending");
-  expect(client.getOp("net-1", "node-1", "idle-compact", "restart")).toBeUndefined();
+  expect(client.getOp("net-1", "node-1", "auto-compact", "restart")).toBeUndefined();
 
   // Unrelated plugin operation proceeds immediately without waiting on sticky.
-  await client.restart("net-1", "node-1", remote, "idle-compact");
+  await client.restart("net-1", "node-1", remote, "auto-compact");
   await tick();
-  expect(client.getOp("net-1", "node-1", "idle-compact", "restart")?.phase).toBe("accepted");
+  expect(client.getOp("net-1", "node-1", "auto-compact", "restart")?.phase).toBe("accepted");
 
   releaseEnable();
   await first;
@@ -324,7 +324,7 @@ test("locking one plugin switch leaves other plugins available", async () => {
 
 test("a refusal clears only the affected machine in its Network", async () => {
   const client = new PluginsClient();
-  client.seedDetail("net-1", "node-a", "idle-compact", makeDetail("r1", 240000));
+  client.seedDetail("net-1", "node-a", "auto-compact", makeDetail("r1", 240000));
   client.seedList("net-1", "node-b", [
     create(PluginInstanceSchema, { id: "sticky", name: "Sticky", kind: "router" }),
   ]);
@@ -338,7 +338,7 @@ test("a refusal clears only the affected machine in its Network", async () => {
   });
   const res = await client.refreshList("net-1", "node-a", forbiddenRemote);
   expect(res.status).toBe("forbidden");
-  expect(client.getDetail("net-1", "node-a", "idle-compact").detail).toBeUndefined();
+  expect(client.getDetail("net-1", "node-a", "auto-compact").detail).toBeUndefined();
   expect(client.getList("net-1", "node-b").plugins[0]?.id).toBe("sticky");
   expect(client.getList("net-2", "node-a").plugins[0]?.id).toBe("oidc");
 
@@ -350,10 +350,10 @@ test("a refusal clears only the affected machine in its Network", async () => {
   // Plugins has its own navigation area and history state.
   expect(barArea("plugins", undefined)).toBe("plugins");
   const history = new PageHistory();
-  history.push({ page: "plugins", networkId: "net-1", nodeId: "node-a", plugin: "idle-compact" });
+  history.push({ page: "plugins", networkId: "net-1", nodeId: "node-a", plugin: "auto-compact" });
   expect(history.back).toBe(true);
   expect(history.move(-1)?.page).toBe("conversations");
-  expect(history.move(1)?.plugin).toBe("idle-compact");
+  expect(history.move(1)?.plugin).toBe("auto-compact");
 });
 
 test("a legacy Node signals that it needs an update", async () => {
@@ -372,7 +372,7 @@ function tick() {
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-const instance = "idle-compact";
+const instance = "auto-compact";
 const target = { scope: "node" } as const;
 const saveRequest = {
   instance,

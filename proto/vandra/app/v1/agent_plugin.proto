@@ -161,9 +161,8 @@ import "vandra/app/v1/terminal.proto";
 // Some capabilities add no method but change one. "own_providers" has
 // "models" answer own_providers, "compactInstructions" lets "compact" be
 // given instructions, "titles" has lines read name the session's title,
-// "idle-compact" with "compact" and "usage-linewise" projects main-request
-// usage and meters native compaction boundaries. When idle_compact is set, keep the agent's
-// own compaction as a high-water fallback during long turns.
+// "auto-compact" with "compact" and "usage" meters the current turn
+// from its first new line. The Node schedules automatic compaction.
 // "usage-linewise" meters each line on its own, and "claude_auto_memory"
 // has a session's claude_auto_memory obeyed. "subagent-model" and
 // "subagent-state" let "subagent" be asked with model_only and state_only.
@@ -355,9 +354,9 @@ message PluginSessionRef {
   // receipt is the execution receipt the turn acknowledged, set only when
   // a turn is followed again.
   string receipt = 15;
-  // "idle-compact" agents keep native auto-compaction as a safety net.
+  // The Node manages compaction. Suppress native triggers where supported.
   bool idle_compact = 16;
-  // Effective idle threshold in tokens. Zero if unmanaged or from an older Node.
+  // Effective threshold in tokens. Zero also covers off and unresolved rules.
   int64 idle_compact_threshold = 17;
   // The user entered this model outside the catalog.
   bool custom_model = 18;
@@ -472,6 +471,9 @@ message PluginLines {
 
 message PluginMeterState {
   bytes state = 1;
+  // Read the last context measurement, including window updates that repeat
+  // a billed request. Never use these readings for accounting.
+  bool for_compaction = 2;
 }
 
 // PluginReadResult is what the lines were read as: read is a

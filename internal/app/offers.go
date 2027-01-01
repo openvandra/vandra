@@ -46,12 +46,21 @@ type ModelIndependentCompactor interface {
 }
 
 // IdleCompactor supplies main-request measurements, reports native
-// boundaries and preserves native overflow protection when managed.
+// boundaries from a fresh meter over the current turn. The Node issues
+// compaction commands. Agents suppress native triggers where supported.
 type IdleCompactor interface {
 	Agent
 	Compactor
-	Linewise
+	Metered
 	SupportsIdleCompact()
+}
+
+// CompactionMeter keeps repeated measurements separate from billed usage.
+func CompactionMeter(a Metered) Meter {
+	if distinct, ok := a.(interface{ CompactionMeter() Meter }); ok {
+		return distinct.CompactionMeter()
+	}
+	return a.Meter()
 }
 
 // InstructedCompactor accepts guidance for what the summary should retain.

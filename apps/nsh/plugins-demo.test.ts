@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 test("390-point plugin settings fit seven digits and align resets in both languages", async () => {
   const app = await open("./PluginsDemo.tsx", { platform: "macos", width: 390, height: 844 });
-  await app.waitFor("id:plugin-row:idle-compact");
+  await app.waitFor("id:plugin-row:auto-compact");
   expect(app.layout("id:plugins-demo")?.width).toBe(390);
   const input = "id:plugin-field:compactThreshold";
   const restore = "id:plugin-restore:compactThreshold";
@@ -72,12 +72,12 @@ test("plugins demo covers all states at desktop and phone widths", async () => {
     await app.waitUntil(() => app.storage()["plugins-demo-ready"] === "true");
 
     // List view with grouped plugins and custom-path agent.
-    await app.waitFor("id:plugin-row:idle-compact");
+    await app.waitFor("id:plugin-row:auto-compact");
     await app.waitFor("id:plugin-row:claude");
     await app.waitFor("id:plugin-custom-agent:local-helper");
 
-    // Detail view: idle compaction machine default + session override.
-    await app.press("id:plugin-row:idle-compact");
+    // Detail view: automatic compaction machine default + session override.
+    await app.press("id:plugin-row:auto-compact");
     await app.waitFor("id:plugin-field:compactThreshold");
     await app.press("id:plugin-session-override:sess-alpha");
     await app.waitUntil(() => app.storage()["plugins-demo-session"] === "sess-alpha");
@@ -151,8 +151,8 @@ test("cached session drafts survive switching and a machine refresh shows differ
     await app.type(input, value);
     expect(await app.value(input)).toBe(value);
   };
-  await app.waitFor("id:plugin-row:idle-compact");
-  await app.press("id:plugin-row:idle-compact");
+  await app.waitFor("id:plugin-row:auto-compact");
+  await app.press("id:plugin-row:auto-compact");
   await app.waitFor(input);
   await edit("111111");
   await app.press("id:plugin-session-override:sess-alpha");

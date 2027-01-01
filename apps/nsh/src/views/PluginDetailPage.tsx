@@ -51,7 +51,7 @@ import {
   pluginDisableGuard,
   runtimeAllowed,
 } from "./pluginGuards.ts";
-import { pt } from "./pluginMessages.ts";
+import { pluginLabel, pt } from "./pluginMessages.ts";
 import { type ReferenceCatalog, supportsSessionConfig } from "./pluginSchema.ts";
 import { pluginDescriptionKey, sanitizePluginText } from "./pluginText.ts";
 
@@ -278,7 +278,8 @@ export function PluginDetailPage(props: {
       }
     >
       <Text size="sm" tone="muted">
-        {pt(pluginDescriptionKey(props.instanceId, plugin()?.kind ?? ""))}
+        {pluginLabel(plugin()?.description) ||
+          pt(pluginDescriptionKey(props.instanceId, plugin()?.kind ?? ""))}
       </Text>
 
       <If when={props.offline || activeEntry().status === "offline"}>
@@ -363,7 +364,7 @@ export function PluginDetailPage(props: {
             size="sm"
             onPress={() => props.onSelectSession?.(undefined)}
           >
-            {pt("plugins.compact.machineTab")}
+            {pt("plugins.settings.machineTab")}
           </Button>
         </If>
         <PluginOperation
@@ -391,7 +392,7 @@ export function PluginDetailPage(props: {
                 size="sm"
                 onPress={() => props.onSelectSession?.(undefined)}
               >
-                {pt("plugins.compact.machineTab")}
+                {pt("plugins.settings.machineTab")}
               </Button>
               <Badge variant="outline">{pt("plugins.scope.session")}</Badge>
             </View>
@@ -423,9 +424,9 @@ export function PluginDetailPage(props: {
               />
             )}
           </Each>
-          <If when={props.instanceId === "idle-compact"}>
+          <If when={pluginLabel(plugin()?.note)}>
             <Text size="xs" tone="muted">
-              {pt("plugins.compact.windowNote")}
+              {pluginLabel(plugin()?.note)}
             </Text>
           </If>
         </AgentAppProjectSection>
@@ -437,7 +438,7 @@ export function PluginDetailPage(props: {
             when={listedSessions().length > 0}
             else={
               <Text size="sm" tone="muted">
-                {props.sessions ? pt("plugins.compact.noSessions") : pt("plugins.sessionsUnknown")}
+                {props.sessions ? pt("plugins.settings.noSessions") : pt("plugins.sessionsUnknown")}
               </Text>
             }
           >
@@ -458,7 +459,7 @@ export function PluginDetailPage(props: {
                       <Text size="xs" tone="muted">
                         {props.selectedSessionId === session().id
                           ? pt("plugins.scope.session")
-                          : pt("plugins.compact.editSession")}
+                          : pt("plugins.settings.editSession")}
                       </Text>
                       <Icon name="ArrowRight01" size="sm" tone="muted" />
                     </ItemActions>

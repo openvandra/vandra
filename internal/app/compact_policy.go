@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/openvandra/keywire/go/state"
-	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
+	"github.com/openvandra/vandra/internal/app/internal/autocompact"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -45,7 +45,7 @@ func nodePolicy(tx state.Tx) (*apppb.CompactPolicy, error) {
 		p.Enabled = proto.Bool(true)
 	}
 	if p.CompactThreshold == nil {
-		p.CompactThreshold = proto.Int32(idlecompact.Default)
+		p.CompactThreshold = proto.Int32(autocompact.Default)
 	}
 	return p, nil
 }
@@ -57,12 +57,33 @@ func validateThreshold(n int32) error {
 	return nil
 }
 
-func threshold(tx state.Tx, s *apppb.Session) (int32, error) {
-	if s.CompactThreshold != nil {
-		return s.GetCompactThreshold(), nil
+func resetCompactModel(s *apppb.Session) {
+	s.CompactWindow = 0
+	s.CompactModel = ""
+	s.CompactBlocked = false
+}
+
+func compactModel(s *apppb.Session) string {
+	if s.Model != "" {
+		return s.Model
 	}
-	p, err := nodePolicy(tx)
-	return p.GetCompactThreshold(), err
+	return s.CompactModel
+}
+
+func threshold(tx state.Tx, s *apppb.Session, model string) (autocompact.Target, error) {
+	raw, _, err := tx.Get(compactPolicies, "rules")
+	if err != nil {
+		return autocompact.Target{}, err
+	}
+	rules, err := autocompact.Parse(string(raw), validAgentID, validModel)
+	if err != nil {
+		return autocompact.Target{}, err
+	}
+	p, err := storedPolicy(tx)
+	if err != nil {
+		return autocompact.Target{}, err
+	}
+	return autocompact.Resolve(rules, s.Agent, model, s.CompactThreshold, p.CompactThreshold), nil
 }
 
 func (a *App) compactPolicyCmd(ctx context.Context, c state.Call) error {
@@ -90,7 +111,7 @@ func (a *App) compactPolicyCmd(ctx context.Context, c state.Call) error {
 		if p.Enabled != nil {
 			current.Enabled = p.Enabled
 		}
-		if err := saveCompactPolicy(c.Tx, current); err != nil {
+		if err := a.saveCompactPolicy(c.Tx, current); err != nil {
 			return err
 		}
 	}
@@ -128,15 +149,17 @@ func (a *App) readCompactPolicy(_ context.Context, c state.Call) error {
 	if err != nil {
 		return err
 	}
-	n, err := threshold(c.Tx, s)
+	n, err := threshold(c.Tx, s, compactModel(s))
 	if err != nil {
 		return err
 	}
 	status.SessionThreshold = s.CompactThreshold
-	status.CompactThreshold = proto.Int32(n)
+	if n.Percent == 0 {
+		status.CompactThreshold = proto.Int32(n.Tokens)
+	}
 	status.Blocked = s.CompactBlocked
 	if _, ok := as[IdleCompactor](a.agent(s.GetAgent())); ok && !s.GetNativeTerminal() {
-		status.EffectiveThreshold = proto.Int64(idlecompact.Threshold(n, s.CompactWindow))
+		status.EffectiveThreshold = proto.Int64(n.Limit(s.CompactWindow))
 	}
 	history, err := recentCompactions(c.Tx, s.Id, m.Page)
 	if err != nil {

@@ -29,7 +29,7 @@ import type { PluginListEntry } from "../client/plugins.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { AssistantInstaller } from "./AssistantInstaller.tsx";
 import { buildCustomAgentRows, isAdmissionInstance, isAgentInstance } from "./pluginGuards.ts";
-import { pt } from "./pluginMessages.ts";
+import { pluginLabel, pt } from "./pluginMessages.ts";
 import {
   isAgentPlugin,
   PLUGIN_GROUP_ORDER,
@@ -61,7 +61,8 @@ function summarizePlugin(
   admissionMethods?: readonly AdmissionSettings[],
   routerSettings?: RouterSettings,
 ): { description: string; status: string; tone: PluginStatusTone } {
-  const baseDesc = pt(pluginDescriptionKey(plugin.id, plugin.kind));
+  const baseDesc =
+    pluginLabel(plugin.description) || pt(pluginDescriptionKey(plugin.id, plugin.kind));
   if (plugin.disabledHere) {
     return {
       description: baseDesc,
@@ -197,7 +198,7 @@ export function PluginsList(props: {
   const grouped = () => {
     const map = new Map<PluginGroupKey, PluginInstance[]>();
     for (const plugin of props.list.plugins) {
-      const group = pluginGroupOf(plugin.id, plugin.kind);
+      const group = pluginGroupOf(plugin.id, plugin.kind, plugin.category);
       const bucket = map.get(group) ?? [];
       bucket.push(plugin);
       map.set(group, bucket);
@@ -363,7 +364,7 @@ export function PluginsList(props: {
                           when={isAgentInstance(item())}
                           else={
                             <Icon
-                              name={pluginIconOf(item().id, item().kind)}
+                              name={pluginIconOf(item().id, item().kind, item().icon)}
                               size="sm"
                               tone="muted"
                             />
