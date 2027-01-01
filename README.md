@@ -156,11 +156,11 @@ on a Node. Each row takes an agent ID, a model ID and either a fixed token
 count or a percentage of the context window. Use `*` for any agent or model.
 For example, these rows set a shared default and two exceptions.
 
-| Agent | Model | Threshold |
-| --- | --- | --- |
-| `*` | `*` | `60%` |
-| `claude` | `*` | `120000` |
-| `claude` | `opus` | `75%` |
+| Agent    | Model  | Threshold |
+| -------- | ------ | --------- |
+| `*`      | `*`    | `60%`     |
+| `claude` | `*`    | `120000`  |
+| `claude` | `opus` | `75%`     |
 
 The Node checks a session override first, then an exact pair, an agent
 rule, a model rule and finally `*/*`. Row order does not matter. Match the
