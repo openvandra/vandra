@@ -7,19 +7,15 @@ import {
   FactList,
   Field,
   Input,
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
   Text,
 } from "agentui/native";
 import { computed, type JSX, signal, View } from "nsh";
+import { filterPast } from "../client/archived-sessions.ts";
 import { reuse } from "../client/reuse.ts";
 import { ConversationRows } from "./ConversationRows.tsx";
 import { sharedText, t } from "./messages.ts";
 import { type PageMention, PageMentions, type PageMentionsAnswer } from "./PageMentions.tsx";
+import { PastList } from "./PastList.tsx";
 
 export type ProjectMention = PageMention;
 
@@ -37,8 +33,10 @@ export function ProjectPage(props: {
   composer?: JSX.Element;
   onSession: (id: string) => void;
   onPast?: (session: PastSession) => void;
+  onUnarchivePast?: (session: PastSession) => void;
   onForkPast?: (session: PastSession) => void;
   pastBusy?: boolean;
+  unarchivingIds?: ReadonlySet<string>;
   mentions?: PageMentionsAnswer;
   onSearch?: (query: string) => void;
   onOpenMention?: (mention: ProjectMention) => void;
@@ -46,7 +44,6 @@ export function ProjectPage(props: {
 }) {
   const search = signal("");
   const query = computed(() => search().trim().toLocaleLowerCase());
-  const pastLimit = signal(30);
   const match = (title: string) => !query() || title.toLocaleLowerCase().includes(query());
   // Each is read in several places, of lists with thousands of entries.
   const path = computed(() => props.project.path);
@@ -67,7 +64,7 @@ export function ProjectPage(props: {
   const foundSessions = computed(() =>
     sessions().filter((s) => match(s.title || t("session.untitled"))),
   );
-  const foundPast = computed(() => past().filter((p) => match(p.title || t("session.untitled"))));
+  const foundPast = computed(() => filterPast(past(), query(), t("session.untitled")));
   const name = () => props.project.path.split(/[\\/]/).filter(Boolean).at(-1) || props.project.path;
   const folder = () =>
     props.project.path.slice(0, Math.max(props.project.path.search(/[\\/][^\\/]*$/), 0)) ||
@@ -117,7 +114,6 @@ export function ProjectPage(props: {
           onValueChange={(event) => {
             const value = event.value.slice(0, 256);
             search.set(value);
-            pastLimit.set(30);
             props.onSearch?.(value);
           }}
           placeholder={sharedText("search.placeholder")}
@@ -135,56 +131,15 @@ export function ProjectPage(props: {
         </If>
         <If when={foundPast().length > 0}>
           <AgentAppProjectSection title={sharedText("past.title")}>
-            <ItemGroup>
-              <Each of={foundPast().slice(0, pastLimit())} key={(p) => p.id}>
-                {(entry) => (
-                  <Item
-                    pressable={!!(props.onPast && !props.pastBusy)}
-                    size="compact"
-                    onPress={
-                      props.onPast && !props.pastBusy ? () => props.onPast?.(entry()) : undefined
-                    }
-                  >
-                    <ItemContent>
-                      <ItemTitle text={entry().title || t("session.untitled")} />
-                      <ItemDescription>
-                        {[
-                          entry().branch ||
-                            (entry().checkout
-                              ? entry().cwd.split(/[\\/]/).filter(Boolean).at(-1)
-                              : ""),
-                          entry().removed
-                            ? sharedText(entry().checkout ? "removed.worktree" : "removed.title")
-                            : "",
-                          entry().updatedMs
-                            ? new Date(Number(entry().updatedMs)).toLocaleString()
-                            : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </ItemDescription>
-                    </ItemContent>
-                    <If when={entry().native && props.onForkPast}>
-                      <ItemActions>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={props.pastBusy}
-                          onPress={() => props.onForkPast?.(entry())}
-                        >
-                          {sharedText("past.fork")}
-                        </Button>
-                      </ItemActions>
-                    </If>
-                  </Item>
-                )}
-              </Each>
-            </ItemGroup>
-            <If when={foundPast().length > pastLimit()}>
-              <Button variant="ghost" onPress={() => pastLimit.set(pastLimit() + 30)}>
-                Show more history
-              </Button>
-            </If>
+            <PastList
+              entries={foundPast()}
+              resetKey={query()}
+              busy={props.pastBusy}
+              unarchivingIds={props.unarchivingIds}
+              onOpen={props.onPast}
+              onUnarchive={props.onUnarchivePast}
+              onFork={props.onForkPast}
+            />
           </AgentAppProjectSection>
         </If>
         <PageMentions

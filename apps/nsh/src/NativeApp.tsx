@@ -1,5 +1,5 @@
 import { Uncertain } from "@openvandra/keywire/state";
-import { newId, ProviderKind, type Session, SessionState } from "@vandra/app";
+import { newId, type PastSession, ProviderKind, type Session, SessionState } from "@vandra/app";
 import {
   AgentApp,
   AgentAppAreaSidebar,
@@ -60,6 +60,13 @@ import { currentWindow } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { LanDiscovery, QrScanner } from "vandra-mobile";
 import { AddProject } from "./AddProject.tsx";
+import {
+  ArchiveView,
+  ProjectRestoreError,
+  removeRestoreFailure,
+  unarchivePastEntry,
+  upsertRestoreFailure,
+} from "./ArchiveView.tsx";
 import { type AreaSection, areaNavigation, areaRows } from "./area-navigation.ts";
 import { BridgeAccounts } from "./BridgeAccounts.tsx";
 import { BrowserPage } from "./BrowserPage.tsx";
@@ -67,6 +74,7 @@ import { DoodleBox } from "./brand/Doodle.tsx";
 import { FirstLaunchBrand } from "./brand/FirstLaunchBrand.tsx";
 import { BrandMark } from "./brand/index.ts";
 import { Conversation } from "./Conversation.tsx";
+import { withArchived } from "./client/archived-sessions.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { isPhone } from "./client/device-os.ts";
 import type { PcmCapture } from "./client/dictation.ts";
@@ -160,6 +168,7 @@ import { sharedText, t } from "./views/messages.ts";
 import { NetworkPage } from "./views/NetworkPage.tsx";
 import { OpenTranscriptImage } from "./views/OpenTranscriptImage.ts";
 import { OwnConfigurations } from "./views/OwnConfigurations.tsx";
+import type { ProjectRestoreFailure } from "./views/PastList.tsx";
 import { projectDetail } from "./views/ProjectDetail.tsx";
 import { ProviderEditor } from "./views/ProviderEditor.tsx";
 import { pt } from "./views/pluginMessages.ts";
@@ -219,6 +228,8 @@ function pageWriteOps(page: Page, section: NetworkSettingsPage): readonly string
       return ["device.rename", "device.keep", "device.revoke"];
     case "defaults":
       return ["childDefaults.save", "project.setChildDefaults"];
+    case "archive":
+      return ["session.unarchive"];
     default:
       return [];
   }
@@ -229,6 +240,7 @@ const settingPages = new Set<Page>([
   "network",
   "network-settings",
   "pair-device",
+  "archive",
   "exits",
   "voice",
   "project",
@@ -707,6 +719,7 @@ export function NativeApp(props: {
       networkPage: networkSection(),
       nodeName: state().nodeName,
       nodeOS: state().nodeOS,
+      archivedCount: state().sessions.filter((s) => s.unlisted && !s.nativeTerminal).length,
       onPage: showPage,
       onNetwork: showNetwork,
     });
@@ -1646,13 +1659,109 @@ export function NativeApp(props: {
     if (homeQuery().trim()) return props.client.machineSearch.hold();
   });
   const homePast = () => homeHistory().get(state().nodeId) ?? [];
+  const homeMergedPast = () => withArchived(homePast(), state().sessions);
+  const homeUnarchiving = signal<ReadonlySet<string>>(new Set());
+  const homeRestoreFailures = signal<readonly ProjectRestoreFailure[]>([]);
+  const homeRetryingRestoreIds = signal<ReadonlySet<string>>(new Set());
+  const visibleHomeRestoreFailures = computed(() =>
+    homeRestoreFailures().filter((failure) => failure.nodeId === state().nodeId),
+  );
+  const openHomePast = (entry: PastSession, fork = false) => {
+    if (entry.session && !fork) return openSession(entry.session);
+    const originNode = state().nodeId;
+    void openMade(props.client.projectSettings.openPast(entry, fork), (id) => {
+      if (!disposed && props.client.snapshot.nodeId === originNode) openSession(id);
+    }).catch((cause) => {
+      if (!disposed && props.client.snapshot.nodeId === originNode)
+        error.set(commandMessage(cause));
+    });
+  };
+  const unarchiveHomePast = (entry: PastSession) => {
+    const id = entry.session;
+    if (!id || !state().connected || homeUnarchiving().has(id)) return;
+    const originNode = state().nodeId;
+    const projects = state().projects;
+    const next = new Set(homeUnarchiving());
+    next.add(id);
+    homeUnarchiving.set(next);
+    void unarchivePastEntry({
+      client: props.client,
+      entry,
+      nodeId: originNode,
+      projects,
+      onOpenSession: (sessionId) => {
+        if (!disposed && props.client.snapshot.nodeId === originNode) openSession(sessionId);
+      },
+    })
+      .catch((cause) => {
+        if (disposed) return;
+        if (cause instanceof ProjectRestoreError) {
+          homeRestoreFailures.set(
+            upsertRestoreFailure(homeRestoreFailures(), {
+              nodeId: originNode,
+              path: cause.path,
+              sessionId: cause.sessionId,
+              message: cause.causeMessage,
+            }),
+          );
+        } else if (props.client.snapshot.nodeId === originNode) {
+          error.set(commandMessage(cause));
+        }
+      })
+      .finally(() => {
+        if (disposed) return;
+        const done = new Set(homeUnarchiving());
+        done.delete(id);
+        homeUnarchiving.set(done);
+      });
+  };
+  const retryHomeRestore = (failed: ProjectRestoreFailure) => {
+    const key = `${failed.nodeId}:${failed.sessionId}`;
+    if (!state().connected || homeRetryingRestoreIds().has(key)) return;
+    const next = new Set(homeRetryingRestoreIds());
+    next.add(key);
+    homeRetryingRestoreIds.set(next);
+    void props.client
+      .addProject(failed.path, failed.nodeId)
+      .then(() => {
+        if (!disposed) homeRestoreFailures.set(removeRestoreFailure(homeRestoreFailures(), failed));
+      })
+      .catch((cause) => {
+        if (!disposed) {
+          homeRestoreFailures.set(
+            upsertRestoreFailure(homeRestoreFailures(), {
+              ...failed,
+              message: cause instanceof Error ? cause.message : String(cause),
+            }),
+          );
+        }
+      })
+      .finally(() => {
+        if (disposed) return;
+        const done = new Set(homeRetryingRestoreIds());
+        done.delete(key);
+        homeRetryingRestoreIds.set(done);
+      });
+  };
   const home = () => (
     <HomePage
       state={state()}
       network={networkStore()}
+      history={homePast()}
+      restoreFailures={visibleHomeRestoreFailures()}
+      retryingRestoreIds={homeRetryingRestoreIds()}
+      onRetryRestore={state().connected ? retryHomeRestore : undefined}
+      onDismissRestoreFailure={(failure) =>
+        homeRestoreFailures.set(removeRestoreFailure(homeRestoreFailures(), failure))
+      }
+      unarchivingIds={homeUnarchiving()}
+      onPast={(entry) => openHomePast(entry)}
+      onUnarchivePast={state().connected ? unarchiveHomePast : undefined}
+      onForkPast={state().connected ? (entry) => openHomePast(entry, true) : undefined}
+      onArchive={() => showPage("archive")}
       mentions={
         homeQuery().trim()
-          ? homeMentions.found(homeQuery(), state().sessions, homePast())
+          ? homeMentions.found(homeQuery(), state().sessions, homeMergedPast())
           : undefined
       }
       onSearch={(text) => {
@@ -1662,16 +1771,8 @@ export function NativeApp(props: {
       onOpenMention={(mention) => {
         const target = mention.target;
         if ("session" in target) return openSession(target.session);
-        const entry = homePast().find((p) => p.id === target.past);
-        if (entry) {
-          const originNode = state().nodeId;
-          void openMade(props.client.projectSettings.openPast(entry), (id) => {
-            if (!disposed && props.client.snapshot.nodeId === originNode) openSession(id);
-          }).catch((cause) => {
-            if (!disposed && props.client.snapshot.nodeId === originNode)
-              error.set(commandMessage(cause));
-          });
-        }
+        const entry = homeMergedPast().find((p) => p.id === target.past);
+        if (entry) openHomePast(entry);
       }}
       composer={homeComposer()}
       onSession={openSession}
@@ -2762,8 +2863,10 @@ export function NativeApp(props: {
               )}
             >
               <AgentAppHeader
-                // The settings' own title row has the button for its list.
-                sidebarButton={bar.present() && !!areaSidebar() && page() !== "settings"}
+                // Settings and Archive render the sidebar button in their own title rows.
+                sidebarButton={
+                  bar.present() && !!areaSidebar() && page() !== "settings" && page() !== "archive"
+                }
                 project={currentProject()}
                 projectLink={platform.idiom !== "phone" && !!currentProject()}
                 // On phone web names the project in muted text under the title.
@@ -2954,6 +3057,7 @@ export function NativeApp(props: {
                 when={[
                   "machines",
                   "settings",
+                  "archive",
                   "usage",
                   "search",
                   "devices",
@@ -3097,6 +3201,16 @@ export function NativeApp(props: {
                         client={props.client}
                         state={state()}
                         path={place().path}
+                        unarchivingIds={homeUnarchiving()}
+                        restoreFailures={visibleHomeRestoreFailures()}
+                        retryingRestoreIds={homeRetryingRestoreIds()}
+                        onUnarchive={unarchiveHomePast}
+                        onRetryRestore={state().connected ? retryHomeRestore : undefined}
+                        onDismissRestoreFailure={(failure) =>
+                          homeRestoreFailures.set(
+                            removeRestoreFailure(homeRestoreFailures(), failure),
+                          )
+                        }
                         onSession={openSession}
                         onStart={startDraft}
                         onDefaults={() => {
@@ -3231,6 +3345,26 @@ export function NativeApp(props: {
                     onOpenChildDefaults={() => showPage("defaults")}
                     onOpenJoining={() => showNetwork("joining")}
                     onOpenMachine={() => showPage("machine")}
+                  />
+                </If>
+                <If when={page() === "archive"}>
+                  <ArchiveView
+                    client={props.client}
+                    state={state()}
+                    unarchivingIds={homeUnarchiving()}
+                    restoreFailures={visibleHomeRestoreFailures()}
+                    retryingRestoreIds={homeRetryingRestoreIds()}
+                    onUnarchive={unarchiveHomePast}
+                    onRetryRestore={state().connected ? retryHomeRestore : undefined}
+                    onDismissRestoreFailure={(failure) =>
+                      homeRestoreFailures.set(removeRestoreFailure(homeRestoreFailures(), failure))
+                    }
+                    onList={bar.present() && listOver() ? () => listSheet.set(true) : undefined}
+                    onNode={(id) => {
+                      void toNode(id, readerMoved());
+                    }}
+                    onSession={openSession}
+                    onProject={(path) => showPage("project", path)}
                   />
                 </If>
                 <If when={page() === "settings"}>

@@ -420,7 +420,18 @@ test("renameSession, addProject, and fork reject stale originNode after switchin
     }
     expect(forkErr).toContain("Node changed");
 
+    let unarchiveErr = "";
+    try {
+      await client.unarchiveSession("sess-a", nodeA.keyHex);
+    } catch (e) {
+      unarchiveErr = String(e);
+    }
+    expect(unarchiveErr).toContain("Node changed");
+
     expect(nodeB.commands.length).toBe(0);
+
+    await client.unarchiveSession("sess-b", nodeB.keyHex);
+    expect(nodeB.commands.map((c) => c.name)).toEqual(["session.unarchive"]);
   } finally {
     await client.close();
     cluster.restore();

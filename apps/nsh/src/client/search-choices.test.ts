@@ -74,3 +74,30 @@ test("a typed path no project here has is a folder to add here", () => {
   // Another machine's project at the path is not here's.
   expect(shown("/code/orchard").path).toBe("/code/orchard");
 });
+
+test("archived-only project directories omitted from agent history still appear in search", () => {
+  const input: SearchMachine[] = [
+    {
+      key: here,
+      name: "linux-box",
+      projects: [create(ProjectSchema, { path: "/work/removed-repo", hidden: true })],
+      sessions: [
+        create(SessionSchema, {
+          id: "s-archived",
+          agent: "agy-acp",
+          native: "nat-1",
+          cwd: "/work/removed-repo",
+          title: "Archived work",
+          stoppedMs: 50n,
+          unlisted: true,
+        }),
+      ],
+      history: [],
+    },
+  ];
+  const found = workspaceFound(input, here, "removed-repo", "Untitled conversation");
+  expect(found.machines).toHaveLength(1);
+  expect(found.machines[0]!.projects.map((p) => [p.path, p.listed, p.active])).toEqual([
+    ["/work/removed-repo", false, 50],
+  ]);
+});

@@ -2,6 +2,7 @@ import type { AppAreaItem, AppAreaSection } from "agentui/native";
 import type { JSX } from "nsh";
 import type { NetworkPage } from "./client/network-settings.ts";
 import type { Page } from "./client/page-history.ts";
+import { t } from "./views/messages.ts";
 
 export type AreaSection = {
   label?: string;
@@ -34,11 +35,12 @@ export function areaNavigation(props: {
   networkPage: NetworkPage;
   nodeName: string;
   nodeOS?: string;
+  archivedCount?: number;
   onPage: (page: Exclude<Page, "new">) => void;
   onNetwork: (page: NetworkPage) => void;
 }): { title: string; sections: AreaSection[] } | undefined {
   const settings =
-    ["settings", "voice", "defaults", "exits"].includes(props.page) ||
+    ["settings", "archive", "voice", "defaults", "exits"].includes(props.page) ||
     (props.page === "network-settings" && props.networkPage === "updates");
   if (settings)
     return {
@@ -53,6 +55,14 @@ export function areaNavigation(props: {
               icon: "SlidersHorizontal",
               current: props.page === "settings",
               onSelect: () => props.onPage("settings"),
+            },
+            {
+              id: "archive",
+              label: t("archive.title"),
+              icon: "Clock01",
+              current: props.page === "archive",
+              count: props.archivedCount || undefined,
+              onSelect: () => props.onPage("archive"),
             },
             {
               id: "updates",

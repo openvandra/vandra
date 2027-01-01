@@ -9,6 +9,7 @@ export type Page =
   | "network-settings"
   | "pair-device"
   | "settings"
+  | "archive"
   | "exits"
   | "voice"
   | "project"

@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ProjectSchema } from "@vandra/app";
+import { type PastSession, ProjectSchema } from "@vandra/app";
 import {
   AgentAppDock,
   Button,
@@ -10,10 +10,12 @@ import {
   MessageError,
 } from "agentui/native";
 import { cleanup, computed, effect, signal, View } from "nsh";
+import { archiveProjectionKey, pastInProject, withArchived } from "./client/archived-sessions.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { openMade } from "./notifications.ts";
 import { ProjectComposer } from "./ProjectComposer.tsx";
 import { pageMentions } from "./pageMentions.ts";
+import { ProjectRestoreBanners, type ProjectRestoreFailure } from "./views/PastList.tsx";
 import { ProjectPage } from "./views/ProjectPage.tsx";
 import { ScratchPlace } from "./views/ScratchPlace.tsx";
 import { byProject, money } from "./views/usage.ts";
@@ -24,6 +26,12 @@ export function ProjectDetails(props: {
   client: NativeClient;
   state: Snapshot;
   path: string;
+  unarchivingIds?: ReadonlySet<string>;
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
+  onUnarchive?: (entry: PastSession) => void;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
   onSession: (id: string) => void;
   onStart: (path?: string) => void;
   onDefaults: () => void;
@@ -59,16 +67,46 @@ export function ProjectDetails(props: {
   cleanup(() => manager.select(false));
   const checkout = () =>
     held().worktrees?.checkouts.find((entry) => entry.path === checkoutPath() && !entry.gone);
-  const history = computed(() => held().history);
-  const unlisted = computed((previous: ReadonlySet<string> | undefined) => {
-    const ids = props.state.sessions.filter((session) => session.unlisted).map(({ id }) => id);
-    return previous?.size === ids.length && ids.every((id) => previous.has(id))
-      ? previous
-      : new Set(ids);
-  });
-  const past = computed(() =>
-    history().filter((entry) => !entry.session || unlisted().has(entry.session)),
+  // Keep mergedHistory and past stable across active-turn streaming updates on
+  // unrelated listed sessions so large histories are not rebuilt and re-sorted.
+  const archiveInputs = computed(
+    (
+      previous:
+        | {
+            key: string;
+            history: typeof held extends () => infer H
+              ? H extends { history: infer L }
+                ? L
+                : never
+              : never;
+            path: string;
+            merged: ReturnType<typeof withArchived>;
+            past: ReturnType<typeof pastInProject>;
+          }
+        | undefined,
+    ) => {
+      const history = held().history;
+      const path = props.path;
+      const key = archiveProjectionKey(history, props.state.sessions);
+      if (
+        previous &&
+        previous.history === history &&
+        previous.path === path &&
+        previous.key === key
+      )
+        return previous;
+      return {
+        key,
+        history,
+        path,
+        merged: withArchived(history, props.state.sessions),
+        past: pastInProject(history, props.state.sessions, path),
+      };
+    },
   );
+  const mergedHistory = () => archiveInputs().merged;
+  const past = () => archiveInputs().past;
+  const projectRecord = () => props.state.projects.find((entry) => entry.path === props.path);
   const spent = computed(() => {
     if (!props.state.hours) return undefined;
     const total = byProject(props.state.hours, 0, new Set<string>()).find(
@@ -81,6 +119,9 @@ export function ProjectDetails(props: {
     void work.catch((cause) => error.set(String(cause)));
   };
   const open = (made: Promise<string | undefined>) => run(openMade(made, props.onSession));
+  const visibleRestoreFailures = computed(() =>
+    (props.restoreFailures ?? []).filter((failure) => failure.path === props.path),
+  );
   const connected = () => props.state.connected;
   const available = connected;
   const missing = () => checkoutPath() !== props.path && !checkout();
@@ -128,6 +169,15 @@ export function ProjectDetails(props: {
       <If when={error() || held().error}>
         <MessageError title="Project" description={error() || held().error} />
       </If>
+      <If when={visibleRestoreFailures().length > 0}>
+        <ProjectRestoreBanners
+          failures={visibleRestoreFailures()}
+          retryingIds={props.retryingRestoreIds}
+          onRetry={available() ? props.onRetryRestore : undefined}
+          onOpenSession={props.onSession}
+          onDismiss={props.onDismissRestoreFailure}
+        />
+      </If>
       <If when={held().error && available()}>
         <Button variant="outline" onPress={() => run(manager.refresh())}>
           Retry checkouts
@@ -163,22 +213,21 @@ export function ProjectDetails(props: {
         </Button>
       </If>
       <ProjectPage
-        project={
-          props.state.projects.find((entry) => entry.path === props.path) ??
-          create(ProjectSchema, { path: props.path })
-        }
+        project={projectRecord() ?? create(ProjectSchema, { path: props.path })}
         synced={props.state.connected}
         sessions={props.state.sessions}
         requests={props.state.requests}
         past={past()}
         onPast={available() ? (entry) => open(manager.openPast(entry)) : undefined}
+        onUnarchivePast={available() ? props.onUnarchive : undefined}
+        unarchivingIds={props.unarchivingIds}
         pastBusy={[...held().commands.values()].some(
           (command) =>
             command.operation === "open" &&
             (command.phase === "pending" || command.phase === "uncertain"),
         )}
         onForkPast={available() ? (entry) => open(manager.openPast(entry, true)) : undefined}
-        mentions={mentions.found(searched(), props.state.sessions, held().history)}
+        mentions={mentions.found(searched(), props.state.sessions, mergedHistory())}
         onSearch={(text) => {
           searched.set(text);
           mentions.search(text);
@@ -186,7 +235,7 @@ export function ProjectDetails(props: {
         onOpenMention={(mention) => {
           const target = mention.target;
           if ("session" in target) return props.onSession(target.session);
-          const entry = held().history.find((p) => p.id === target.past);
+          const entry = mergedHistory().find((p) => p.id === target.past);
           if (entry && available()) open(manager.openPast(entry));
         }}
         usage={props.state.usage}
@@ -195,7 +244,9 @@ export function ProjectDetails(props: {
         machine={props.state.nodeName}
         onSession={props.onSession}
         onRemove={
-          connected() && !blocked(props.path) ? (path) => run(manager.remove(path)) : undefined
+          connected() && !blocked(props.path) && projectRecord() && !projectRecord()?.hidden
+            ? (path) => run(manager.remove(path))
+            : undefined
         }
         defaults={
           <Button variant="ghost" onPress={props.onDefaults}>

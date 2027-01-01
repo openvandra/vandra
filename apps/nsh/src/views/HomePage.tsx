@@ -1,3 +1,4 @@
+import type { PastSession } from "@vandra/app";
 import {
   AgentAppPage,
   AgentAppProjectSection,
@@ -13,6 +14,13 @@ import {
   Text,
 } from "agentui/native";
 import { batch, computed, effect, type JSX, platform, Scroll, signal, View } from "nsh";
+import {
+  type ArchivedProjectGroup,
+  archivedAtHome,
+  archivedInRemovedProjects,
+  filterArchivedProjectGroups,
+  filterPast,
+} from "../client/archived-sessions.ts";
 import type { Snapshot } from "../client/client.ts";
 import type { NetworkStore } from "../client/network-store.ts";
 import { nodeConnection } from "../client/node-connection.ts";
@@ -34,9 +42,124 @@ import { homeSessions, keepOrder } from "./homeSessions.ts";
 import { sharedText, t } from "./messages.ts";
 import { NodeIcon } from "./NodeIcon.tsx";
 import { type PageMention, PageMentions, type PageMentionsAnswer } from "./PageMentions.tsx";
+import { PastList, ProjectRestoreBanners, type ProjectRestoreFailure } from "./PastList.tsx";
 import { IndexedProjectLines, ProjectLines } from "./ProjectLines.tsx";
 
 const INITIAL_HOME_ROWS = 30;
+const INITIAL_REMOVED_PROJECT_GROUPS = 10;
+
+function HomeArchivedSections(props: {
+  noProject: readonly PastSession[];
+  removedProjects: readonly ArchivedProjectGroup[];
+  resetKey: string;
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
+  onOpenRestoredSession?: (sessionId: string) => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
+  unarchivingIds?: ReadonlySet<string>;
+  onPast?: (entry: PastSession) => void;
+  onUnarchivePast?: (entry: PastSession) => void;
+  onForkPast?: (entry: PastSession) => void;
+  onProject: (path: string) => void;
+  onArchive?: () => void;
+}) {
+  const groupLimit = signal(INITIAL_REMOVED_PROJECT_GROUPS);
+  let lastReset = props.resetKey;
+  effect(() => {
+    const next = props.resetKey;
+    if (next === lastReset) return;
+    lastReset = next;
+    groupLimit.set(INITIAL_REMOVED_PROJECT_GROUPS);
+  });
+  return (
+    <>
+      <If when={(props.restoreFailures?.length ?? 0) > 0}>
+        <ProjectRestoreBanners
+          failures={props.restoreFailures ?? []}
+          retryingIds={props.retryingRestoreIds}
+          onRetry={props.onRetryRestore}
+          onOpenSession={props.onOpenRestoredSession}
+          onDismiss={props.onDismissRestoreFailure}
+        />
+      </If>
+      <If when={props.noProject.length > 0}>
+        <AgentAppProjectSection
+          title={t("past.homeTitle")}
+          action={
+            props.onArchive ? (
+              <Button variant="ghost" size="xs" onPress={props.onArchive}>
+                {t("archive.title")}
+              </Button>
+            ) : undefined
+          }
+        >
+          <PastList
+            entries={props.noProject}
+            resetKey={props.resetKey}
+            unarchivingIds={props.unarchivingIds}
+            onOpen={props.onPast}
+            onUnarchive={props.onUnarchivePast}
+            onFork={props.onForkPast}
+          />
+        </AgentAppProjectSection>
+      </If>
+      <If when={props.removedProjects.length > 0}>
+        <AgentAppProjectSection
+          title={t("past.removedProjectsTitle")}
+          action={
+            props.onArchive && props.noProject.length === 0 ? (
+              <Button variant="ghost" size="xs" onPress={props.onArchive}>
+                {t("archive.title")}
+              </Button>
+            ) : undefined
+          }
+        >
+          <Each of={props.removedProjects.slice(0, groupLimit())} key={(group) => group.path}>
+            {(group) => (
+              <View class="gap-1">
+                <View class="flex-row items-center justify-between gap-2">
+                  <View class="flex-1 min-w-0 flex-row items-center gap-1.5">
+                    <Icon name="Folder01" tone="muted" />
+                    <Text size="xs" class="shrink-0 font-medium">
+                      {group().name}
+                    </Text>
+                    <Text size="xs" tone="muted" class="flex-1 truncate">
+                      {group().path}
+                    </Text>
+                  </View>
+                  <If when={!group().removed}>
+                    <Button variant="ghost" size="xs" onPress={() => props.onProject(group().path)}>
+                      {t("past.openProject")}
+                    </Button>
+                  </If>
+                </View>
+                <PastList
+                  entries={group().entries}
+                  pageSize={10}
+                  resetKey={props.resetKey}
+                  unarchivingIds={props.unarchivingIds}
+                  onOpen={props.onPast}
+                  onUnarchive={props.onUnarchivePast}
+                  onFork={props.onForkPast}
+                />
+              </View>
+            )}
+          </Each>
+          <If when={props.removedProjects.length > groupLimit()}>
+            <Button
+              variant="ghost"
+              size="xs"
+              onPress={() => groupLimit.set(groupLimit() + INITIAL_REMOVED_PROJECT_GROUPS)}
+            >
+              {t("past.showMore")}
+            </Button>
+          </If>
+        </AgentAppProjectSection>
+      </If>
+    </>
+  );
+}
 
 function MachineTabs(props: {
   value: string;
@@ -104,6 +227,16 @@ function StoreHomePage(props: {
   onProject: (path: string) => void;
   onAddProject: () => void;
   projectMenu: (project: HomeProject) => JSX.Element;
+  history?: readonly PastSession[];
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
+  unarchivingIds?: ReadonlySet<string>;
+  onPast?: (entry: PastSession) => void;
+  onUnarchivePast?: (entry: PastSession) => void;
+  onForkPast?: (entry: PastSession) => void;
+  onArchive?: () => void;
   mentions?: PageMentionsAnswer;
   onSearch?: (query: string) => void;
   onOpenMention?: (mention: PageMention) => void;
@@ -141,7 +274,9 @@ function StoreHomePage(props: {
   const looseLimit = signal(INITIAL_HOME_ROWS);
   const pressingLimit = signal(INITIAL_HOME_ROWS);
   const filterRevision = signal(0);
+  const archiveRevision = signal(0);
   let revision = 0;
+  let archiveVersion = 0;
   effect(() => {
     const q = query().trim();
     projectLimit.set(INITIAL_HOME_ROWS);
@@ -214,6 +349,44 @@ function StoreHomePage(props: {
       paths = platform.os === "android" ? keepOrder(paths, next) : next;
       projectIds.set(paths);
     });
+    const unlistedIds = new Set<string>();
+    for (const session of node.sessions.entries.values()) {
+      if (session.unlisted) unlistedIds.add(session.id);
+    }
+    const listedProjectPaths = new Set<string>();
+    for (const project of node.projects.entries.values()) {
+      if (!project.hidden) listedProjectPaths.add(project.path);
+    }
+    archiveRevision.set(++archiveVersion);
+    // Only recompute archived sections when an archived session or project
+    // visibility changes, keeping active-turn streaming O(1).
+    const u10 = node.sessions.watchChangedIds((ids) => {
+      let changed = false;
+      for (const id of ids) {
+        const session = node.sessions.get(id);
+        const nowUnlisted = Boolean(session?.unlisted);
+        const wasUnlisted = unlistedIds.has(id);
+        if (nowUnlisted || wasUnlisted) {
+          if (nowUnlisted) unlistedIds.add(id);
+          else unlistedIds.delete(id);
+          changed = true;
+        }
+      }
+      if (changed) archiveRevision.set(++archiveVersion);
+    });
+    const u11 = node.projects.watchChangedIds((projectPaths) => {
+      let changed = false;
+      for (const path of projectPaths) {
+        const project = node.projects.get(path);
+        const nowListed = Boolean(project && !project.hidden);
+        if (nowListed !== listedProjectPaths.has(path)) {
+          if (nowListed) listedProjectPaths.add(path);
+          else listedProjectPaths.delete(path);
+          changed = true;
+        }
+      }
+      if (changed) archiveRevision.set(++archiveVersion);
+    });
     return () => {
       u1();
       u2();
@@ -224,6 +397,8 @@ function StoreHomePage(props: {
       u7();
       u8();
       u9();
+      u10();
+      u11();
     };
   });
 
@@ -267,6 +442,25 @@ function StoreHomePage(props: {
     }
     return out;
   });
+  const noProjectArchived = computed(() => {
+    archiveRevision();
+    const node = activeNode();
+    return node ? archivedAtHome(props.history ?? [], node.sessions.list) : [];
+  });
+  const removedProjectArchived = computed(() => {
+    archiveRevision();
+    const node = activeNode();
+    return node
+      ? archivedInRemovedProjects(props.history ?? [], node.sessions.list, node.projects.list)
+      : [];
+  });
+  const shownNoProjectArchived = computed(() =>
+    filterPast(noProjectArchived(), query(), t("session.untitled")),
+  );
+  const shownRemovedProjectArchived = computed(() =>
+    filterArchivedProjectGroups(removedProjectArchived(), query(), t("session.untitled")),
+  );
+  const archiveResetKey = computed(() => `${activeNode()?.key ?? ""}\0${query().trim()}`);
   const projectName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
 
   return (
@@ -426,10 +620,32 @@ function StoreHomePage(props: {
           </If>
         </AgentAppProjectSection>
       </If>
+      <HomeArchivedSections
+        noProject={shownNoProjectArchived()}
+        removedProjects={shownRemovedProjectArchived()}
+        resetKey={archiveResetKey()}
+        restoreFailures={props.restoreFailures}
+        retryingRestoreIds={props.retryingRestoreIds}
+        onRetryRestore={props.onRetryRestore}
+        onOpenRestoredSession={props.onSession}
+        onDismissRestoreFailure={props.onDismissRestoreFailure}
+        unarchivingIds={props.unarchivingIds}
+        onPast={props.onPast}
+        onUnarchivePast={props.onUnarchivePast}
+        onForkPast={props.onForkPast}
+        onProject={props.onProject}
+        onArchive={props.onArchive}
+      />
       <PageMentions
         query={query()}
         mentions={props.mentions}
-        titles={shownPressing().length + shownProjects().length + shownLoose().length}
+        titles={
+          shownPressing().length +
+          shownProjects().length +
+          shownLoose().length +
+          shownNoProjectArchived().length +
+          shownRemovedProjectArchived().length
+        }
         onOpen={props.onOpenMention}
       />
     </AgentAppPage>
@@ -445,6 +661,16 @@ function SnapshotHomePage(props: {
   onProject: (path: string) => void;
   onAddProject: () => void;
   projectMenu: (project: HomeProject) => JSX.Element;
+  history?: readonly PastSession[];
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
+  unarchivingIds?: ReadonlySet<string>;
+  onPast?: (entry: PastSession) => void;
+  onUnarchivePast?: (entry: PastSession) => void;
+  onForkPast?: (entry: PastSession) => void;
+  onArchive?: () => void;
   mentions?: PageMentionsAnswer;
   onSearch?: (query: string) => void;
   onOpenMention?: (mention: PageMention) => void;
@@ -500,6 +726,17 @@ function SnapshotHomePage(props: {
   const projects = computed((previous: HomeProject[] | undefined) =>
     reuse(previous, homeProjects(saved(), rows(), query())),
   );
+  const shownNoProjectArchived = computed(() =>
+    filterPast(archivedAtHome(props.history ?? [], sessions()), query(), t("session.untitled")),
+  );
+  const shownRemovedProjectArchived = computed(() =>
+    filterArchivedProjectGroups(
+      archivedInRemovedProjects(props.history ?? [], sessions(), saved()),
+      query(),
+      t("session.untitled"),
+    ),
+  );
+  const archiveResetKey = computed(() => `${props.state.nodeId}\0${query().trim()}`);
   const projectName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
   return (
     <AgentAppPage
@@ -657,10 +894,32 @@ function SnapshotHomePage(props: {
           Show more
         </Button>
       </If>
+      <HomeArchivedSections
+        noProject={shownNoProjectArchived()}
+        removedProjects={shownRemovedProjectArchived()}
+        resetKey={archiveResetKey()}
+        restoreFailures={props.restoreFailures}
+        retryingRestoreIds={props.retryingRestoreIds}
+        onRetryRestore={props.onRetryRestore}
+        onOpenRestoredSession={props.onSession}
+        onDismissRestoreFailure={props.onDismissRestoreFailure}
+        unarchivingIds={props.unarchivingIds}
+        onPast={props.onPast}
+        onUnarchivePast={props.onUnarchivePast}
+        onForkPast={props.onForkPast}
+        onProject={props.onProject}
+        onArchive={props.onArchive}
+      />
       <PageMentions
         query={query()}
         mentions={props.mentions}
-        titles={pressing().length + projects().length + loose().length}
+        titles={
+          pressing().length +
+          projects().length +
+          loose().length +
+          shownNoProjectArchived().length +
+          shownRemovedProjectArchived().length
+        }
         onOpen={props.onOpenMention}
       />
     </AgentAppPage>
@@ -678,6 +937,16 @@ export function HomePage(props: {
   onProject: (path: string) => void;
   onAddProject: () => void;
   projectMenu: (project: HomeProject) => JSX.Element;
+  history?: readonly PastSession[];
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
+  unarchivingIds?: ReadonlySet<string>;
+  onPast?: (entry: PastSession) => void;
+  onUnarchivePast?: (entry: PastSession) => void;
+  onForkPast?: (entry: PastSession) => void;
+  onArchive?: () => void;
   // mentions are what was said on this machine that mentions the search.
   mentions?: PageMentionsAnswer;
   onSearch?: (query: string) => void;
@@ -696,6 +965,16 @@ export function HomePage(props: {
           onProject={props.onProject}
           onAddProject={props.onAddProject}
           projectMenu={props.projectMenu}
+          history={props.history}
+          restoreFailures={props.restoreFailures}
+          retryingRestoreIds={props.retryingRestoreIds}
+          onRetryRestore={props.onRetryRestore}
+          onDismissRestoreFailure={props.onDismissRestoreFailure}
+          unarchivingIds={props.unarchivingIds}
+          onPast={props.onPast}
+          onUnarchivePast={props.onUnarchivePast}
+          onForkPast={props.onForkPast}
+          onArchive={props.onArchive}
           mentions={props.mentions}
           onSearch={props.onSearch}
           onOpenMention={props.onOpenMention}
@@ -712,6 +991,16 @@ export function HomePage(props: {
         onProject={props.onProject}
         onAddProject={props.onAddProject}
         projectMenu={props.projectMenu}
+        history={props.history}
+        restoreFailures={props.restoreFailures}
+        retryingRestoreIds={props.retryingRestoreIds}
+        onRetryRestore={props.onRetryRestore}
+        onDismissRestoreFailure={props.onDismissRestoreFailure}
+        unarchivingIds={props.unarchivingIds}
+        onPast={props.onPast}
+        onUnarchivePast={props.onUnarchivePast}
+        onForkPast={props.onForkPast}
+        onArchive={props.onArchive}
         mentions={props.mentions}
         onSearch={props.onSearch}
         onOpenMention={props.onOpenMention}
