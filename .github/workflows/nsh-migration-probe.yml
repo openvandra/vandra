@@ -23,7 +23,7 @@ jobs:
         run: |
           curl -fSL --retry 3 https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz -o darwin-go.tar.gz
           echo 'fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  darwin-go.tar.gz' | sha256sum -c -
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "26"
           package-manager-cache: false
@@ -273,7 +273,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "26"
           package-manager-cache: false
