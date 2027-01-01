@@ -38,7 +38,7 @@ import {
   reloadPreferences,
 } from "./preferences.ts";
 import { type ComposerWork, sendBlocked } from "./send-blocked.ts";
-import { draftPermissionIssue } from "./shared/defaultPermission.ts";
+import { draftPermissionIssue, resolveUnifiedPermission } from "./shared/defaultPermission.ts";
 import { type DraftChoices, draftAccountIssue } from "./shared/draftChoices.ts";
 import { UploadLine, uploadLine } from "./UploadLine.tsx";
 import { AgentModelPicker } from "./views/AgentModelPicker.tsx";
@@ -372,6 +372,17 @@ export function ProjectComposer(props: {
             !agent.permissions.some((level) => level.id === settings.permission)
           )
             throw new Error(t("draft.destinationChanged"));
+          if (!hasExplicitPermission) {
+            const resolved = resolveUnifiedPermission(agent, defaultPermissionPreference());
+            if (resolved.kind === "matched" && resolved.id !== settings.permission)
+              throw new Error(t("draft.destinationChanged"));
+            if (resolved.kind === "unsupported")
+              throw new Error(
+                agent.permissions.length === 0
+                  ? t("defaultPermission.unavailable")
+                  : t("defaultPermission.unsupported"),
+              );
+          }
           const permIssue = draftPermissionIssue(
             agent,
             settings.permission,
