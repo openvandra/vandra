@@ -107,12 +107,13 @@ export function MachineUpdates(props: {
           ?.manager.checkUpdate()
           .catch(() => {})
       }
-      onInstall={(key, force) =>
-        void machines
-          .get(key)
-          ?.manager.installUpdate(force)
-          .catch(() => {})
-      }
+      onInstall={(key, force, confirm) => {
+        const machine = machines.get(key);
+        if (!machine) return;
+        void machine.manager.installUpdate(force).catch(() => {
+          if (machines.get(key) === machine && machine.manager.snapshot.running) confirm?.();
+        });
+      }}
       onDismissRunning={(key) => machines.get(key)?.manager.dismissRunning()}
       onAutoCheck={(key, enabled) =>
         void machines

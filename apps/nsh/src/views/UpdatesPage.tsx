@@ -88,7 +88,7 @@ export function UpdatesPage(props: {
   onCheckApp?: () => void;
   onInstallApp?: () => void;
   onCheck?: (key: string) => void;
-  onInstall?: (key: string, force: boolean) => void;
+  onInstall?: (key: string, force: boolean, confirm?: () => void) => void;
   onAutoCheck?: (key: string, enabled: boolean) => void;
   onOpenNotes?: (url: string) => void;
   onDismissRunning?: (key: string) => void;
@@ -226,7 +226,12 @@ export function UpdatesPage(props: {
                     disabled={
                       node().disabled || !props.onInstall || (node().installing ?? node().pending)
                     }
-                    onPress={() => props.onInstall?.(node().key, false)}
+                    onPress={() => {
+                      const key = node().key;
+                      props.onInstall?.(key, false, () => {
+                        if (!confirming()) confirming.set(key);
+                      });
+                    }}
                   >
                     {sharedText("update.install").replace("{version}", node().update!.available)}
                   </Button>
