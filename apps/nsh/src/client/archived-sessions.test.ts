@@ -5,6 +5,7 @@ import {
   allArchivedGroups,
   archivedAtHome,
   archivedInRemovedProjects,
+  archiveProjectionKey,
   filterArchivedGroups,
   filterArchivedProjectGroups,
   filterPast,
@@ -426,4 +427,119 @@ test("restores hidden parent project for a deleted worktree session but skips de
   });
   expect(needsProjectRestore(deletedWorktree, projects)).toBe("/work/parent");
   expect(needsProjectRestore(deletedStandalone, projects)).toBe(undefined);
+});
+
+test("Archive page excludes unlinked non-archived native history and drops entries once unarchived", () => {
+  const projects = [create(ProjectSchema, { path: "/work/app", hidden: false })];
+  const history = [
+    create(PastSessionSchema, {
+      id: "claude:nat-external",
+      agent: "claude",
+      native: "nat-external",
+      cwd: "/work/app",
+      title: "External terminal session never archived in Vandra",
+      updatedMs: 200n,
+    }),
+    create(PastSessionSchema, {
+      id: "claude:nat-archived",
+      agent: "claude",
+      native: "nat-archived",
+      cwd: "/work/app",
+      title: "Archived Vandra session with native history",
+      updatedMs: 150n,
+    }),
+  ];
+  const archived = create(SessionSchema, {
+    id: "s-archived",
+    agent: "claude",
+    native: "nat-archived",
+    cwd: "/work/app",
+    title: "Archived Vandra session with native history",
+    stoppedMs: 160n,
+    unlisted: true,
+  });
+
+  const before = allArchivedGroups(history, [archived], projects, {
+    noProjectLabel: "Without a project",
+  });
+  expect(before.map((g) => g.entries.map((e) => [e.session, e.native]))).toEqual([
+    [["s-archived", "nat-archived"]],
+  ]);
+
+  const unarchived = create(SessionSchema, { ...archived, unlisted: false });
+  const after = allArchivedGroups(history, [unarchived], projects, {
+    noProjectLabel: "Without a project",
+  });
+  expect(after).toEqual([]);
+});
+
+test("carries scratch/home classification onto matched unlinked native history entries", () => {
+  const scratchSession = create(SessionSchema, {
+    id: "s-scratch",
+    agent: "claude",
+    native: "nat-scratch",
+    cwd: "/scratch/tmp-1",
+    scratch: true,
+    title: "Scratch chat",
+    stoppedMs: 300n,
+    unlisted: true,
+  });
+  const nativeHistory = [
+    create(PastSessionSchema, {
+      id: "claude:nat-scratch",
+      agent: "claude",
+      native: "nat-scratch",
+      cwd: "/scratch/tmp-1",
+      home: false,
+      title: "Scratch chat",
+      updatedMs: 250n,
+    }),
+  ];
+
+  const home = archivedAtHome(nativeHistory, [scratchSession]);
+  expect(home.map((e) => [e.session, e.native, e.home, e.updatedMs])).toEqual([
+    ["s-scratch", "nat-scratch", true, 300n],
+  ]);
+  expect(pastInProject(nativeHistory, [scratchSession], "/scratch/tmp-1")).toEqual([]);
+});
+
+test("archiveProjectionKey stays stable across active-turn updates on unrelated listed sessions", () => {
+  const history = [
+    create(PastSessionSchema, {
+      id: "claude:1",
+      agent: "claude",
+      native: "1",
+      cwd: "/work/app",
+      updatedMs: 10n,
+    }),
+  ];
+  const archived = create(SessionSchema, {
+    id: "s-arch",
+    agent: "agy-acp",
+    cwd: "/work/app",
+    title: "Archived",
+    stoppedMs: 50n,
+    unlisted: true,
+  });
+  const streaming1 = create(SessionSchema, {
+    id: "s-live",
+    agent: "agy-acp",
+    cwd: "/work/app",
+    title: "Live",
+    activeMs: 100n,
+    unlisted: false,
+  });
+  const streaming2 = create(SessionSchema, {
+    ...streaming1,
+    activeMs: 200n,
+  });
+
+  expect(archiveProjectionKey(history, [archived, streaming1])).toBe(
+    archiveProjectionKey(history, [archived, streaming2]),
+  );
+  const restored = create(SessionSchema, { ...archived, unlisted: false });
+  expect(
+    archiveProjectionKey(history, [archived, streaming1]) ===
+      archiveProjectionKey(history, [restored, streaming1]),
+  ).toBe(false);
 });

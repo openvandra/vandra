@@ -110,6 +110,12 @@ export function withArchived(
       result[matchIndex] = create(PastSessionSchema, {
         ...matched,
         session: session.id,
+        cwd: session.cwd || matched.cwd,
+        checkout: session.checkout || matched.checkout,
+        branch: session.branch || matched.branch,
+        home: matched.home || session.home || session.scratch || !session.cwd,
+        removed: matched.removed || session.removed,
+        updatedMs: latestMs(session) > matched.updatedMs ? latestMs(session) : matched.updatedMs,
       });
       continue;
     }
@@ -289,7 +295,7 @@ export function allArchivedGroups(
   for (const project of projects) projectByPath.set(project.path, project);
 
   const visible = withArchived(past, sessions).filter(
-    (entry) => !entry.gone && (!entry.session || unlisted.has(entry.session)),
+    (entry) => !entry.gone && Boolean(entry.session) && unlisted.has(entry.session),
   );
   if (visible.length === 0) return [];
 
@@ -360,6 +366,34 @@ export function filterArchivedGroups(
     if (entries.length > 0) out.push({ ...group, entries });
   }
   return out;
+}
+
+/**
+ * Returns a stable key representing only the session state that can affect
+ * archived/history projections (`unlisted` sessions' display/grouping fields
+ * and whether any `past`-linked session is currently unlisted). Active-turn
+ * streaming updates on unrelated listed sessions produce the same key.
+ */
+export function archiveProjectionKey(
+  past: readonly PastSession[],
+  sessions: readonly Session[],
+): string {
+  const historySessionIds = new Set<string>();
+  for (const entry of past) {
+    if (entry.session) historySessionIds.add(entry.session);
+  }
+  const parts: string[] = [];
+  for (const s of sessions) {
+    if (!s.unlisted) {
+      if (historySessionIds.has(s.id)) parts.push(`L:${s.id}`);
+      continue;
+    }
+    if (s.nativeTerminal) continue;
+    parts.push(
+      `U:${s.id}\0${s.agent}\0${s.native}\0${s.title}\0${s.cwd}\0${s.checkout}\0${s.branch}\0${s.home ? 1 : 0}${s.scratch ? 1 : 0}${s.removed ? 1 : 0}\0${latestMs(s)}`,
+    );
+  }
+  return parts.join("\n");
 }
 
 /**

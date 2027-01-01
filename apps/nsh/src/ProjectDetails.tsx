@@ -11,7 +11,7 @@ import {
 } from "agentui/native";
 import { cleanup, computed, effect, signal, View } from "nsh";
 import { unarchivePastEntry } from "./ArchiveView.tsx";
-import { pastInProject, withArchived } from "./client/archived-sessions.ts";
+import { archiveProjectionKey, pastInProject, withArchived } from "./client/archived-sessions.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { openMade } from "./notifications.ts";
 import { ProjectComposer } from "./ProjectComposer.tsx";
@@ -66,8 +66,45 @@ export function ProjectDetails(props: {
   cleanup(() => manager.select(false));
   const checkout = () =>
     held().worktrees?.checkouts.find((entry) => entry.path === checkoutPath() && !entry.gone);
-  const mergedHistory = computed(() => withArchived(held().history, props.state.sessions));
-  const past = computed(() => pastInProject(held().history, props.state.sessions, props.path));
+  // Keep mergedHistory and past stable across active-turn streaming updates on
+  // unrelated listed sessions so large histories are not rebuilt and re-sorted.
+  const archiveInputs = computed(
+    (
+      previous:
+        | {
+            key: string;
+            history: typeof held extends () => infer H
+              ? H extends { history: infer L }
+                ? L
+                : never
+              : never;
+            path: string;
+            merged: ReturnType<typeof withArchived>;
+            past: ReturnType<typeof pastInProject>;
+          }
+        | undefined,
+    ) => {
+      const history = held().history;
+      const path = props.path;
+      const key = archiveProjectionKey(history, props.state.sessions);
+      if (
+        previous &&
+        previous.history === history &&
+        previous.path === path &&
+        previous.key === key
+      )
+        return previous;
+      return {
+        key,
+        history,
+        path,
+        merged: withArchived(history, props.state.sessions),
+        past: pastInProject(history, props.state.sessions, path),
+      };
+    },
+  );
+  const mergedHistory = () => archiveInputs().merged;
+  const past = () => archiveInputs().past;
   const projectRecord = () => props.state.projects.find((entry) => entry.path === props.path);
   const spent = computed(() => {
     if (!props.state.hours) return undefined;
