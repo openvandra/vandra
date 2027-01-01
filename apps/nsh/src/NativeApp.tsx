@@ -398,7 +398,10 @@ export function NativeApp(props: {
   // seconds, so a Node that comes online appears without a button.
   let looking: ReturnType<typeof setInterval> | undefined;
   effect(() => {
-    if (state().phase !== "unpaired" || (platform.os !== "ios" && platform.os !== "macos")) {
+    if (
+      state().phase !== "unpaired" ||
+      (!props.scanNearby && platform.os !== "ios" && platform.os !== "macos")
+    ) {
       if (looking) clearInterval(looking);
       looking = undefined;
       return;

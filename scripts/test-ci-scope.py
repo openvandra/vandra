@@ -54,7 +54,7 @@ class Scope(unittest.TestCase):
 
     def test_native_ci_inputs(self):
         for path in (b".github/workflows/ci.yml", b"scripts/ci-scope.py",
-                     b"scripts/ci-nsh-install.sh", b"scripts/ci-nsh-lock.py"):
+                     b"scripts/ci-nsh-gtk.sh", b"scripts/ci-nsh-install.sh", b"scripts/ci-nsh-lock.py"):
             with self.subTest(path=path):
                 self.assertEqual(self.classify(b"base tip", b"common", delta(path),
                                                delta(path)), ("full", "run"))

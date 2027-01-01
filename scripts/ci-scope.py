@@ -55,6 +55,7 @@ def native_input(path):
     return path.startswith((b"apps/nsh/", b"packages/app/")) or path in {
         b".github/workflows/ci.yml",
         b"scripts/ci-scope.py",
+        b"scripts/ci-nsh-gtk.sh",
         b"scripts/ci-nsh-install.sh",
         b"scripts/ci-nsh-lock.py",
     }

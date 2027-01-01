@@ -309,7 +309,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev clang libasound2-dev libxkbcommon-dev
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev clang libasound2-dev libxkbcommon-dev libclang-dev libwebkitgtk-6.0-dev xvfb xauth dbus-x11 at-spi2-core libxtst6 libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good fonts-noto-color-emoji
       - name: Install Native Shell
         run: bash scripts/ci-nsh-install.sh
       - name: Identify the Rust toolchain
@@ -342,8 +342,15 @@ jobs:
             cargo test --locked --manifest-path "$manifest"
           done
       - name: Run headless tests
+        id: headless
         working-directory: apps/nsh
         run: nsh test
+      - name: Run GTK interaction tests
+        if: ${{ !cancelled() && (steps.headless.outcome == 'success' || steps.headless.outcome == 'failure') }}
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+        run: bash scripts/ci-nsh-gtk.sh
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.native_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
