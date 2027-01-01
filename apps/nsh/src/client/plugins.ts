@@ -1062,7 +1062,7 @@ export class PluginsClient {
 
   async #lookup(key: string, remote: PluginRemote | undefined, ms: number) {
     const op = this.#ops.get(key);
-    if (!op || op.phase !== "uncertain") return;
+    if (op?.phase !== "uncertain") return;
     const id = op.commandId;
     op.hidden = false;
     op.reviewedState = false;

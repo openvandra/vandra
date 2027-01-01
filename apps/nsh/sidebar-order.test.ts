@@ -31,9 +31,7 @@ test("fifty different presses hold the viewport while turns finish", async () =>
   const frame = (id: number) => {
     const order = routes().filter((i) => visible.includes(i));
     const anchors = [visible[0]!, id, visible[visible.length - 1]!];
-    return (
-      `${order.join(",")} / ${anchors.map((i) => `${i}@${app.layout(title(i))?.y}`).join(",")}`
-    );
+    return `${order.join(",")} / ${anchors.map((i) => `${i}@${app.layout(title(i))?.y}`).join(",")}`;
   };
   const seen = new Set<number>();
   const next = () => visible.find((i) => i >= 5 && i < 90 && !seen.has(i));

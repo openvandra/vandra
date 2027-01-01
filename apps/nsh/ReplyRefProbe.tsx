@@ -74,7 +74,7 @@ const edits = [
   `[Note]: ${partial}`,
   `[Note]: ${partial}`,
   `![${ref(sessionA, "AltWords")}](cid:missing) See[^1]\n\n[^1]: Text`,
-  '`<vandra-ref uri="cut`\n${ref(sessionA, "Example")}\``,
+  `${"`"}<vandra-ref uri="cut${"`"}\n${"`"}${ref(sessionA, "Example")}${"`"}`,
 ];
 
 const streamChunks = [

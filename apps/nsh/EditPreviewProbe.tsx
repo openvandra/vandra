@@ -25,10 +25,7 @@ mount(() => {
           ? FileChangeKind.DELETE
           : FileChangeKind.UPDATE;
     const path = "src/trails.ts";
-    const lines = Array.from(
-      { length: count },
-      (_, i) => `const mile${i + 1} = ${i + 1};`,
-    );
+    const lines = Array.from({ length: count }, (_, i) => `const mile${i + 1} = ${i + 1};`);
     const diff =
       kind === FileChangeKind.UPDATE
         ? [

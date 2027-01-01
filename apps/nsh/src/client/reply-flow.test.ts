@@ -63,14 +63,14 @@ for (const [name, md] of cases) {
 test("revisions preserve the frozen prefix and revisit only the changed tail", () => {
   const flow = new ReplyFlow();
   const base = "First **paragraph**.\n\n".repeat(500);
-  flow.append(base + "Part\n\nNext\n");
+  flow.append(`${base}Part\n\nNext\n`);
   const first = flow.blocks.slice(0, 500);
   expect(first.length).toBe(500);
   for (let i = 0; i < 80; i++) flow.append("x");
-  expect(flow.replace(base + "Part\n\nChanged\n")).toBeGreaterThan(499);
+  expect(flow.replace(`${base}Part\n\nChanged\n`)).toBeGreaterThan(499);
   expect(first.every((part, i) => flow.blocks[i] === part)).toBe(true);
-  expect(flow.replace(base + "Part\n\nChanged\n")).toBe(flow.blocks.length);
-  compare(flow, base + "Part\n\nChanged\n");
+  expect(flow.replace(`${base}Part\n\nChanged\n`)).toBe(flow.blocks.length);
+  compare(flow, `${base}Part\n\nChanged\n`);
   flow.replace("New\n\nFresh");
   compare(flow, "New\n\nFresh");
   flow.replace("");
@@ -79,7 +79,7 @@ test("revisions preserve the frozen prefix and revisit only the changed tail", (
 
 test("an open fence appends lines, ignores shorter markers and never consumes the next block", () => {
   const flow = new ReplyFlow();
-  flow.append("## Sample\n\n~~~~js\r\n" + "let x = 1;\r\n".repeat(3000));
+  flow.append(`## Sample\n\n~~~~js\r\n${"let x = 1;\r\n".repeat(3000)}`);
   const lines = flow.blocks[1].code!.lines;
   expect(lines.length).toBe(3000);
   flow.append("~~~\n\nmore\r");
@@ -91,8 +91,8 @@ test("an open fence appends lines, ignores shorter markers and never consumes th
 
 test("a single long paragraph and table stay intact beside the frozen heading", () => {
   const flow = new ReplyFlow();
-  flow.append("## Sample\n\n" + "**" + "🌱".repeat(10000) + "**\n\n");
-  flow.append("| item |\n| --- |\n" + "| pear |\n".repeat(2000));
+  flow.append(`## Sample\n\n**${"🌱".repeat(10000)}**\n\n`);
+  flow.append(`| item |\n| --- |\n${"| pear |\n".repeat(2000)}`);
   expect(flow.blocks.length).toBe(3);
   expect(flow.blocks[1].raw.endsWith("**\n\n")).toBe(true);
   expect(flow.blocks[2].raw.split("pear").length).toBe(2001);
@@ -101,16 +101,16 @@ test("a single long paragraph and table stay intact beside the frozen heading", 
 test("a reloaded prefix can enter and leave an open fence without duplicating lines", () => {
   const flow = new ReplyFlow();
   const prefix = "## Topic\n\nHere is an example.\n";
-  flow.append(prefix + "```js\na");
+  flow.append(`${prefix}\`\`\`js\na`);
   const title = flow.blocks[0];
-  flow.replace(prefix + "```js\na = 1;\n");
+  flow.replace(`${prefix}\`\`\`js\na = 1;\n`);
   expect(flow.blocks[2].code!.lines).toEqual(["a = 1;"]);
-  flow.replace(prefix + "```js\nb = 2;\n```\nDone");
+  flow.replace(`${prefix}\`\`\`js\nb = 2;\n\`\`\`\nDone`);
   expect(flow.blocks[0] === title).toBe(true);
   expect(flow.blocks[2].code!.lines).toEqual(["b = 2;"]);
-  compare(flow, prefix + "```js\nb = 2;\n```\nDone");
-  flow.replace(prefix + "Revised.");
-  compare(flow, prefix + "Revised.");
+  compare(flow, `${prefix}\`\`\`js\nb = 2;\n\`\`\`\nDone`);
+  flow.replace(`${prefix}Revised.`);
+  compare(flow, `${prefix}Revised.`);
 });
 
 test("an unrelated definition cannot absorb code or the following linked paragraphs", () => {
@@ -138,17 +138,17 @@ test("genuine late references leave the intervening fence mounted", () => {
   compare(flow, start + tail);
 });
 for (const prefix of ['<div class="note">', "<div/>", "    <!--", "    <?"]) {
-  test("a blank ends the HTML or indented line " + prefix, () => {
+  test(`a blank ends the HTML or indented line ${prefix}`, () => {
     const flow = new ReplyFlow();
-    flow.append(prefix + "\n\n# Visible\n\n~~~ts\nline\n~~~\n");
+    flow.append(`${prefix}\n\n# Visible\n\n~~~ts\nline\n~~~\n`);
     expect(flow.blocks.at(-1)?.code?.lines).toEqual(["line"]);
   });
 }
 test("replacing the high half of a scalar keeps active fence state", () => {
   const flow = new ReplyFlow();
   const start = "Intro\n\n```js\nlet x = ";
-  flow.append(start + "\ud83c");
-  flow.replace(start + "12;\n```\n\nDone");
+  flow.append(`${start}\ud83c`);
+  flow.replace(`${start}12;\n\`\`\`\n\nDone`);
   expect(flow.blocks[1].code?.lines).toEqual(["let x = 12;"]);
   expect(flow.blocks[1].code?.closed).toBe(true);
   expect(flow.blocks[2].raw).toBe("Done");

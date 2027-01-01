@@ -54,7 +54,7 @@ for (const [kind, sign] of [
   [FileChangeKind.ADD, "+"],
   [FileChangeKind.DELETE, "-"],
 ] as const) {
-  test("long file contents retain the unified change sign " + sign, () => {
+  test(`long file contents retain the unified change sign ${sign}`, () => {
     const diff = "line with a marker 🌱\n".repeat(1600);
     const [part] = editChanges("file", [
       create(FileChangeSchema, { path: "source.txt", kind, diff }),
