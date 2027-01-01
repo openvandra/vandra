@@ -188,6 +188,7 @@ export const SETTING_OPS: ReadonlyMap<string, SettingDependency> = new Map([
   op(API.agentAdd, assistantSettings),
   op(API.agentInstall, assistantSettings),
   op(API.agentUpdate, assistantSettings),
+  op(API.agentRefresh, assistantSettings),
   op(API.agentSetOwn, { overwrite: false, surfaces: [AGENTS], queries: [] }),
   op(API.providerSave, {
     overwrite: true,
@@ -266,6 +267,7 @@ export const UNUSED_READS: readonly UnusedReadEntry[] = [
     API.agentAdd,
     API.agentInstall,
     API.agentUpdate,
+    API.agentRefresh,
     API.agentSetOwn,
     API.providerSave,
     API.providerDelete,
@@ -289,13 +291,6 @@ export const UNUSED_READS: readonly UnusedReadEntry[] = [
     {
       operation: nameOf(m),
       dependency: UPDATE,
-      field: ".vandra.app.v1.Update.available_refused",
-      property: "availableRefused",
-      why: "nsh UpdatesPage does not read Update.availableRefused.",
-    },
-    {
-      operation: nameOf(m),
-      dependency: UPDATE,
       field: ".vandra.app.v1.Update.available_sha256",
       property: "availableSha256",
       why: "nsh UpdatesPage does not read Update.availableSha256.",
@@ -312,9 +307,13 @@ function unusedFor(operation: string, dependency?: string): ReadonlySet<string> 
   return fields.length > 0 ? new Set(fields) : undefined;
 }
 
+// Nodes predating release quarantine never mark a release as refused.
+const optionalUpdateFields = new Set([".vandra.app.v1.Update.available_refused"]);
+
 // Local agent account fields default cleanly on older Nodes that lack them;
 // The payload check still refuses account writes to Nodes lacking the enum.
 const OPTIONAL_SURFACE_READS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [UPDATE, optionalUpdateFields],
   [
     AGENTS,
     new Set([".vandra.app.v1.Agent.agent_accounts", ".vandra.app.v1.Agent.agent_account_switch"]),
@@ -371,7 +370,14 @@ const isOpenChannel = (name: string) => OPEN.has(name);
 function allowedOn(served: ServedInterface, name: string, payload?: Uint8Array): boolean {
   const dep = SETTING_OPS.get(name);
   if (!dep) return false;
-  if (!served.takes(name, { overwrite: dep.overwrite, payload, unusedReads: unusedFor(name) }))
+  if (
+    !served.takes(name, {
+      overwrite: dep.overwrite,
+      payload,
+      unusedReads: unusedFor(name),
+      optionalReads: dep.surfaces.includes(UPDATE) ? optionalUpdateFields : undefined,
+    })
+  )
     return false;
   for (const surface of dep.surfaces) {
     if (

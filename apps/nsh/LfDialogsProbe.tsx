@@ -307,7 +307,11 @@ function makeUpdatesFixture() {
   const networkSettings = new NetworkSettingsClient();
   networkSettings.attach(bh.remote, "node-1");
   const { snapshot } = makeConversationFixture();
-  const client = { networkSettings } as unknown as NativeClient;
+  const client = {
+    networkSettings,
+    remoteForNode: () => bh.remote,
+    entryNodeKey: snapshot.nodeId,
+  } as unknown as NativeClient;
   return { client, snapshot, bh };
 }
 

@@ -52,20 +52,24 @@ test("a delayed query cannot overwrite a different Node and requests remain boun
   expect(client.snapshot.pending).toBe(false);
 });
 
-test("only an explicit running refusal enables an update override", async () => {
+test("busy Nodes require explicit confirmation and a failed override stays visible", async () => {
   const client = new NetworkSettingsClient();
-  client.attach(
-    {
-      ...answering(async () => {
-        throw new Failure("running", "Synthetic turn is running");
-      }),
-    } as unknown as Remote,
-    "synthetic",
-  );
-  await expect(client.installUpdate(false)).rejects.toThrow("Synthetic turn is running");
-  expect(client.snapshot.running).toBe(true);
-  client.dismissRunning();
-  expect(client.snapshot.running).toBe(false);
+  for (const code of ["running", "installing"]) {
+    client.attach(
+      answering(async () => {
+        throw new Failure(code, "Synthetic busy Node");
+      }) as unknown as Remote,
+      "synthetic",
+    );
+    await expect(client.installUpdate(false)).rejects.toThrow("Synthetic busy Node");
+    expect(client.snapshot.running).toBe(true);
+    expect(client.snapshot.error).toBe("");
+    client.dismissRunning();
+    expect(client.snapshot.running).toBe(false);
+    await expect(client.installUpdate(true)).rejects.toThrow("Synthetic busy Node");
+    expect(client.snapshot.running).toBe(false);
+    expect(client.snapshot.error).toContain("Synthetic busy Node");
+  }
   client.attach(
     {
       ...answering(async () => {

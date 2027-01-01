@@ -2156,6 +2156,10 @@ export class NativeClient {
     return this.#guard ? this.#guard.status(ops) : (this.snapshot.writes ?? "checking");
   }
 
+  get entryNodeKey() {
+    return this.#device ? hex(this.#device.node) : this.snapshot.nodeId;
+  }
+
   remoteForNode(networkId: string, nodeId: string): Remote | undefined {
     if (!networkId || networkId !== this.snapshot.networkId) return undefined;
     const entry = this.#network?.node(nodeId);

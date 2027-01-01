@@ -246,6 +246,7 @@ export class NetworkSettingsClient {
     opts: {
       retry?: () => Promise<unknown>;
       kind?: "slow";
+      confirmBusy?: boolean;
       recover?: (result: Uint8Array) => T;
     } = {},
   ): Promise<void> {
@@ -287,6 +288,15 @@ export class NetworkSettingsClient {
         },
       );
     } catch (cause) {
+      if (
+        opts.confirmBusy &&
+        generation === this.#generation &&
+        cause instanceof Failure &&
+        (cause.code === "running" || cause.code === "installing")
+      ) {
+        this.#update({ running: true });
+        throw cause;
+      }
       if (
         key === "invite" &&
         cause instanceof PreviousWrite &&
@@ -449,19 +459,14 @@ export class NetworkSettingsClient {
     );
   }
   installUpdate(force: boolean): Promise<void> {
-    const generation = this.#generation;
     this.#update({ running: false });
     // Installing an update is a slow operation: never cut it off with a short timeout.
     return this.#run(
       "update:install",
       (remote) => installUpdate(remote, force),
       (update) => ({ update }),
-      { kind: "slow", retry: () => this.installUpdate(force) },
-    ).catch((cause) => {
-      if (generation === this.#generation && cause instanceof Failure && cause.code === "running")
-        this.#update({ running: true });
-      throw cause;
-    });
+      { kind: "slow", confirmBusy: !force, retry: () => this.installUpdate(force) },
+    );
   }
   dismissRunning() {
     this.#update({ running: false });
