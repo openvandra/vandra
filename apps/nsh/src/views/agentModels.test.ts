@@ -164,7 +164,7 @@ test("a borrowed plan never uses the runner's local sign-in or its previous acco
   expect(pick().groupLimits.get(exit.id)?.window?.usedFraction).toBe(0.23);
 });
 
-test("agents sharing a display name disambiguate scope labels by id", () => {
+test("agents include Herdr/Rex host labels and disambiguate duplicate display names by id", () => {
   const herdr = create(AgentSchema, {
     id: "agy-herdr",
     name: "Antigravity",
@@ -175,6 +175,16 @@ test("agents sharing a display name disambiguate scope labels by id", () => {
     name: "Antigravity",
     models: [{ id: "neon", name: "Gemini Neon" }],
   });
+  const customA = create(AgentSchema, {
+    id: "custom-a",
+    name: "Custom",
+    models: [{ id: "m1", name: "M1" }],
+  });
+  const customB = create(AgentSchema, {
+    id: "custom-b",
+    name: "Custom",
+    models: [{ id: "m1", name: "M1" }],
+  });
   const claude = create(AgentSchema, {
     id: "claude",
     name: "Claude",
@@ -183,13 +193,57 @@ test("agents sharing a display name disambiguate scope labels by id", () => {
   const picker = buildModelPicker({
     ...words,
     agent: herdr,
-    agents: [herdr, rex, claude],
+    agents: [herdr, rex, customA, customB, claude],
     providers: [],
     value: { provider: "", model: "neon", effort: "" },
   });
   expect(picker.scopes).toEqual([
-    { id: "agy-herdr", label: "Antigravity (agy-herdr)" },
-    { id: "agy-rex", label: "Antigravity (agy-rex)" },
+    { id: "agy-herdr", label: "Antigravity · Herdr" },
+    { id: "agy-rex", label: "Antigravity · Rex" },
+    { id: "custom-a", label: "Custom (custom-a)" },
+    { id: "custom-b", label: "Custom (custom-b)" },
     { id: "claude", label: "Claude" },
   ]);
+});
+
+test("groupProvider resolves catalogued provider vendors and Claude accounts only", () => {
+  const agent = create(AgentSchema, {
+    id: "pi",
+    name: "pi",
+    claudeAccount: true,
+    providerDialects: ["openai.responses"],
+    models: [{ id: "m1", name: "M1" }],
+  });
+  const deepseek = create(ProviderSchema, {
+    id: "ds",
+    name: "DeepSeek",
+    kind: ProviderKind.ENDPOINT,
+    dialects: ["openai.responses"],
+    target: { target: { case: "catalog", value: { provider: "deepseek" } } },
+    models: { "openai.responses": { ids: ["deepseek-chat"] } },
+  });
+  const manual = create(ProviderSchema, {
+    id: "custom",
+    name: "Custom",
+    kind: ProviderKind.ENDPOINT,
+    dialects: ["openai.responses"],
+    target: { target: { case: "manual", value: { baseUrl: "https://example.invalid" } } },
+    models: { "openai.responses": { ids: ["local"] } },
+  });
+  const claudeAccount = create(ProviderSchema, {
+    id: "acct",
+    name: "Claude account",
+    kind: ProviderKind.ACCOUNT,
+    models: { "anthropic.messages": { ids: ["claude-sonnet"] } },
+  });
+  const picker = buildModelPicker({
+    ...words,
+    agent,
+    providers: [deepseek, manual, claudeAccount],
+    value: { provider: "", model: "m1", effort: "" },
+  });
+  expect(picker.groupProvider.get("ds")).toBe("deepseek");
+  expect(picker.groupProvider.get("acct")).toBe("claude");
+  expect(picker.groupProvider.get("custom")).toBeUndefined();
+  expect(picker.groupProvider.get("own")).toBeUndefined();
 });

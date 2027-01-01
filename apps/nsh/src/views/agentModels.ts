@@ -34,6 +34,7 @@ import {
   providersFor,
   usesProviders,
 } from "../shared/providers.ts";
+import { agentDisplayName, vendorForProvider } from "../shared/vendor.ts";
 
 export function pickerLimits(
   limits: PlanLimits,
@@ -404,6 +405,7 @@ export interface ModelPickerModel {
   triggerWindow?: LimitWindow;
   notice?: SourceNotice;
   groupAgent: Map<string, string>;
+  groupProvider: Map<string, string>;
   sectionAgent: Map<string, string>;
   groupLimits: Map<string, GroupLimitInfo>;
   groupSignedOut: Map<string, string>;
@@ -513,6 +515,7 @@ export function buildModelPicker(input: {
   });
 
   const groupAgent = new Map<string, string>();
+  const groupProvider = new Map<string, string>();
   const sectionAgent = new Map<string, string>();
   const groupLimits = new Map<string, GroupLimitInfo>();
   const groupSignedOut = new Map<string, string>();
@@ -535,7 +538,7 @@ export function buildModelPicker(input: {
 
   for (const runner of choosing) {
     const mine = runner.id === agent.id;
-    const runnerName = runner.name || runner.id;
+    const runnerName = agentDisplayName(runner);
     sectionAgent.set(runnerName, runner.id);
     if (runner.terminal) {
       const gid = multiScope ? scopedId(runner.id, "own") : "own";
@@ -649,6 +652,15 @@ export function buildModelPicker(input: {
         groupNotices.set(gid, currentNotice);
       }
       groupAgent.set(gid, runner.id);
+      const catalogProviderId =
+        src?.kind === ProviderKind.ACCOUNT
+          ? "claude"
+          : src?.target?.target.case === "catalog"
+            ? src.target.target.value.provider
+            : undefined;
+      if (catalogProviderId && vendorForProvider(catalogProviderId)) {
+        groupProvider.set(gid, catalogProviderId);
+      }
       recordPlace(runner.id, here);
       const localList = scopeLocalSources.get(runner.id);
       if (localList) localList.push(src);
@@ -804,11 +816,11 @@ export function buildModelPicker(input: {
 
   const scopeNameCounts = new Map<string, number>();
   for (const runner of choosing) {
-    const base = runner.name || runner.id;
+    const base = agentDisplayName(runner);
     scopeNameCounts.set(base, (scopeNameCounts.get(base) ?? 0) + 1);
   }
   const scopeLabelFor = (runner: Agent) => {
-    const base = runner.name || runner.id;
+    const base = agentDisplayName(runner);
     if ((scopeNameCounts.get(base) ?? 0) > 1 && base.toLowerCase() !== runner.id.toLowerCase()) {
       return `${base} (${runner.id})`;
     }
@@ -878,7 +890,7 @@ export function buildModelPicker(input: {
     account,
     machine: currentBridge ? (machineNames.get(currentBridge.node) ?? "") : "",
     source: chosenGroup?.label || currentProvider?.name || ownLabel,
-    agentName: chosenGroup?.label || agent.name || agent.id,
+    agentName: chosenGroup?.label || agentDisplayName(agent),
     model: baseModelLabel,
     effort: effort && { id: effort.id, name: effort.name || effort.id },
     defaultEffort: model?.defaultEffort,
@@ -1080,6 +1092,7 @@ export function buildModelPicker(input: {
     triggerWindow: currentSignedOut ? undefined : triggerWindow,
     notice: currentNotice,
     groupAgent,
+    groupProvider,
     sectionAgent,
     groupLimits,
     groupSignedOut,

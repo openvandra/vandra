@@ -6,6 +6,7 @@ import type {
   PluginInstance,
   Session,
 } from "@vandra/app";
+import { agentDisplayName } from "../shared/vendor.ts";
 import { sanitizePluginText } from "./pluginText.ts";
 
 export type DisableGuard = {
@@ -150,7 +151,7 @@ export function buildCustomAgentRows(
     if (shipped.has(agent.id)) continue;
     out.push({
       id: agent.id,
-      name: sanitizePluginText(agent.name || agent.id, 128),
+      name: sanitizePluginText(agentDisplayName(agent), 128),
       version: sanitizePluginText(agent.version, 64),
       problem: sanitizePluginText(agent.problem, 200),
       ready: agent.state === 1,

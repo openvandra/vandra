@@ -1,4 +1,3 @@
-import { ApiIcon } from "@hugeicons/core-free-icons";
 import { Uncertain } from "@openvandra/keywire/state";
 import {
   type Agent,
@@ -43,7 +42,6 @@ import { cleanup, signal, View } from "nsh";
 import type { WriteRecovery } from "../client/write-recovery.ts";
 import { currentLanguage } from "../language.ts";
 import { accountLimits, type PlanLimits } from "../shared/planLimits.ts";
-import { catalogPresets } from "../shared/providerCatalog.ts";
 import { type Chosen, chosenFor } from "../shared/providerModels.ts";
 import {
   agentNames,
@@ -61,13 +59,15 @@ import {
   type TargetDraft,
   targetOf,
 } from "../shared/providerTarget.ts";
-import { AgentMark, Mark } from "./AgentMark.tsx";
+import { agentDisplayName } from "../shared/vendor.ts";
+import { AgentMark } from "./AgentMark.tsx";
 import { FieldFill } from "./FieldRow.tsx";
 import { sharedText, t } from "./messages.ts";
 import { PlanLimitsHeader } from "./PlanLimits.tsx";
 import { ProviderCatalogFields } from "./ProviderCatalogFields.tsx";
 import { ProviderModels } from "./ProviderModels.tsx";
 import { ProviderSignIn } from "./ProviderSignIn.tsx";
+import { ProviderMark } from "./VendorMark.tsx";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";
 import { WriteRecoveryPanel } from "./WriteRecovery.tsx";
 
@@ -345,21 +345,13 @@ export function ProviderEditor(props: {
         when={account}
         else={
           <View class="flex-row items-center gap-3">
-            <Mark
-              icon={
-                catalogPresets(
-                  catalogs(),
-                  props.agents,
-                  props.provider ? [props.provider] : [],
-                ).find(
-                  (preset) =>
-                    preset.id ===
-                    (kind === ProviderKind.ACCOUNT
-                      ? "claude"
-                      : target().kind === "catalog"
-                        ? (target() as Extract<TargetDraft, { kind: "catalog" }>).provider
-                        : ""),
-                )?.icon ?? ApiIcon
+            <ProviderMark
+              id={
+                kind === ProviderKind.ACCOUNT
+                  ? "claude"
+                  : target().kind === "catalog"
+                    ? (target() as Extract<TargetDraft, { kind: "catalog" }>).provider
+                    : undefined
               }
               class="size-5 tint-foreground shrink-0"
             />
@@ -384,16 +376,29 @@ export function ProviderEditor(props: {
         }
       >
         <View class="flex-row items-center gap-3">
-          <AgentMark id={owner ?? ""} />
+          <AgentMark id={owner ?? ""} class="size-5 tint-foreground shrink-0" />
           <View class="min-w-0">
             <Text size="base">
               {props.provider?.name ||
-                sharedText("providers.agentAccountName").replace("{agent}", owner ?? "")}
+                sharedText("providers.agentAccountName").replace(
+                  "{agent}",
+                  (() => {
+                    const matched = owner ? props.agents.find((a) => a.id === owner) : undefined;
+                    return matched
+                      ? agentDisplayName(matched)
+                      : owner
+                        ? agentDisplayName(owner)
+                        : "";
+                  })(),
+                )}
             </Text>
             <Text size="xs" tone="muted">
               {[
                 sharedText("providers.onlyOn").replace("{node}", props.nodeName),
-                owner,
+                (() => {
+                  const matched = owner ? props.agents.find((a) => a.id === owner) : undefined;
+                  return matched ? agentDisplayName(matched) : owner ? agentDisplayName(owner) : "";
+                })(),
                 props.provider && providerAddress(props.provider),
               ]
                 .filter(Boolean)

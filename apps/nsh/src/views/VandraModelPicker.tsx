@@ -3,6 +3,7 @@ import { Icon, ModelPicker, type ModelUnset, Text } from "agentui/native";
 import { cleanup, computed, effect, platform, signal, View } from "nsh";
 import { settle, type Told } from "../shared/pickerDone.ts";
 import type { PlanLimits } from "../shared/planLimits.ts";
+import { agentDisplayName } from "../shared/vendor.ts";
 import { AgentMark, LeadMark } from "./AgentMark.tsx";
 import {
   buildModelPicker,
@@ -19,6 +20,7 @@ import {
   LimitUnknown,
   PlanLimitsHeader,
 } from "./PlanLimits.tsx";
+import { ProviderMark } from "./VendorMark.tsx";
 
 export function VandraModelPicker(props: {
   testID?: string;
@@ -131,7 +133,7 @@ export function VandraModelPicker(props: {
     const m = model();
     const lead = leadAgent();
     const scopedLabel = lead ? m?.scopes.find((s) => s.id === lead.id)?.label : undefined;
-    const base = showLead() && lead ? scopedLabel || lead.name || lead.id : "";
+    const base = showLead() && lead ? scopedLabel || agentDisplayName(lead) : "";
     const acct = m?.triggerAccount;
     return [base, acct].filter(Boolean).join(" · ") || undefined;
   };
@@ -193,6 +195,8 @@ export function VandraModelPicker(props: {
       scopeIcon={(id) => <AgentMark id={id} />}
       groupIcon={(id) => {
         if (id === SIGNED_OUT_TRIGGER_GROUP) return <Icon name="Alert02" size="sm" />;
+        const providerId = model()?.groupProvider.get(id);
+        if (providerId) return <ProviderMark id={providerId} />;
         const agentId = model()?.groupAgent.get(id);
         return agentId ? <AgentMark id={agentId} /> : <></>;
       }}

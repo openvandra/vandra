@@ -10,6 +10,7 @@ import {
 } from "@vandra/app";
 import { maskText, placeholder } from "./maskText.ts";
 import { t } from "./messages.ts";
+import { agentDisplayName } from "./vendor.ts";
 
 type ProviderAccess = Pick<Provider, "kind" | "dialects"> & Partial<Pick<Provider, "agent">>;
 
@@ -60,7 +61,8 @@ export function agentsOf(dialect: string, agents: Agent[]): Agent[] {
   return agents.filter((a) => a.providerDialects.includes(dialect));
 }
 
-export const agentNames = (agents: Agent[]): string => agents.map((a) => a.name || a.id).join(", ");
+export const agentNames = (agents: Agent[]): string =>
+  agents.map((a) => agentDisplayName(a)).join(", ");
 
 // spokenDialects are the dialects some of agents speak, in their order.
 export const spokenDialects = (agents: Agent[]): string[] => [
