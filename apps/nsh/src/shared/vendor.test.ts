@@ -100,6 +100,12 @@ test("resolveAgentBrand separates Pi, Oh-My-Pi, and composable Herdr/Rex host co
     hasBaseId: true,
   });
   expect(parseAgentHost("agy-herdr-2")).toEqual({ baseId: "agy", host: "herdr" });
+  expect(parseAgentHost("agy-herdr2")).toEqual({ baseId: "agy", host: "herdr" });
+  expect(resolveAgentBrand("agy-herdr2")).toEqual({
+    base: "antigravity",
+    host: "herdr",
+    hasBaseId: true,
+  });
 });
 
 test("agentDisplayName appends Herdr/Rex host labels without duplicating existing host text", () => {

@@ -111,7 +111,8 @@ export function parseAgentHost(id: string | undefined): { baseId: string; host?:
   if (!match) return { baseId: lower };
   const host = match[1] as AgentHost;
   const tokens = lower.split(/[-_]+/).filter(Boolean);
-  const hostIndex = tokens.indexOf(host);
+  const hostToken = new RegExp(`^${host}\\d*$`);
+  const hostIndex = tokens.findIndex((token) => hostToken.test(token));
   const remaining = tokens.filter((token, i) => {
     if (i === hostIndex) return false;
     // Drop numeric instance suffixes that immediately follow the host token (e.g. agy-herdr-2).

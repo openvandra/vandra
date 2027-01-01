@@ -56,8 +56,7 @@ export function providerPresets(
         const display = agentDisplayName(agent);
         return {
           id: `account:${agent.id}`,
-          name:
-            display !== agent.id && !display.includes("·") ? `${display} (${agent.id})` : display,
+          name: display !== agent.id ? `${display} (${agent.id})` : display,
           agent: agent.id,
         };
       }),
