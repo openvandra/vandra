@@ -251,7 +251,6 @@ try {
 } catch (error) {
   console.error(`${name}: ${error.stack ?? error}`);
   if (page) {
-    // biome-ignore lint/performance/useDomNodeTextContent: Rendered text keeps failure output readable.
     console.error(await page.locator("body").innerText({ timeout: 2_000 }).catch(String));
     await page.screenshot({ path: `/io/${name}.png`, timeout: 2_000 }).catch(() => {});
   }

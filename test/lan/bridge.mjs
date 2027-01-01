@@ -15,7 +15,6 @@ let page;
 async function reportFailure(error) {
   console.error(`bridge: ${error.stack ?? error}`);
   if (page) {
-    // biome-ignore lint/performance/useDomNodeTextContent: Rendered text keeps failure output readable.
     console.error(await page.locator("body").innerText({ timeout: 2_000 }).catch(String));
     const names = await page
       .getByRole("button")

@@ -25,7 +25,6 @@ async function reportFailure(error) {
   for (const [name, page] of pages) {
     console.error(`share: ${name}`);
     for (const line of events.get(name) ?? []) console.error(`share: ${name} ${line}`);
-    // biome-ignore lint/performance/useDomNodeTextContent: Rendered text keeps failure output readable.
     console.error(await page.locator("body").innerText({ timeout: 2_000 }).catch(String));
     await page.screenshot({ path: `/io/${name}.png`, timeout: 2_000 }).catch(() => {});
   }
