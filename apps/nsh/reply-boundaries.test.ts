@@ -35,7 +35,10 @@ async function reader() {
   // the mention. Aim inside the button, where the start of the label is.
   let visits = 0;
   const visit = async (title: string, target: string) => {
-    const button = `label:${title}`;
+    const button = title.startsWith("<vandra-ref")
+      ? `text:/${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("/", "\\/")}/ >> role:button >> nth=0`
+      : `label:${title}`;
+    await app.waitFor(button);
     const box = app.layout(button)!;
     await app.press(button, { position: { x: Math.min(42, box.width / 2), y: box.height / 2 } });
     expect(app.storage().visit).toBe(`${++visits}/${target}`);
