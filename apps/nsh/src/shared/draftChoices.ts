@@ -115,8 +115,17 @@ export function draftChoices(
   const effort = accountUnavailable
     ? ""
     : (kept.effort ?? ofProvider.find((u) => u.model === model)?.effort ?? "");
-  const configured = resolveUnifiedPermission(agent, defaultPermissionPref);
-  const permission = picked.permission ?? configured ?? ofAgent[0]?.permission;
+  const explicitPermission =
+    picked.permission && agent.permissions.find((p) => p.id === picked.permission)?.id;
+  const resolved = resolveUnifiedPermission(agent, defaultPermissionPref);
+  const permission =
+    explicitPermission ??
+    (resolved.kind === "matched"
+      ? resolved.id
+      : resolved.kind === "unsupported"
+        ? ""
+        : (agent.permissions.find((p) => p.id === ofAgent[0]?.permission)?.id ??
+          defaultPermission(agent)));
   return {
     agent: agent.id,
     provider: providerKey,
@@ -125,7 +134,7 @@ export function draftChoices(
       bridged || models.find((m) => m.id === model)?.efforts.some((e) => e.id === effort)
         ? effort
         : "",
-    permission: agent.permissions.find((p) => p.id === permission)?.id ?? defaultPermission(agent),
+    permission,
   };
 }
 

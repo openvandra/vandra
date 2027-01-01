@@ -10,6 +10,11 @@ export type DefaultPermissionPreference =
   | "full"
   | "dangerous";
 
+export type ResolvedUnifiedPermission =
+  | { kind: "inherit" }
+  | { kind: "matched"; id: string }
+  | { kind: "unsupported" };
+
 const validPreferences: ReadonlySet<string> = new Set<DefaultPermissionPreference>([
   "last-used",
   "read-only",
@@ -25,8 +30,7 @@ export function isDefaultPermissionPreference(
   return typeof value === "string" && validPreferences.has(value);
 }
 
-const riskRank: Readonly<Record<PermissionRisk, number>> = {
-  [PermissionRisk.UNSPECIFIED]: 0,
+const riskRank: Readonly<Record<Exclude<PermissionRisk, PermissionRisk.UNSPECIFIED>, number>> = {
   [PermissionRisk.READ_ONLY]: 1,
   [PermissionRisk.ASK]: 2,
   [PermissionRisk.AUTO_EDIT]: 3,
@@ -34,7 +38,10 @@ const riskRank: Readonly<Record<PermissionRisk, number>> = {
 };
 
 const targetRiskOf: Readonly<
-  Record<Exclude<DefaultPermissionPreference, "last-used" | "dangerous">, PermissionRisk>
+  Record<
+    Exclude<DefaultPermissionPreference, "last-used" | "dangerous">,
+    Exclude<PermissionRisk, PermissionRisk.UNSPECIFIED>
+  >
 > = {
   "read-only": PermissionRisk.READ_ONLY,
   ask: PermissionRisk.ASK,
@@ -44,45 +51,73 @@ const targetRiskOf: Readonly<
 
 // resolveUnifiedPermission maps a device-wide permission tier onto one of
 // agent's declared permission IDs without depending on agent-specific IDs.
-// Except when preference is "dangerous", it never silently escalates to a
-// riskier tier than requested (or to "dangerous") if an agent lacks an exact
-// match; it steps down to the nearest safer non-dangerous level, or the
-// agent's safest non-dangerous level when none is safer.
+// Levels with UNSPECIFIED risk are never assumed safe. Except when preference
+// is "dangerous", resolution never silently escalates to a riskier tier (or to
+// "dangerous"): if an agent has no known-risk non-dangerous level at or below
+// the requested tier, it returns { kind: "unsupported" } so callers block
+// creation until the user explicitly chooses a permission for the draft.
 export function resolveUnifiedPermission(
   agent: Pick<Agent, "permissions">,
   preference: DefaultPermissionPreference | undefined,
-): string | undefined {
+): ResolvedUnifiedPermission {
   if (!preference || preference === "last-used" || agent.permissions.length === 0) {
-    return undefined;
+    return { kind: "inherit" };
   }
   if (preference === "dangerous") {
     const exact = agent.permissions.find((level) => level.id === "dangerous");
-    if (exact) return exact.id;
-    let best = agent.permissions[0]!;
-    for (const level of agent.permissions) {
-      if (riskRank[level.risk] >= riskRank[best.risk]) best = level;
+    if (exact) return { kind: "matched", id: exact.id };
+    const known = agent.permissions.filter((level) => level.risk !== PermissionRisk.UNSPECIFIED);
+    if (known.length === 0) return { kind: "unsupported" };
+    let best = known[0]!;
+    for (const level of known) {
+      if (
+        riskRank[level.risk as Exclude<PermissionRisk, PermissionRisk.UNSPECIFIED>] >=
+        riskRank[best.risk as Exclude<PermissionRisk, PermissionRisk.UNSPECIFIED>]
+      ) {
+        best = level;
+      }
     }
-    return best.id;
+    return { kind: "matched", id: best.id };
   }
 
-  const candidates = agent.permissions.filter((level) => level.id !== "dangerous");
-  if (candidates.length === 0) return undefined;
+  const candidates = agent.permissions.filter(
+    (level) => level.id !== "dangerous" && level.risk !== PermissionRisk.UNSPECIFIED,
+  );
+  if (candidates.length === 0) return { kind: "unsupported" };
 
   const targetRank = riskRank[targetRiskOf[preference]];
-  // Prefer the last matching level in the target tier (e.g. AGY "auto" over "accept-edits").
+  // Prefer the last matching level in the target tier (e.g. AGY "auto" over "accept-edits"),
+  // or step down to the highest known-risk level strictly safer than requested.
   let exact: (typeof candidates)[number] | undefined;
   let safer: (typeof candidates)[number] | undefined;
-  let safest = candidates[0]!;
   for (const level of candidates) {
-    const rank = riskRank[level.risk];
+    const rank = riskRank[level.risk as Exclude<PermissionRisk, PermissionRisk.UNSPECIFIED>];
     if (rank === targetRank) {
       exact = level;
-    } else if (rank < targetRank && (!safer || rank >= riskRank[safer.risk])) {
+    } else if (
+      rank < targetRank &&
+      (!safer ||
+        rank >= riskRank[safer.risk as Exclude<PermissionRisk, PermissionRisk.UNSPECIFIED>])
+    ) {
       safer = level;
     }
-    if (rank < riskRank[safest.risk]) {
-      safest = level;
-    }
   }
-  return (exact ?? safer ?? safest).id;
+  const chosen = exact ?? safer;
+  return chosen ? { kind: "matched", id: chosen.id } : { kind: "unsupported" };
+}
+
+// draftPermissionIssue reports when a draft cannot safely apply the configured
+// device-wide default permission and needs an explicit per-draft choice.
+export function draftPermissionIssue(
+  agent: Pick<Agent, "permissions"> | undefined,
+  permission: string | undefined,
+  preference: DefaultPermissionPreference | undefined,
+): "unsupported" | undefined {
+  if (!agent) return undefined;
+  if (permission && agent.permissions.some((level) => level.id === permission)) {
+    return undefined;
+  }
+  return resolveUnifiedPermission(agent, preference).kind === "unsupported"
+    ? "unsupported"
+    : undefined;
 }

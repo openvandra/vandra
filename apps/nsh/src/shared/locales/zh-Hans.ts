@@ -111,6 +111,9 @@ export const zhHans = {
   "defaultPermission.option.autoEdit": "自动编辑",
   "defaultPermission.option.full": "完全访问",
   "defaultPermission.option.dangerous": "Dangerous（全自动免审批）",
+  "defaultPermission.choose": "选择权限",
+  "defaultPermission.unsupported":
+    "该 Agent 没有满足当前默认权限级别的选项，请先手动选择权限级别再发送。",
   "quality.title": "画质",
   "quality.option.auto": "自动",
   "quality.option.save-data": "节省流量",

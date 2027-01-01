@@ -32,6 +32,7 @@ import { askForNotices } from "./notifications.ts";
 import { fileError, pickComposerFiles } from "./pick-composer-files.ts";
 import { defaultPermissionPreference, enterSends } from "./preferences.ts";
 import { type ComposerWork, sendBlocked } from "./send-blocked.ts";
+import { draftPermissionIssue } from "./shared/defaultPermission.ts";
 import { type DraftChoices, draftAccountIssue } from "./shared/draftChoices.ts";
 import { UploadLine, uploadLine } from "./UploadLine.tsx";
 import { AgentModelPicker } from "./views/AgentModelPicker.tsx";
@@ -219,6 +220,8 @@ export function ProjectComposer(props: {
   const ownBlocked = () => ownModelUnavailable(agent(), effectiveChoices().provider);
   const accountIssue = () =>
     draftAccountIssue(agent(), props.state.providers, effectiveChoices().provider);
+  const permissionIssue = () =>
+    draftPermissionIssue(agent(), effectiveChoices().permission, defaultPermissionPreference());
   // A conversation made for a message is only for that one: it goes with the
   // words, once nothing is on its way or unknown.
   effect(() => {
@@ -247,6 +250,7 @@ export function ProjectComposer(props: {
       creation: creation().command?.phase,
       ownBlocked: !created() && ownBlocked(),
       accountIssue: !created() ? accountIssue() : undefined,
+      permissionIssue: !created() ? permissionIssue() : undefined,
       waiting: waiting(),
     });
   const send = async (next: ComposerPart[], talk = false) => {
@@ -261,7 +265,11 @@ export function ProjectComposer(props: {
       recoverDraft(props.client.drafts, originKey, next);
     };
     // Beside the composer, `reason` says why these cannot send.
-    if (blocked() || waiting() || (!created() && (ownBlocked() || !!accountIssue()))) {
+    if (
+      blocked() ||
+      waiting() ||
+      (!created() && (ownBlocked() || !!accountIssue() || !!permissionIssue()))
+    ) {
       keepTalk();
       return;
     }
@@ -335,6 +343,12 @@ export function ProjectComposer(props: {
           const issue = draftAccountIssue(agent, current.providers, settings.provider);
           if (issue === "signedOut") throw new Error(sharedText("draft.accountSignedOut"));
           if (issue === "missing") throw new Error(sharedText("draft.accountRemoved"));
+          if (
+            draftPermissionIssue(agent, settings.permission, defaultPermissionPreference()) ===
+            "unsupported"
+          ) {
+            throw new Error(t("defaultPermission.unsupported"));
+          }
         };
         checkAccount();
         const path = await props.prepare();
@@ -433,7 +447,8 @@ export function ProjectComposer(props: {
     label: "Permissions",
     value:
       agent()?.permissions.find((item) => item.id === choices().permission)?.label ||
-      choices().permission,
+      choices().permission ||
+      t("defaultPermission.choose"),
     onPress: () => permissionOpen.set(true),
     disabled: fixed(),
   });
@@ -539,7 +554,7 @@ export function ProjectComposer(props: {
           submitDisabled={
             blocked() ||
             !!waiting() ||
-            (!created() && (!agent() || ownBlocked() || !!accountIssue()))
+            (!created() && (!agent() || ownBlocked() || !!accountIssue() || !!permissionIssue()))
           }
           error={error() || unattached() || left()}
           onErrorDismiss={() => {

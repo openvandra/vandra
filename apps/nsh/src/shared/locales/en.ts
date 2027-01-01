@@ -113,6 +113,9 @@ export const en = {
   "defaultPermission.option.autoEdit": "Auto edit",
   "defaultPermission.option.full": "Full access",
   "defaultPermission.option.dangerous": "Dangerous (auto-approve all)",
+  "defaultPermission.choose": "Choose permission",
+  "defaultPermission.unsupported":
+    "This agent has no permission level within your default setting. Choose a permission level to continue.",
   "quality.title": "Picture quality",
   "quality.option.auto": "Auto",
   "quality.option.save-data": "Save data",

@@ -112,6 +112,9 @@ export const ja = {
   "defaultPermission.option.autoEdit": "自動編集",
   "defaultPermission.option.full": "フルアクセス",
   "defaultPermission.option.dangerous": "Dangerous（すべて自動承認）",
+  "defaultPermission.choose": "権限を選択",
+  "defaultPermission.unsupported":
+    "このエージェントには既定の権限設定以下のレベルがありません。続けるには権限を手動で選択してください。",
   "quality.title": "画質",
   "quality.option.auto": "自動",
   "quality.option.save-data": "データ節約",

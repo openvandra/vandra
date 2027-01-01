@@ -1,4 +1,4 @@
-import { sharedText } from "./views/messages.ts";
+import { sharedText, t } from "./views/messages.ts";
 
 export type ComposerWork = "" | "sending" | "checking" | "attaching";
 
@@ -10,6 +10,7 @@ export function sendBlocked(state: {
   creation?: "pending" | "uncertain" | "accepted" | "rejected";
   ownBlocked: boolean;
   accountIssue?: "missing" | "signedOut";
+  permissionIssue?: "unsupported";
   // waiting says what is still to be known of where it starts.
   waiting?: string;
 }) {
@@ -24,5 +25,6 @@ export function sendBlocked(state: {
   if (state.ownBlocked) return "Choose another model before sending.";
   if (state.accountIssue === "signedOut") return sharedText("draft.accountSignedOut");
   if (state.accountIssue === "missing") return sharedText("draft.accountRemoved");
+  if (state.permissionIssue === "unsupported") return t("defaultPermission.unsupported");
   return "";
 }

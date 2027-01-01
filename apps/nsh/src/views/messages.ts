@@ -70,6 +70,9 @@ const en = {
   "defaultPermission.autoEdit": "Auto edit",
   "defaultPermission.full": "Full access",
   "defaultPermission.dangerous": "Dangerous (auto-approve all)",
+  "defaultPermission.choose": "Choose permission",
+  "defaultPermission.unsupported":
+    "This agent has no permission level within your default setting. Choose a permission level to continue.",
   "notices.off": "Notifications are off. Turn them on in System Settings › Notifications.",
   "notices.unavailable": "macOS does not let this version show notifications.",
   "notices.elsewhere": "This notification belongs to another Network.",
@@ -583,6 +586,8 @@ const sharedKeys: Partial<Record<keyof typeof en, MessageKey>> = {
   "defaultPermission.autoEdit": "defaultPermission.option.autoEdit",
   "defaultPermission.full": "defaultPermission.option.full",
   "defaultPermission.dangerous": "defaultPermission.option.dangerous",
+  "defaultPermission.choose": "defaultPermission.choose",
+  "defaultPermission.unsupported": "defaultPermission.unsupported",
   "time.now": "limits.now",
   "usage.title": "usage.title",
   "usage.showAll": "markdown.more",

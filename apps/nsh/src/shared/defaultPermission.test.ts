@@ -4,6 +4,7 @@ import { expect, test } from "nsh/test";
 import { nativeDraftChoices } from "../client/draft-choices.ts";
 import {
   type DefaultPermissionPreference,
+  draftPermissionIssue,
   isDefaultPermissionPreference,
   resolveUnifiedPermission,
 } from "./defaultPermission.ts";
@@ -69,41 +70,117 @@ test("isDefaultPermissionPreference validates only supported unified tiers", () 
   expect(isDefaultPermissionPreference(undefined)).toBe(false);
 });
 
-test("resolveUnifiedPermission maps unified tiers across all agents without escalating", () => {
-  expect(resolveUnifiedPermission(claude, "last-used")).toBeUndefined();
-  expect(resolveUnifiedPermission(claude, "read-only")).toBe("plan");
-  expect(resolveUnifiedPermission(claude, "ask")).toBe("default");
-  expect(resolveUnifiedPermission(claude, "auto-edit")).toBe("acceptEdits");
-  expect(resolveUnifiedPermission(claude, "full")).toBe("bypassPermissions");
-  expect(resolveUnifiedPermission(claude, "dangerous")).toBe("dangerous");
+test("resolveUnifiedPermission maps unified tiers across agents and refuses to escalate", () => {
+  expect(resolveUnifiedPermission(claude, "last-used")).toEqual({ kind: "inherit" });
+  expect(resolveUnifiedPermission(claude, "read-only")).toEqual({ kind: "matched", id: "plan" });
+  expect(resolveUnifiedPermission(claude, "ask")).toEqual({ kind: "matched", id: "default" });
+  expect(resolveUnifiedPermission(claude, "auto-edit")).toEqual({
+    kind: "matched",
+    id: "acceptEdits",
+  });
+  expect(resolveUnifiedPermission(claude, "full")).toEqual({
+    kind: "matched",
+    id: "bypassPermissions",
+  });
+  expect(resolveUnifiedPermission(claude, "dangerous")).toEqual({
+    kind: "matched",
+    id: "dangerous",
+  });
 
   // Codex has no ASK level: "ask" steps down safely to "read-only" instead of escalating.
-  expect(resolveUnifiedPermission(codex, "read-only")).toBe("read-only");
-  expect(resolveUnifiedPermission(codex, "ask")).toBe("read-only");
-  expect(resolveUnifiedPermission(codex, "auto-edit")).toBe("workspace");
-  expect(resolveUnifiedPermission(codex, "full")).toBe("full");
-  expect(resolveUnifiedPermission(codex, "dangerous")).toBe("dangerous");
+  expect(resolveUnifiedPermission(codex, "read-only")).toEqual({
+    kind: "matched",
+    id: "read-only",
+  });
+  expect(resolveUnifiedPermission(codex, "ask")).toEqual({ kind: "matched", id: "read-only" });
+  expect(resolveUnifiedPermission(codex, "auto-edit")).toEqual({
+    kind: "matched",
+    id: "workspace",
+  });
+  expect(resolveUnifiedPermission(codex, "full")).toEqual({ kind: "matched", id: "full" });
+  expect(resolveUnifiedPermission(codex, "dangerous")).toEqual({
+    kind: "matched",
+    id: "dangerous",
+  });
 
   // AGY has no non-dangerous FULL level: "full" stays on "auto" and never escalates to "dangerous".
-  expect(resolveUnifiedPermission(agy, "read-only")).toBe("plan");
-  expect(resolveUnifiedPermission(agy, "ask")).toBe("default");
-  expect(resolveUnifiedPermission(agy, "auto-edit")).toBe("auto");
-  expect(resolveUnifiedPermission(agy, "full")).toBe("auto");
-  expect(resolveUnifiedPermission(agy, "dangerous")).toBe("dangerous");
+  expect(resolveUnifiedPermission(agy, "read-only")).toEqual({ kind: "matched", id: "plan" });
+  expect(resolveUnifiedPermission(agy, "ask")).toEqual({ kind: "matched", id: "default" });
+  expect(resolveUnifiedPermission(agy, "auto-edit")).toEqual({ kind: "matched", id: "auto" });
+  expect(resolveUnifiedPermission(agy, "full")).toEqual({ kind: "matched", id: "auto" });
+  expect(resolveUnifiedPermission(agy, "dangerous")).toEqual({
+    kind: "matched",
+    id: "dangerous",
+  });
 
-  // OMP only declares FULL + dangerous: safer tiers still stay on non-dangerous "default".
-  expect(resolveUnifiedPermission(omp, "read-only")).toBe("default");
-  expect(resolveUnifiedPermission(omp, "ask")).toBe("default");
-  expect(resolveUnifiedPermission(omp, "full")).toBe("default");
-  expect(resolveUnifiedPermission(omp, "dangerous")).toBe("dangerous");
+  // OMP only offers FULL + dangerous: safer tiers are unsupported rather than silently escalating.
+  expect(resolveUnifiedPermission(omp, "read-only")).toEqual({ kind: "unsupported" });
+  expect(resolveUnifiedPermission(omp, "ask")).toEqual({ kind: "unsupported" });
+  expect(resolveUnifiedPermission(omp, "auto-edit")).toEqual({ kind: "unsupported" });
+  expect(resolveUnifiedPermission(omp, "full")).toEqual({ kind: "matched", id: "default" });
+  expect(resolveUnifiedPermission(omp, "dangerous")).toEqual({
+    kind: "matched",
+    id: "dangerous",
+  });
+
+  // Custom plugin with UNSPECIFIED risk is never treated as safer than read-only.
+  const unknownRisk = create(AgentSchema, {
+    id: "custom-unknown",
+    permissions: [{ id: "mystery", label: "Mystery", risk: PermissionRisk.UNSPECIFIED }],
+  });
+  expect(resolveUnifiedPermission(unknownRisk, "read-only")).toEqual({ kind: "unsupported" });
+  expect(resolveUnifiedPermission(unknownRisk, "ask")).toEqual({ kind: "unsupported" });
+  expect(resolveUnifiedPermission(unknownRisk, "full")).toEqual({ kind: "unsupported" });
+  expect(resolveUnifiedPermission(unknownRisk, "dangerous")).toEqual({ kind: "unsupported" });
 
   // An agent with only "dangerous" never escalates unless "dangerous" is explicitly chosen.
   const onlyDangerous = create(AgentSchema, {
-    id: "custom",
+    id: "custom-dangerous",
     permissions: [{ id: "dangerous", label: "Dangerous", risk: PermissionRisk.FULL }],
   });
-  expect(resolveUnifiedPermission(onlyDangerous, "full")).toBeUndefined();
-  expect(resolveUnifiedPermission(onlyDangerous, "dangerous")).toBe("dangerous");
+  expect(resolveUnifiedPermission(onlyDangerous, "full")).toEqual({ kind: "unsupported" });
+  expect(resolveUnifiedPermission(onlyDangerous, "dangerous")).toEqual({
+    kind: "matched",
+    id: "dangerous",
+  });
+});
+
+test("unsupported defaults never reuse dangerous history and require explicit per-draft choice", () => {
+  const onlyDangerous = create(AgentSchema, {
+    id: "custom-dangerous",
+    permissions: [{ id: "dangerous", label: "Dangerous", risk: PermissionRisk.FULL }],
+  });
+  const history = [
+    create(SessionSchema, {
+      id: "s-danger",
+      agent: "custom-dangerous",
+      permission: "dangerous",
+      createdMs: 100n,
+    }),
+  ];
+
+  // Safer default does NOT fall back to previous session's "dangerous" permission.
+  const blocked = nativeDraftChoices(
+    [onlyDangerous],
+    [],
+    history,
+    undefined,
+    {},
+    [onlyDangerous],
+    "ask",
+  );
+  expect(blocked.permission).toBe("");
+  expect(draftPermissionIssue(onlyDangerous, blocked.permission, "ask")).toBe("unsupported");
+
+  // Same for OMP under "read-only": leaves permission unset and flags unsupported until confirmed.
+  const ompBlocked = draftChoices([omp], [], [], {}, false, "read-only");
+  expect(ompBlocked.permission).toBe("");
+  expect(draftPermissionIssue(omp, ompBlocked.permission, "read-only")).toBe("unsupported");
+
+  // Once the user explicitly chooses a permission for this draft, the block clears.
+  const ompConfirmed = draftChoices([omp], [], [], { permission: "default" }, false, "read-only");
+  expect(ompConfirmed.permission).toBe("default");
+  expect(draftPermissionIssue(omp, ompConfirmed.permission, "read-only")).toBeUndefined();
 });
 
 test("temporary per-draft permission overrides only that draft and never alters global default", () => {

@@ -112,6 +112,9 @@ export const ko = {
   "defaultPermission.option.autoEdit": "자동 편집",
   "defaultPermission.option.full": "전체 액세스",
   "defaultPermission.option.dangerous": "Dangerous(모든 요청 자동 승인)",
+  "defaultPermission.choose": "권한 선택",
+  "defaultPermission.unsupported":
+    "이 에이전트에는 기본 권한 설정 이하의 수준이 없습니다. 계속하려면 권한을 직접 선택하세요.",
   "quality.title": "화질",
   "quality.option.auto": "자동",
   "quality.option.save-data": "데이터 절약",
