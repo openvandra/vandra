@@ -16,7 +16,7 @@ test("fifty different presses hold the viewport while turns finish", async () =>
       .texts()
       .filter((t) => /^Route \d+$/.test(t))
       .map((t) => Number(t.slice(6)));
-  const title = (id: number) => "text:Route " + id;
+  const title = (id: number) => `text:Route ${id}`;
   const viewport = () => {
     const box = app.layout(list)!;
     return routes().filter((id) => {
@@ -32,7 +32,7 @@ test("fifty different presses hold the viewport while turns finish", async () =>
     const order = routes().filter((i) => visible.includes(i));
     const anchors = [visible[0]!, id, visible[visible.length - 1]!];
     return (
-      order.join(",") + " / " + anchors.map((i) => i + "@" + app.layout(title(i))?.y).join(",")
+      `${order.join(",")} / ${anchors.map((i) => `${i}@${app.layout(title(i))?.y}`).join(",")}`
     );
   };
   const seen = new Set<number>();
@@ -49,7 +49,7 @@ test("fifty different presses hold the viewport while turns finish", async () =>
       visible = viewport();
       pick = next();
     }
-    if (pick === undefined) throw new Error("No new visible route at " + n + ": " + visible);
+    if (pick === undefined) throw new Error(`No new visible route at ${n}: ${visible}`);
     seen.add(pick);
     await app.hover(title(pick));
     const before = frame(pick);

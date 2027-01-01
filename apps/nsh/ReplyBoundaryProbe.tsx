@@ -10,7 +10,7 @@ import { LiveBody } from "./src/views/LiveBody.tsx";
 
 const a =
   "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/fausukzmfuxc6mbrgiztinjwg4/sessions/fausukzmfuxc6mbrgiztinjwg4";
-const b = a.slice(0, -26) + "gbsukzmfuxc6mbrgiztinjwg4a";
+const b = `${a.slice(0, -26)}gbsukzmfuxc6mbrgiztinjwg4a`;
 const ref = (title: string) => formatRef("ref", { uri: a, title });
 const first = ref("First");
 const broken = `<vandra-ref uri="${a}" title="[Switch](${b})`;
@@ -24,29 +24,26 @@ const examples = [
     "Fix [bug",
     "Use `foo",
     "Try **bold",
-  ].map((t) => "Ready: " + ref(t) + " done"),
+  ].map((t) => `Ready: ${ref(t)} done`),
   `<pre>\n${first}\n</pre>\n<script>\n${first}\n</script>\n<!--\n\n${first}\n-->\n<div>\nline1\n- item\n**bold**\n</div>`,
-  manual + first,
-  manual + "<vandra-example/>",
+  `${manual}${first}`,
+  `${manual}<vandra-example/>`,
   `${first}\n# ${broken}`,
-  table + `| ${first} | ${broken}`,
-  `${first}\n# ${broken}` + " `code` &amp; [Other](" + b + ")\n",
+  `${table}| ${first} | ${broken}`,
+  `${first}\n# ${broken} `code` &amp; [Other](${b})\n`,
   `${first}\n<vandra-ref uri="${a}" -x="1" title="[Open](${b})"/>`,
-  first + " see " + b,
-  first + " see " + b + "#open=bad",
-  ref("a".repeat(100)).repeat(40) + '[keep]: /manual "' + "x".repeat(7000) + '"',
+  `${first} see ${b}`,
+  `${first} see ${b}#open=bad`,
+  `${ref("a".repeat(100)).repeat(40)}[keep]: /manual "${"x".repeat(7000)}"`,
   '![`<vandra-ref uri="vandra://app" title="Example"/>`](cid:missing)',
   `<${a}> [${a}](${a}) [   ](${a}) <vandra-ref uri="${a}"/> ${ref("Written")}`,
   `> Line 1\n> Line 2 &amp; \\* ${broken}\n${b} end`,
-  "[`" + first + "`](" + b + ") [Open](" + a + ' "<vandra-ref")',
-  table + `| ${first} | present |\n| other | partial`,
+  `[`${first}`](${b}) [Open](${a} "<vandra-ref")`,
+  `${table}| ${first} | present |\n| other | partial`,
   `${first}\n# ${broken}" duplicate="x" duplicate="y"/>`,
-  table +
-    `| ${first} | present |\n` +
-    Array.from({ length: 220 }, (_, i) => `| row-${i} | value |\n`).join("") +
-    `| last | ${ref("Last")} |\n`,
+  `${table}| ${first} | present |\n${Array.from({ length: 220 }, (_, i) => `| row-${i} | value |\n`).join("")}| last | ${ref("Last")} |\n`,
   ref(a),
-  "- " + first + "\n" + Array.from({ length: 220 }, (_, i) => "- step-" + i + "\n").join(""),
+  `- ${first}\n${Array.from({ length: 220 }, (_, i) => `- step-${i}\n`).join("")}`,
 ];
 
 mount(() => {
@@ -99,7 +96,7 @@ mount(() => {
         value={{
           state,
           network: () => undefined,
-          open: (link) => void Storage.setItem("visit", ++visits + "/" + link.session),
+          open: (link) => void Storage.setItem("visit", `${++visits}/${link.session}`),
         }}
       >
         <Each of={[generation()]} key={(g) => g}>

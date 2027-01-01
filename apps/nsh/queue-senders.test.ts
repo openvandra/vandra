@@ -14,14 +14,14 @@ for (const scheme of capture ? ["light", "dark"] : ["light"]) {
   test(`session messages stay read-only among editable drafts in ${scheme}`, async () => {
     const app = await start(scheme);
     await app.waitFor("id:queue:1");
-    await shot(app, scheme + "-folded");
+    await shot(app, `${scheme}-folded`);
     const words = app.accessibility("id:queue:1 >> label:Send now")?.description;
     await app.press("role:button[4 more]");
     await app.waitFor("id:queue:5");
-    await shot(app, scheme + "-expanded");
+    await shot(app, `${scheme}-expanded`);
     await app.press("role:button[Manage queue]");
     await app.waitFor("id:queue:manager:1");
-    await shot(app, scheme + "-manager");
+    await shot(app, `${scheme}-manager`);
     expect(words).toContain("Release review");
     expect(words).toContain("请确认新版的搜索结果。");
     expect(app.texts().some((line) => line.includes("<vandra-message "))).toBe(false);
