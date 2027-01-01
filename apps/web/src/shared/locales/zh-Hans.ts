@@ -447,6 +447,11 @@ export const zhHans = {
   "childDefaults.agent": "Agent",
   "childDefaults.sameAgent": "与启动它的会话相同",
   "childDefaults.modelAndEffort": "模型与思考强度",
+  "defaultPermissions.title": "默认权限级别",
+  "defaultPermissions.description":
+    "在本设备手动新建对话时为每个 Agent 预选的默认权限级别；不影响由 Agent 自动启动的子会话。",
+  "defaultPermissions.lastUsed": "跟随上次会话",
+  "defaultPermissions.saveFailed": "无法保存到浏览器存储，更改仅在当前页面重新加载前有效。",
   "childDefaults.auto": "自动",
   "childDefaults.effortOf": "{agent} · 思考强度",
   "childDefaults.reset": "恢复为网络默认设置",

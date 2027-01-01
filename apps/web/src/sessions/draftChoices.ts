@@ -37,13 +37,15 @@ export function draftAccountIssue(
 }
 
 // draftChoices is a draft's choices: those picked, else as the latest
-// conversation that matches those before them chose (used, latest first).
+// conversation that matches those before them chose (used, latest first),
+// with any per-agent default permission taking precedence over used.
 export function draftChoices(
   agents: Agent[],
   providers: Provider[],
   used: readonly Used[],
   chosen: Partial<DraftChoices> = {},
   noProject = false,
+  defaultPermissions?: Readonly<Record<string, string>>,
 ): DraftChoices {
   // What was picked for one mode is not the other's.
   const offered = offeredAgent(agents, chosen.agent);
@@ -107,7 +109,10 @@ export function draftChoices(
   const effort = accountUnavailable
     ? ""
     : (kept.effort ?? ofProvider.find((u) => u.model === model)?.effort ?? "");
-  const permission = picked.permission ?? ofAgent[0]?.permission;
+  const fixed = defaultPermissions?.[agent.id];
+  const permission =
+    picked.permission ??
+    (agent.permissions.some((p) => p.id === fixed) ? fixed : ofAgent[0]?.permission);
   return {
     agent: agent.id,
     provider: providerKey,
@@ -133,6 +138,7 @@ export function changeDraftChoice(
   choices: DraftChoices,
   field: keyof DraftChoices,
   value: string,
+  defaultPermissions?: Readonly<Record<string, string>>,
 ): DraftChoices {
   const { agent, provider } = choices;
   const next =
@@ -143,7 +149,43 @@ export function changeDraftChoice(
         : field === "model"
           ? { agent, provider, permission: choices.permission, model: value }
           : { ...choices, [field]: value };
-  return draftChoices(agents, providers, used, next);
+  return draftChoices(agents, providers, used, next, false, defaultPermissions);
+}
+
+// applyDraftPick computes the partial pick to persist after applying changes:
+// permission is persisted only when explicitly chosen by the user (and retained
+// across provider/model/effort changes, cleared on agent switch), so inherited
+// defaults stay live when Settings change.
+export function applyDraftPick(
+  agents: Agent[],
+  providers: Provider[],
+  used: readonly Used[],
+  currentPick: Partial<DraftChoices>,
+  changes: readonly (readonly [keyof DraftChoices, string])[],
+  defaultPermissions?: Readonly<Record<string, string>>,
+  noProject = false,
+): Partial<DraftChoices> {
+  let now = draftChoices(agents, providers, used, currentPick, noProject, defaultPermissions);
+  let explicitPermission =
+    currentPick.agent && currentPick.agent !== now.agent ? undefined : currentPick.permission;
+  for (const [field, value] of changes) {
+    now = changeDraftChoice(agents, providers, used, now, field, value, defaultPermissions);
+    if (field === "agent") {
+      explicitPermission = undefined;
+    } else if (field === "permission") {
+      explicitPermission = now.permission;
+    }
+  }
+  const next: Partial<DraftChoices> = {
+    agent: now.agent,
+    provider: now.provider,
+    model: now.model,
+    effort: now.effort,
+  };
+  if (explicitPermission !== undefined) {
+    next.permission = explicitPermission;
+  }
+  return next;
 }
 
 export function draftReason({

@@ -459,6 +459,12 @@ export const en = {
   "childDefaults.agent": "Agent",
   "childDefaults.sameAgent": "Same as the session that starts it",
   "childDefaults.modelAndEffort": "Model and effort",
+  "defaultPermissions.title": "Default permissions",
+  "defaultPermissions.description":
+    "Permission level preselected for each agent when you start a new conversation on this device. Does not apply to conversations started by agents.",
+  "defaultPermissions.lastUsed": "Follow last conversation",
+  "defaultPermissions.saveFailed":
+    "Could not save to browser storage. Changes apply only until this page reloads.",
   "childDefaults.auto": "Auto",
   "childDefaults.effortOf": "{agent} · Effort",
   "childDefaults.reset": "Back to the Network default",
