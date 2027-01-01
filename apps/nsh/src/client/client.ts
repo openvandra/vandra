@@ -178,6 +178,7 @@ export type SessionOperation =
   | RecoveryAction
   | "rename"
   | "archive"
+  | "unarchive"
   | "compact"
   | "unqueue"
   | "edit-queued"
@@ -2608,6 +2609,19 @@ export class NativeClient {
       "archive",
       (sig) => new AppCommands(withSignal(current.remote, sig)).archive(id),
       { remote: current.remote },
+    );
+  }
+
+  async unarchiveSession(id: string, originNode?: string): Promise<void> {
+    if (originNode !== undefined && originNode !== this.snapshot.nodeId)
+      throw new Error("The selected Node changed. Open Archive again to restore.");
+    const locked = this.#lockNode(originNode);
+    return this.#commands(locked.key).session.run(
+      locked.key,
+      id,
+      "unarchive",
+      (sig) => new AppCommands(withSignal(locked.remote, sig)).unarchive(id),
+      { remote: locked.remote },
     );
   }
 

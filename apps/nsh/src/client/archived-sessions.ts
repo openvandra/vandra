@@ -1,0 +1,356 @@
+import { create } from "@bufbuild/protobuf";
+import {
+  type PastSession,
+  PastSessionSchema,
+  type Project,
+  type Session,
+  usageId,
+} from "@vandra/app";
+
+export type ArchivedProjectGroup = {
+  readonly path: string;
+  readonly name: string;
+  readonly latestMs: number;
+  readonly removed: boolean;
+  readonly entries: readonly PastSession[];
+};
+
+export type ArchivedSortOrder = "newest" | "oldest";
+
+export type ArchivedProjectState = "listed" | "removed" | "unlisted" | "none";
+
+export type ArchivedGroup = {
+  readonly kind: "project" | "no-project";
+  readonly key: string;
+  readonly path: string;
+  readonly name: string;
+  readonly projectState: ArchivedProjectState;
+  readonly latestMs: number;
+  readonly removed: boolean;
+  readonly entries: readonly PastSession[];
+};
+
+const NO_PROJECT_KEY = "__no_project__";
+
+function latestMs(session: Session): bigint {
+  let latest = session.createdMs;
+  if (session.activeMs > latest) latest = session.activeMs;
+  if (session.stoppedMs > latest) latest = session.stoppedMs;
+  return latest;
+}
+
+function comparePast(a: PastSession, b: PastSession): number {
+  if (a.updatedMs !== b.updatedMs) return b.updatedMs > a.updatedMs ? 1 : -1;
+  if (a.id < b.id) return -1;
+  if (a.id > b.id) return 1;
+  return 0;
+}
+
+function unlistedIds(sessions: readonly Session[]): Set<string> {
+  const ids = new Set<string>();
+  for (const session of sessions) {
+    if (session.unlisted) ids.add(session.id);
+  }
+  return ids;
+}
+
+function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+}
+
+/**
+ * Merges agent-reported history with archived Vandra sessions that are absent
+ * from history (for example ACP agents without ListSessions, entries beyond
+ * the agent history cap, or freshly archived conversations before refresh).
+ *
+ * Synthetic entries preserve `usageId` as their lookup id when a native id is
+ * known so cost lookup keeps working, while leaving `native` empty so fork
+ * remains gated on a real native history entry.
+ */
+export function withArchived(
+  past: readonly PastSession[],
+  sessions: readonly Session[],
+): PastSession[] {
+  const bySession = new Set<string>();
+  const byNative = new Set<string>();
+  const seenIds = new Set<string>();
+  for (const entry of past) {
+    if (entry.session) bySession.add(entry.session);
+    if (entry.native) byNative.add(`${entry.agent}:${entry.native}`);
+    seenIds.add(entry.id);
+  }
+
+  const synthetic: PastSession[] = [];
+  for (const session of sessions) {
+    if (
+      !session.unlisted ||
+      session.nativeTerminal ||
+      bySession.has(session.id) ||
+      (session.native && byNative.has(`${session.agent}:${session.native}`))
+    ) {
+      continue;
+    }
+    const nativeKey = session.native ? usageId(session.agent, session.native) : "";
+    const id = nativeKey && !seenIds.has(nativeKey) ? nativeKey : `session:${session.id}`;
+    seenIds.add(id);
+    if (session.native) byNative.add(`${session.agent}:${session.native}`);
+    synthetic.push(
+      create(PastSessionSchema, {
+        id,
+        agent: session.agent,
+        cwd: session.cwd,
+        title: session.title,
+        updatedMs: latestMs(session),
+        session: session.id,
+        checkout: session.checkout,
+        branch: session.branch,
+        home: session.home || session.scratch || !session.cwd,
+        removed: session.removed,
+        ...(session.elsewhere ? { elsewhere: session.elsewhere } : {}),
+      }),
+    );
+  }
+  return synthetic.length > 0 ? [...past, ...synthetic] : [...past];
+}
+
+/**
+ * Returns visible archived and historical conversations belonging to `path`,
+ * sorted newest first.
+ */
+export function pastInProject(
+  past: readonly PastSession[],
+  sessions: readonly Session[],
+  path: string,
+): PastSession[] {
+  const unlisted = unlistedIds(sessions);
+  return withArchived(past, sessions)
+    .filter(
+      (entry) =>
+        !entry.gone &&
+        !entry.home &&
+        (entry.checkout || entry.cwd) === path &&
+        (!entry.session || unlisted.has(entry.session)),
+    )
+    .sort(comparePast);
+}
+
+/**
+ * Returns visible archived and historical conversations that do not belong to
+ * any project (scratch, home directory, or empty cwd), sorted newest first.
+ */
+export function archivedAtHome(
+  past: readonly PastSession[],
+  sessions: readonly Session[],
+): PastSession[] {
+  const unlisted = unlistedIds(sessions);
+  return withArchived(past, sessions)
+    .filter((entry) => !entry.gone && entry.home && (!entry.session || unlisted.has(entry.session)))
+    .sort(comparePast);
+}
+
+/**
+ * Groups archived Vandra sessions whose project is no longer listed on Home
+ * (removed from Vandra via `hidden`, never added as a project, or deleted on
+ * disk), sorted by most recent activity per project.
+ */
+export function archivedInRemovedProjects(
+  sessions: readonly Session[],
+  projects: readonly Project[],
+): ArchivedProjectGroup[] {
+  const listedPaths = new Set<string>();
+  for (const project of projects) {
+    if (!project.hidden) listedPaths.add(project.path);
+  }
+
+  const orphans = sessions.filter(
+    (session) =>
+      session.unlisted &&
+      !session.nativeTerminal &&
+      !session.home &&
+      !session.scratch &&
+      Boolean(session.cwd) &&
+      !listedPaths.has(session.checkout || session.cwd),
+  );
+  if (orphans.length === 0) return [];
+
+  const entries = withArchived([], orphans).sort(comparePast);
+  const byPath = new Map<string, PastSession[]>();
+  for (const entry of entries) {
+    const path = entry.checkout || entry.cwd;
+    if (!path) continue;
+    const bucket = byPath.get(path);
+    if (bucket) bucket.push(entry);
+    else byPath.set(path, [entry]);
+  }
+
+  const groups: ArchivedProjectGroup[] = [];
+  for (const [path, items] of byPath) {
+    const latest = items.reduce((max, entry) => Math.max(max, Number(entry.updatedMs)), 0);
+    groups.push({
+      path,
+      name: folderName(path),
+      latestMs: latest,
+      removed: items.every((entry) => entry.removed),
+      entries: items,
+    });
+  }
+  groups.sort((a, b) => {
+    if (a.latestMs !== b.latestMs) return b.latestMs - a.latestMs;
+    if (a.path < b.path) return -1;
+    if (a.path > b.path) return 1;
+    return 0;
+  });
+  return groups;
+}
+
+export function filterPast(
+  entries: readonly PastSession[],
+  query: string,
+  untitled: string,
+): PastSession[] {
+  const text = query.trim().toLocaleLowerCase();
+  if (!text) return [...entries];
+  return entries.filter((entry) => {
+    const title = (entry.title || untitled).toLocaleLowerCase();
+    const branch = entry.branch.toLocaleLowerCase();
+    return title.includes(text) || branch.includes(text);
+  });
+}
+
+export function filterArchivedProjectGroups(
+  groups: readonly ArchivedProjectGroup[],
+  query: string,
+  untitled: string,
+): ArchivedProjectGroup[] {
+  const text = query.trim().toLocaleLowerCase();
+  if (!text) return [...groups];
+  const out: ArchivedProjectGroup[] = [];
+  for (const group of groups) {
+    const matchesProject = `${group.name}\n${group.path}`.toLocaleLowerCase().includes(text);
+    if (matchesProject) {
+      out.push(group);
+      continue;
+    }
+    const entries = filterPast(group.entries, text, untitled);
+    if (entries.length > 0) out.push({ ...group, entries });
+  }
+  return out;
+}
+
+function comparePastOrder(sort: ArchivedSortOrder) {
+  return (a: PastSession, b: PastSession): number => {
+    if (a.updatedMs !== b.updatedMs) {
+      const diff = b.updatedMs > a.updatedMs ? 1 : -1;
+      return sort === "oldest" ? -diff : diff;
+    }
+    if (a.id < b.id) return -1;
+    if (a.id > b.id) return 1;
+    return 0;
+  };
+}
+
+/**
+ * Builds the complete project-grouped archive view for the centralized Archive
+ * page, covering active projects, removed/unlisted projects, and conversations
+ * without a project.
+ */
+export function allArchivedGroups(
+  past: readonly PastSession[],
+  sessions: readonly Session[],
+  projects: readonly Project[],
+  options: { readonly noProjectLabel: string; readonly sort?: ArchivedSortOrder },
+): ArchivedGroup[] {
+  const sort = options.sort ?? "newest";
+  const unlisted = unlistedIds(sessions);
+  const projectByPath = new Map<string, Project>();
+  for (const project of projects) projectByPath.set(project.path, project);
+
+  const visible = withArchived(past, sessions).filter(
+    (entry) => !entry.gone && (!entry.session || unlisted.has(entry.session)),
+  );
+  if (visible.length === 0) return [];
+
+  const buckets = new Map<
+    string,
+    { kind: "project" | "no-project"; path: string; entries: PastSession[] }
+  >();
+  for (const entry of visible) {
+    const isNoProject = entry.home || !entry.cwd;
+    const path = isNoProject ? "" : entry.checkout || entry.cwd;
+    const key = isNoProject ? NO_PROJECT_KEY : path;
+    const held = buckets.get(key);
+    if (held) held.entries.push(entry);
+    else buckets.set(key, { kind: isNoProject ? "no-project" : "project", path, entries: [entry] });
+  }
+
+  const orderEntries = comparePastOrder(sort);
+  const groups: ArchivedGroup[] = [];
+  for (const [key, bucket] of buckets) {
+    bucket.entries.sort(orderEntries);
+    const removed = bucket.kind === "project" && bucket.entries.every((entry) => entry.removed);
+    let projectState: ArchivedProjectState = "none";
+    if (bucket.kind === "project") {
+      const record = projectByPath.get(bucket.path);
+      if (record && !record.hidden && !removed) projectState = "listed";
+      else if (record?.hidden || removed) projectState = "removed";
+      else projectState = "unlisted";
+    }
+    const leadMs = Number(bucket.entries[0]?.updatedMs ?? 0n);
+    groups.push({
+      kind: bucket.kind,
+      key,
+      path: bucket.path,
+      name: bucket.kind === "no-project" ? options.noProjectLabel : folderName(bucket.path),
+      projectState,
+      latestMs: leadMs,
+      removed,
+      entries: bucket.entries,
+    });
+  }
+
+  groups.sort((a, b) => {
+    if (a.latestMs !== b.latestMs) {
+      return sort === "oldest" ? a.latestMs - b.latestMs : b.latestMs - a.latestMs;
+    }
+    if (a.key < b.key) return -1;
+    if (a.key > b.key) return 1;
+    return 0;
+  });
+  return groups;
+}
+
+export function filterArchivedGroups(
+  groups: readonly ArchivedGroup[],
+  query: string,
+  untitled: string,
+): ArchivedGroup[] {
+  const text = query.trim().toLocaleLowerCase();
+  if (!text) return [...groups];
+  const out: ArchivedGroup[] = [];
+  for (const group of groups) {
+    const matchesGroup = `${group.name}\n${group.path}`.toLocaleLowerCase().includes(text);
+    if (matchesGroup) {
+      out.push(group);
+      continue;
+    }
+    const entries = filterPast(group.entries, text, untitled);
+    if (entries.length > 0) out.push({ ...group, entries });
+  }
+  return out;
+}
+
+/**
+ * Returns the project path that should be re-added when unarchiving `entry`
+ * from a removed (`hidden: true`) project, so the restored conversation
+ * reappears in the sidebar instead of remaining hidden under `removedAt`.
+ */
+export function needsProjectRestore(
+  entry: PastSession,
+  projects: readonly Project[],
+): string | undefined {
+  if (entry.home || entry.removed) return undefined;
+  const path = entry.checkout || entry.cwd;
+  if (!path) return undefined;
+  const record = projects.find((project) => project.path === path);
+  return record?.hidden ? path : undefined;
+}

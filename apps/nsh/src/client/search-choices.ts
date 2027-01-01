@@ -1,5 +1,6 @@
 import type { PastSession, Project, Session } from "@vandra/app";
 import { type SearchFound, searchFound } from "../shared/searchFound.ts";
+import { withArchived } from "./archived-sessions.ts";
 import type { Snapshot } from "./client.ts";
 import { replacements } from "./list-updates.ts";
 import { navigation } from "./navigation.ts";
@@ -43,7 +44,7 @@ export function searchProjects(
         if (project.hidden && !known.has(project.path)) past.set(project.path, 0);
       }
     }
-    for (const h of machine.history ?? []) {
+    for (const h of withArchived(machine.history ?? [], machine.sessions)) {
       const path = h.checkout || h.cwd;
       if (!h.cwd || h.home || h.gone) continue;
       if (known.has(path)) known.set(path, Math.max(known.get(path)!, Number(h.updatedMs)));
