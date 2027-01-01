@@ -342,7 +342,9 @@ func configTokens(d *json.Decoder, depth int, rules bool) bool {
 				}
 			}
 		}
-		if !configTokens(d, depth+1, !(key == "properties" && depth == 0 || key == "title" && depth == 6)) {
+		// Property names and localized column titles use plugin-defined keys.
+		freeKeys := key == "properties" && depth == 0 || key == "title" && depth == 6
+		if !configTokens(d, depth+1, !freeKeys) {
 			return false
 		}
 	}

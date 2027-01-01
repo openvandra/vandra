@@ -35,10 +35,7 @@
         "x-ui": {
           "group": "idle",
           "unit": "tokens",
-          "scopes": [
-            "node",
-            "session"
-          ]
+          "scopes": ["node", "session"]
         }
       },
       "compactRules": {
@@ -48,9 +45,7 @@
         "maxLength": 4096,
         "x-ui": {
           "group": "idle",
-          "scopes": [
-            "node"
-          ],
+          "scopes": ["node"],
           "control": "table",
           "table": {
             "maxRows": 64,
@@ -94,10 +89,7 @@
         "default": true,
         "x-ui": {
           "group": "queue",
-          "scopes": [
-            "node",
-            "session"
-          ]
+          "scopes": ["node", "session"]
         }
       }
     }
