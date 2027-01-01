@@ -250,4 +250,16 @@ test("temporary per-draft permission overrides only that draft and never alters 
     "last-used",
   );
   expect(lastUsed).toMatchObject({ agent: "claude", permission: "acceptEdits" });
+
+  // Under "last-used", if an explicit draft pick is removed by the plugin, fall back to
+  // the agent default rather than silently reusing a dangerous historical session permission.
+  const removedPick = draftChoices(
+    agents,
+    [],
+    [{ agent: "claude", provider: "", model: "", effort: "", permission: "dangerous" }],
+    { agent: "claude", permission: "removed-level" },
+    false,
+    "last-used",
+  );
+  expect(removedPick).toMatchObject({ agent: "claude", permission: "default" });
 });

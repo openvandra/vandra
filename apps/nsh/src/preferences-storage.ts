@@ -82,6 +82,7 @@ export function createPreferenceStore(options: {
   onStatusChange: (status: PreferencesState, error: string) => void;
 }) {
   let loadStatus: "loading" | "ready" | "error" = "loading";
+  let loadFailure: "none" | "read-error" | "corrupt" = "none";
   let loadError = "";
   let saving = false;
   let waitingForLoad = 0;
@@ -105,6 +106,7 @@ export function createPreferenceStore(options: {
     (values) => {
       options.commit(values);
       loadStatus = "ready";
+      loadFailure = "none";
       loadError = "";
     },
     (pending) => {
@@ -119,22 +121,36 @@ export function createPreferenceStore(options: {
     if (isReady()) return Promise.resolve();
     if (loadInFlight) return loadInFlight;
     loadStatus = "loading";
+    loadFailure = "none";
     loadError = "";
     emit();
     const run = (async () => {
       try {
         const raw = await options.read();
         if (!isReady()) {
-          if (raw) {
-            const parsed = parseStoredPreferencesStrict(raw);
-            options.commit({ ...options.readCommitted(), ...parsed });
+          if (raw != null) {
+            try {
+              const parsed = parseStoredPreferencesStrict(raw);
+              options.commit({ ...options.readCommitted(), ...parsed });
+            } catch (parseCause) {
+              const recovered = parseStoredPreferences(raw);
+              if (Object.keys(recovered).length > 0) {
+                options.commit({ ...options.readCommitted(), ...recovered });
+              }
+              loadStatus = "error";
+              loadFailure = "corrupt";
+              loadError = parseCause instanceof Error ? parseCause.message : String(parseCause);
+              return;
+            }
           }
           loadStatus = "ready";
+          loadFailure = "none";
           loadError = "";
         }
       } catch (cause) {
         if (!isReady()) {
           loadStatus = "error";
+          loadFailure = "read-error";
           loadError = cause instanceof Error ? cause.message : String(cause);
         }
       } finally {
@@ -154,8 +170,10 @@ export function createPreferenceStore(options: {
       let pendingSave: Promise<void> | undefined;
       try {
         await load();
-        if (loadStatus === "error" && patch.defaultPermission === undefined) {
-          throw new Error(loadError || "Could not load preferences.");
+        if (loadStatus === "error") {
+          if (loadFailure !== "corrupt" || patch.defaultPermission === undefined) {
+            throw new Error(loadError || "Could not load preferences.");
+          }
         }
         pendingSave = saver(patch);
       } finally {

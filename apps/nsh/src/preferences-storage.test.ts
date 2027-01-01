@@ -250,14 +250,17 @@ test("createPreferenceStore waits for initial load before writing unrelated upda
     defaultPermission: "read-only",
   });
 
-  // When storage read persistently fails, explicitly choosing defaultPermission recovers to ready.
+  // When storage read fails with an I/O error, never overwrite unread storage.
   let errorCommitted = defaultPrefs();
   let errorStatus: PreferencesState = "loading";
+  const unreadableWrites: string[] = [];
   const brokenStore = createPreferenceStore({
     read: async () => {
-      throw new Error("corrupt");
+      throw new Error("storage offline");
     },
-    write: async () => {},
+    write: async (raw) => {
+      unreadableWrites.push(raw);
+    },
     readCommitted: () => errorCommitted,
     commit: (values) => {
       errorCommitted = values;
@@ -268,21 +271,52 @@ test("createPreferenceStore waits for initial load before writing unrelated upda
   });
   await brokenStore.load();
   expect(errorStatus).toBe("error");
-  await brokenStore.update({ defaultPermission: "read-only" });
-  expect(errorStatus).toBe("ready");
-  expect(errorCommitted.defaultPermission).toBe("read-only");
+  await expect(brokenStore.update({ defaultPermission: "read-only" })).rejects.toThrow(
+    "storage offline",
+  );
+  expect(errorStatus).toBe("error");
+  expect(unreadableWrites).toHaveLength(0);
 
-  // Corrupted JSON or invalid stored defaultPermission stays blocked in error state.
-  let corruptStatus: PreferencesState = "loading";
-  const corruptStore = createPreferenceStore({
-    read: async () => "{corrupted",
+  // Empty string and corrupted JSON are treated as corrupt (not absent).
+  let emptyStatus: PreferencesState = "loading";
+  const emptyStore = createPreferenceStore({
+    read: async () => "",
     write: async () => {},
     readCommitted: defaultPrefs,
     commit: () => {},
+    onStatusChange: (next) => {
+      emptyStatus = next;
+    },
+  });
+  await emptyStore.load();
+  expect(emptyStatus).toBe("error");
+
+  // Partially corrupt record recovers valid fields and lets explicit defaultPermission repair it.
+  let corruptCommitted = defaultPrefs();
+  let corruptStatus: PreferencesState = "loading";
+  const repairedWrites: string[] = [];
+  const corruptStore = createPreferenceStore({
+    read: async () => JSON.stringify({ theme: "dark", defaultPermission: "bogus" }),
+    write: async (raw) => {
+      repairedWrites.push(raw);
+    },
+    readCommitted: () => corruptCommitted,
+    commit: (values) => {
+      corruptCommitted = values;
+    },
     onStatusChange: (next) => {
       corruptStatus = next;
     },
   });
   await corruptStore.load();
   expect(corruptStatus).toBe("error");
+  expect(corruptCommitted.theme).toBe("dark");
+  await corruptStore.update({ defaultPermission: "read-only" });
+  expect(corruptStatus).toBe("ready");
+  expect(corruptCommitted.theme).toBe("dark");
+  expect(corruptCommitted.defaultPermission).toBe("read-only");
+  expect(JSON.parse(repairedWrites[0]!)).toMatchObject({
+    theme: "dark",
+    defaultPermission: "read-only",
+  });
 });

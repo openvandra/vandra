@@ -124,8 +124,10 @@ export function draftChoices(
       ? resolved.id
       : resolved.kind === "unsupported"
         ? ""
-        : (agent.permissions.find((p) => p.id === ofAgent[0]?.permission)?.id ??
-          defaultPermission(agent)));
+        : picked.permission !== undefined
+          ? defaultPermission(agent)
+          : (agent.permissions.find((p) => p.id === ofAgent[0]?.permission)?.id ??
+            defaultPermission(agent)));
   return {
     agent: agent.id,
     provider: providerKey,
