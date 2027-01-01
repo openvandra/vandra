@@ -186,6 +186,8 @@ func main() {
 		err = runAPI(os.Args[2:], os.Stdin, os.Stdout)
 	case "mcp":
 		err = runMCP(os.Args[2:], os.Stdin, os.Stdout)
+	case "card-mcp":
+		err = app.ServeCardMCP(context.Background(), os.Stdin, os.Stdout)
 	case "acp-mcp":
 		err = acpagent.BridgeMCP(context.Background(), os.Stdin, os.Stdout)
 	case "relay":

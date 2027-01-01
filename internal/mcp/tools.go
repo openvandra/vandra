@@ -15,8 +15,15 @@ type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	InputSchema json.RawMessage `json:"inputSchema"`
+	Annotations *Annotations    `json:"annotations,omitempty"`
 	// Method is the API method the tool calls.
 	Method string `json:"-"`
+}
+
+// Annotations describe tool effects to the MCP client.
+type Annotations struct {
+	ReadOnlyHint  bool `json:"readOnlyHint"`
+	OpenWorldHint bool `json:"openWorldHint"`
 }
 
 // notTools are methods a token may call that are no tools: the catalogue

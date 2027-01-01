@@ -57,6 +57,7 @@ func (a *Agent) copied(path string) []app.Part {
 }
 
 type rolloutMeta struct {
+	HasCards      bool
 	ID            string
 	Provider      string
 	ForkedFrom    string
@@ -77,10 +78,11 @@ func readRolloutMeta(path, expectedID string) (rolloutMeta, bool) {
 	var meta struct {
 		Type    string `json:"type"`
 		Payload struct {
-			ID       string `json:"id"`
-			Provider string `json:"model_provider"`
-			From     string `json:"forked_from_id"`
-			Ordinal  *int64 `json:"forked_from_ordinal_exclusive"`
+			ID           string          `json:"id"`
+			Provider     string          `json:"model_provider"`
+			From         string          `json:"forked_from_id"`
+			Ordinal      *int64          `json:"forked_from_ordinal_exclusive"`
+			DynamicTools json.RawMessage `json:"dynamic_tools"`
 		} `json:"payload"`
 	}
 	if json.NewDecoder(io.LimitReader(f, maxMeta)).Decode(&meta) != nil ||
@@ -88,6 +90,7 @@ func readRolloutMeta(path, expectedID string) (rolloutMeta, bool) {
 		return rolloutMeta{}, false
 	}
 	return rolloutMeta{
+		HasCards:      hasCardTool(meta.Payload.DynamicTools),
 		ID:            meta.Payload.ID,
 		Provider:      meta.Payload.Provider,
 		ForkedFrom:    meta.Payload.From,

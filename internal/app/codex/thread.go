@@ -182,6 +182,7 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 		}
 		params := threadPolicy(s)
 		params["threadId"], params["excludeTurns"] = s.Native, true
+		a.addCardServer(params["config"].(map[string]any), s.Native, s.Tools)
 		var t threadReply
 		if err := r.call(ctx, "thread/resume", params, &t); err != nil {
 			return openedThread{}, err
@@ -297,6 +298,8 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 	}
 	if method == "thread/start" && len(s.Tools) > 0 {
 		params["dynamicTools"] = dynamicTools(s.Tools)
+	} else if method != "thread/start" {
+		a.addCardServer(params["config"].(map[string]any), cmp.Or(s.Native, s.ForkFrom), s.Tools)
 	}
 	if want == "" && method != "thread/start" {
 		// Named, or Codex takes the provider the thread last ran with,

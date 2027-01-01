@@ -53,7 +53,8 @@ var asked struct {
 
 func fakeModel(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Model     string `json:"model"`
+		Tools     json.RawMessage `json:"tools"`
+		Model     string          `json:"model"`
 		Reasoning struct {
 			Effort string `json:"effort"`
 		} `json:"reasoning"`
@@ -164,6 +165,14 @@ func fakeModel(w http.ResponseWriter, r *http.Request) {
 		c := call("echo", map[string]any{"text": "hi"})
 		c["namespace"] = "vandra"
 		items = append(items, c)
+	case prompt == "show-card":
+		if !bytes.Contains(body.Tools, []byte(`"ui_show"`)) || !bytes.Contains(body.Tools, []byte(`"mcp__echo"`)) {
+			items = append(items, reply)
+			break
+		}
+		c := call("ui_show", map[string]any{"messages": `{"version":"1.0","createSurface":{"surfaceId":"pick","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Text","text":"Ready"}]}}`})
+		c["namespace"] = "mcp__vandra_cards"
+		items = append(items, c)
 	case prompt == "mcp":
 		c := call("echo", map[string]any{"text": "hello"})
 		c["namespace"] = "mcp__echo"
@@ -198,6 +207,12 @@ func realAgent(t *testing.T) *Agent {
 const codexAsPlugin = "VANDRA_CODEX_AS_PLUGIN"
 
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "card-mcp" {
+		if err := app.ServeCardMCP(context.Background(), os.Stdin, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if os.Getenv(codexAsPlugin) != "" {
 		if err := agentplugin.Serve(func(context.Context, agentplugin.Init) (app.Agent, error) { return New("") }, os.Stdin, os.Stdout); err != nil {
 			os.Exit(1)

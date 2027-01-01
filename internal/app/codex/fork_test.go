@@ -194,3 +194,29 @@ func TestCheckForkRefusesItemsOutsideCurrentThreadSegment(t *testing.T) {
 		t.Fatalf("expected ErrForkPoint after duplicate rollout appeared for cached thread, got %v", err)
 	}
 }
+
+func TestCardServerOnlyForEligibleThreadsMissingTheTool(t *testing.T) {
+	a, _ := newServer(t)
+	cards := []app.Tool{{Name: "ui_show"}}
+	path := writeRollout(t, a.Home, "old", "", 0)
+	for _, tc := range []struct {
+		name  string
+		tools []app.Tool
+		saved string
+		want  bool
+	}{
+		{"guest", nil, `[]`, false},
+		{"old", cards, `[{"name":"vandra","tools":[{"name":"session_list"}]}]`, true},
+		{"current", cards, `[{"name":"vandra","tools":[{"name":"ui_show"}]}]`, false},
+	} {
+		line := `{"type":"session_meta","payload":{"id":"old","dynamic_tools":` + tc.saved + `}}`
+		if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		config := map[string]any{}
+		a.addCardServer(config, "old", tc.tools)
+		if _, ok := config["mcp_servers.vandra_cards"]; ok != tc.want {
+			t.Errorf("%s: card server present = %v", tc.name, ok)
+		}
+	}
+}
