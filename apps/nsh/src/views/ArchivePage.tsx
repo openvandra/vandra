@@ -25,7 +25,7 @@ import {
 } from "../client/archived-sessions.ts";
 import { sharedText, t } from "./messages.ts";
 import { NodeIcon } from "./NodeIcon.tsx";
-import { PastList } from "./PastList.tsx";
+import { PastList, ProjectRestoreBanner, type ProjectRestoreFailure } from "./PastList.tsx";
 
 const INITIAL_GROUP_LIMIT = 15;
 const GROUP_PAGE_SIZE = 20;
@@ -37,19 +37,13 @@ export type ArchiveMachine = {
   readonly connected: boolean;
 };
 
-export type ArchiveRestoreFailure = {
-  readonly path: string;
-  readonly sessionId: string;
-  readonly message: string;
-};
-
 export function ArchivePage(props: {
   nodeId: string;
   machines: readonly ArchiveMachine[];
   groups: readonly ArchivedGroup[];
   sort: ArchivedSortOrder;
   error?: string;
-  restoreFailure?: ArchiveRestoreFailure;
+  restoreFailure?: ProjectRestoreFailure;
   retryingRestore?: boolean;
   busy?: boolean;
   unarchivingIds?: ReadonlySet<string>;
@@ -144,37 +138,12 @@ export function ArchivePage(props: {
         />
       </If>
       <If when={props.restoreFailure}>
-        <MessageError
-          title={t("archive.restoreProjectFailed")}
-          description={`${props.restoreFailure!.path}: ${props.restoreFailure!.message}`}
-          action={
-            <View class="flex-row flex-wrap items-center gap-1">
-              <If when={props.onRetryRestore}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={props.retryingRestore}
-                  onPress={props.onRetryRestore}
-                >
-                  {t("archive.retryRestoreProject")}
-                </Button>
-              </If>
-              <If when={props.onOpenRestoredSession}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => props.onOpenRestoredSession?.(props.restoreFailure!.sessionId)}
-                >
-                  {t("archive.openConversation")}
-                </Button>
-              </If>
-              <If when={props.onDismissRestoreFailure}>
-                <Button variant="ghost" size="sm" onPress={props.onDismissRestoreFailure}>
-                  Dismiss
-                </Button>
-              </If>
-            </View>
-          }
+        <ProjectRestoreBanner
+          failure={props.restoreFailure!}
+          retrying={props.retryingRestore}
+          onRetry={props.onRetryRestore}
+          onOpenSession={props.onOpenRestoredSession}
+          onDismiss={props.onDismissRestoreFailure}
         />
       </If>
       <View class="flex-row flex-wrap items-center gap-2">

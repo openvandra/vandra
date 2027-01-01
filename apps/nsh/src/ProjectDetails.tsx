@@ -10,12 +10,13 @@ import {
   MessageError,
 } from "agentui/native";
 import { cleanup, computed, effect, signal, View } from "nsh";
-import { unarchivePastEntry } from "./ArchiveView.tsx";
+import { ProjectRestoreError, unarchivePastEntry } from "./ArchiveView.tsx";
 import { archiveProjectionKey, pastInProject, withArchived } from "./client/archived-sessions.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { openMade } from "./notifications.ts";
 import { ProjectComposer } from "./ProjectComposer.tsx";
 import { pageMentions } from "./pageMentions.ts";
+import { ProjectRestoreBanner, type ProjectRestoreFailure } from "./views/PastList.tsx";
 import { ProjectPage } from "./views/ProjectPage.tsx";
 import { ScratchPlace } from "./views/ScratchPlace.tsx";
 import { byProject, money } from "./views/usage.ts";
@@ -39,6 +40,10 @@ export function ProjectDetails(props: {
   const scratchOpen = signal(false);
   const scratchPath = signal("");
   const error = signal("");
+  const restoreFailure = signal<(ProjectRestoreFailure & { nodeId: string }) | undefined>(
+    undefined,
+  );
+  const retryingRestore = signal(false);
   const starting = signal(false);
   const unarchiving = signal<ReadonlySet<string>>(new Set());
   let disposed = false;
@@ -61,6 +66,7 @@ export function ProjectDetails(props: {
     watched = next;
     checkoutPath.set(props.path);
     choice.set({ fresh: false, branch: "", from: "" });
+    restoreFailure.set(undefined);
     manager.select(true, props.path);
   });
   cleanup(() => manager.select(false));
@@ -124,6 +130,7 @@ export function ProjectDetails(props: {
     const originNode = props.state.nodeId;
     const projects = props.state.projects;
     error.set("");
+    restoreFailure.set(undefined);
     const next = new Set(unarchiving());
     next.add(id);
     unarchiving.set(next);
@@ -137,14 +144,45 @@ export function ProjectDetails(props: {
       },
     })
       .catch((cause) => {
-        if (!disposed && props.client.snapshot.nodeId === originNode)
+        if (disposed || props.client.snapshot.nodeId !== originNode) return;
+        if (cause instanceof ProjectRestoreError) {
+          restoreFailure.set({
+            nodeId: originNode,
+            path: cause.path,
+            sessionId: cause.sessionId,
+            message: cause.causeMessage,
+          });
+        } else {
           error.set(cause instanceof Error ? cause.message : String(cause));
+        }
       })
       .finally(() => {
         if (disposed) return;
         const done = new Set(unarchiving());
         done.delete(id);
         unarchiving.set(done);
+      });
+  };
+  const retryRestore = () => {
+    const failed = restoreFailure();
+    if (!failed || !available() || retryingRestore()) return;
+    const originNode = failed.nodeId;
+    retryingRestore.set(true);
+    void props.client
+      .addProject(failed.path, originNode)
+      .then(() => {
+        if (!disposed && props.client.snapshot.nodeId === originNode) restoreFailure.set(undefined);
+      })
+      .catch((cause) => {
+        if (!disposed && props.client.snapshot.nodeId === originNode) {
+          restoreFailure.set({
+            ...failed,
+            message: cause instanceof Error ? cause.message : String(cause),
+          });
+        }
+      })
+      .finally(() => {
+        if (!disposed) retryingRestore.set(false);
       });
   };
   const connected = () => props.state.connected;
@@ -193,6 +231,15 @@ export function ProjectDetails(props: {
     <View class="flex-1 min-h-0">
       <If when={error() || held().error}>
         <MessageError title="Project" description={error() || held().error} />
+      </If>
+      <If when={restoreFailure()}>
+        <ProjectRestoreBanner
+          failure={restoreFailure()!}
+          retrying={retryingRestore()}
+          onRetry={available() ? retryRestore : undefined}
+          onOpenSession={props.onSession}
+          onDismiss={() => restoreFailure.set(undefined)}
+        />
       </If>
       <If when={held().error && available()}>
         <Button variant="outline" onPress={() => run(manager.refresh())}>

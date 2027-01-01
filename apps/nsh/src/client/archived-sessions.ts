@@ -39,6 +39,45 @@ function latestMs(session: Session): bigint {
   return latest;
 }
 
+function maxBigInt(a: bigint, b: bigint): bigint {
+  if (a > b) return a;
+  return b;
+}
+
+function mergeSessionIntoHistory(matched: PastSession, session: Session): PastSession {
+  const home = matched.home || session.home || session.scratch || !session.cwd;
+  const cwd = session.cwd || matched.cwd;
+  const checkout = session.checkout || matched.checkout;
+  const branch = session.branch || matched.branch;
+  const removed = matched.removed || session.removed;
+  const updatedMs = maxBigInt(latestMs(session), matched.updatedMs);
+  if (
+    matched.session === session.id &&
+    matched.home === home &&
+    matched.cwd === cwd &&
+    matched.checkout === checkout &&
+    matched.branch === branch &&
+    matched.removed === removed &&
+    matched.updatedMs === updatedMs
+  ) {
+    return matched;
+  }
+  return create(PastSessionSchema, {
+    ...matched,
+    session: session.id,
+    cwd,
+    checkout,
+    branch,
+    home,
+    removed,
+    updatedMs,
+  });
+}
+
+function isStandaloneRemoved(entry: PastSession): boolean {
+  return entry.removed && !entry.checkout;
+}
+
 function comparePast(a: PastSession, b: PastSession): number {
   if (a.updatedMs !== b.updatedMs) return b.updatedMs > a.updatedMs ? 1 : -1;
   if (a.id < b.id) return -1;
@@ -73,7 +112,7 @@ export function withArchived(
 ): PastSession[] {
   const unlisted = unlistedIds(sessions);
   const result = past.slice();
-  const bySession = new Set<string>();
+  const linkedSessionIndex = new Map<string, number>();
   const unlinkedNativeIndex = new Map<string, number>();
   const seenIds = new Set<string>();
 
@@ -86,7 +125,7 @@ export function withArchived(
     const visible = !entry.gone && (!entry.session || unlisted.has(entry.session));
     if (!visible) continue;
     if (entry.session) {
-      bySession.add(entry.session);
+      if (!linkedSessionIndex.has(entry.session)) linkedSessionIndex.set(entry.session, i);
     } else if (entry.native) {
       const key = `${entry.agent}:${entry.native}`;
       if (!unlinkedNativeIndex.has(key)) unlinkedNativeIndex.set(key, i);
@@ -94,8 +133,17 @@ export function withArchived(
   }
 
   const synthetic: PastSession[] = [];
+  const handled = new Set<string>();
   for (const session of sessions) {
-    if (!session.unlisted || session.nativeTerminal || bySession.has(session.id)) {
+    if (!session.unlisted || session.nativeTerminal || handled.has(session.id)) {
+      continue;
+    }
+    const linkedIndex = linkedSessionIndex.get(session.id);
+    if (linkedIndex !== undefined) {
+      // Carry the archived session's classification (such as scratch/home or
+      // checkout) onto the linked history entry so grouping stays accurate.
+      handled.add(session.id);
+      result[linkedIndex] = mergeSessionIntoHistory(result[linkedIndex]!, session);
       continue;
     }
     const nativePair = session.native ? `${session.agent}:${session.native}` : "";
@@ -105,24 +153,14 @@ export function withArchived(
       // consume the slot so any additional archived wrapper around the same
       // native id still gets its own synthetic row.
       unlinkedNativeIndex.delete(nativePair);
-      bySession.add(session.id);
-      const matched = result[matchIndex]!;
-      result[matchIndex] = create(PastSessionSchema, {
-        ...matched,
-        session: session.id,
-        cwd: session.cwd || matched.cwd,
-        checkout: session.checkout || matched.checkout,
-        branch: session.branch || matched.branch,
-        home: matched.home || session.home || session.scratch || !session.cwd,
-        removed: matched.removed || session.removed,
-        updatedMs: latestMs(session) > matched.updatedMs ? latestMs(session) : matched.updatedMs,
-      });
+      handled.add(session.id);
+      result[matchIndex] = mergeSessionIntoHistory(result[matchIndex]!, session);
       continue;
     }
     const nativeKey = session.native ? usageId(session.agent, session.native) : "";
     const id = nativeKey && !seenIds.has(nativeKey) ? nativeKey : `session:${session.id}`;
     seenIds.add(id);
-    bySession.add(session.id);
+    handled.add(session.id);
     synthetic.push(
       create(PastSessionSchema, {
         id,
@@ -219,7 +257,7 @@ export function archivedInRemovedProjects(
       path,
       name: folderName(path),
       latestMs: latest,
-      removed: items.every((entry) => entry.removed),
+      removed: items.every(isStandaloneRemoved),
       entries: items,
     });
   }
@@ -316,7 +354,7 @@ export function allArchivedGroups(
   const groups: ArchivedGroup[] = [];
   for (const [key, bucket] of buckets) {
     bucket.entries.sort(orderEntries);
-    const removed = bucket.kind === "project" && bucket.entries.every((entry) => entry.removed);
+    const removed = bucket.kind === "project" && bucket.entries.every(isStandaloneRemoved);
     let projectState: ArchivedProjectState = "none";
     if (bucket.kind === "project") {
       const record = projectByPath.get(bucket.path);

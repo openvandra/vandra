@@ -7,8 +7,9 @@ import {
 } from "./client/archived-sessions.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { openMade } from "./notifications.ts";
-import { ArchivePage, type ArchiveRestoreFailure } from "./views/ArchivePage.tsx";
+import { ArchivePage } from "./views/ArchivePage.tsx";
 import { sharedText, t } from "./views/messages.ts";
+import type { ProjectRestoreFailure } from "./views/PastList.tsx";
 
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
@@ -69,7 +70,7 @@ export function ArchiveView(props: {
 
   const sort = signal<ArchivedSortOrder>("newest");
   const error = signal("");
-  const restoreFailure = signal<(ArchiveRestoreFailure & { nodeId: string }) | undefined>(
+  const restoreFailure = signal<(ProjectRestoreFailure & { nodeId: string }) | undefined>(
     undefined,
   );
   const retryingRestore = signal(false);

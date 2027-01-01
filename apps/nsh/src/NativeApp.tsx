@@ -60,7 +60,7 @@ import { currentWindow } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { LanDiscovery, QrScanner } from "vandra-mobile";
 import { AddProject } from "./AddProject.tsx";
-import { ArchiveView, unarchivePastEntry } from "./ArchiveView.tsx";
+import { ArchiveView, ProjectRestoreError, unarchivePastEntry } from "./ArchiveView.tsx";
 import { type AreaSection, areaNavigation, areaRows } from "./area-navigation.ts";
 import { BridgeAccounts } from "./BridgeAccounts.tsx";
 import { BrowserPage } from "./BrowserPage.tsx";
@@ -162,6 +162,7 @@ import { sharedText, t } from "./views/messages.ts";
 import { NetworkPage } from "./views/NetworkPage.tsx";
 import { OpenTranscriptImage } from "./views/OpenTranscriptImage.ts";
 import { OwnConfigurations } from "./views/OwnConfigurations.tsx";
+import type { ProjectRestoreFailure } from "./views/PastList.tsx";
 import { projectDetail } from "./views/ProjectDetail.tsx";
 import { ProviderEditor } from "./views/ProviderEditor.tsx";
 import { pt } from "./views/pluginMessages.ts";
@@ -1645,6 +1646,7 @@ export function NativeApp(props: {
     sharingConversation.set(false);
     homeQuery.set("");
     homeMentions.search("");
+    homeRestoreFailure.set(undefined);
   });
   const homeHistory = signal(props.client.machineSearch.history);
   cleanup(props.client.machineSearch.watch(homeHistory.set));
@@ -1654,6 +1656,10 @@ export function NativeApp(props: {
   const homePast = () => homeHistory().get(state().nodeId) ?? [];
   const homeMergedPast = () => withArchived(homePast(), state().sessions);
   const homeUnarchiving = signal<ReadonlySet<string>>(new Set());
+  const homeRestoreFailure = signal<(ProjectRestoreFailure & { nodeId: string }) | undefined>(
+    undefined,
+  );
+  const homeRetryingRestore = signal(false);
   const openHomePast = (entry: PastSession, fork = false) => {
     if (entry.session && !fork) return openSession(entry.session);
     const originNode = state().nodeId;
@@ -1669,6 +1675,7 @@ export function NativeApp(props: {
     if (!id || !state().connected || homeUnarchiving().has(id)) return;
     const originNode = state().nodeId;
     const projects = state().projects;
+    homeRestoreFailure.set(undefined);
     const next = new Set(homeUnarchiving());
     next.add(id);
     homeUnarchiving.set(next);
@@ -1682,8 +1689,17 @@ export function NativeApp(props: {
       },
     })
       .catch((cause) => {
-        if (!disposed && props.client.snapshot.nodeId === originNode)
+        if (disposed || props.client.snapshot.nodeId !== originNode) return;
+        if (cause instanceof ProjectRestoreError) {
+          homeRestoreFailure.set({
+            nodeId: originNode,
+            path: cause.path,
+            sessionId: cause.sessionId,
+            message: cause.causeMessage,
+          });
+        } else {
           error.set(commandMessage(cause));
+        }
       })
       .finally(() => {
         if (disposed) return;
@@ -1692,11 +1708,38 @@ export function NativeApp(props: {
         homeUnarchiving.set(done);
       });
   };
+  const retryHomeRestore = () => {
+    const failed = homeRestoreFailure();
+    if (!failed || !state().connected || homeRetryingRestore()) return;
+    const originNode = failed.nodeId;
+    homeRetryingRestore.set(true);
+    void props.client
+      .addProject(failed.path, originNode)
+      .then(() => {
+        if (!disposed && props.client.snapshot.nodeId === originNode)
+          homeRestoreFailure.set(undefined);
+      })
+      .catch((cause) => {
+        if (!disposed && props.client.snapshot.nodeId === originNode) {
+          homeRestoreFailure.set({
+            ...failed,
+            message: cause instanceof Error ? cause.message : String(cause),
+          });
+        }
+      })
+      .finally(() => {
+        if (!disposed) homeRetryingRestore.set(false);
+      });
+  };
   const home = () => (
     <HomePage
       state={state()}
       network={networkStore()}
       history={homePast()}
+      restoreFailure={homeRestoreFailure()}
+      retryingRestore={homeRetryingRestore()}
+      onRetryRestore={state().connected ? retryHomeRestore : undefined}
+      onDismissRestoreFailure={() => homeRestoreFailure.set(undefined)}
       unarchivingIds={homeUnarchiving()}
       onPast={(entry) => openHomePast(entry)}
       onUnarchivePast={state().connected ? unarchiveHomePast : undefined}

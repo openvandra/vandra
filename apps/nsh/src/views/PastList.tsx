@@ -8,9 +8,54 @@ import {
   ItemDescription,
   ItemGroup,
   ItemTitle,
+  MessageError,
 } from "agentui/native";
-import { effect, signal } from "nsh";
+import { effect, signal, View } from "nsh";
 import { sharedText, t } from "./messages.ts";
+
+export type ProjectRestoreFailure = {
+  readonly path: string;
+  readonly sessionId: string;
+  readonly message: string;
+};
+
+export function ProjectRestoreBanner(props: {
+  failure: ProjectRestoreFailure;
+  retrying?: boolean;
+  onRetry?: () => void;
+  onOpenSession?: (sessionId: string) => void;
+  onDismiss?: () => void;
+}) {
+  return (
+    <MessageError
+      title={t("archive.restoreProjectFailed")}
+      description={`${props.failure.path}: ${props.failure.message}`}
+      action={
+        <View class="flex-row flex-wrap items-center gap-1">
+          <If when={props.onRetry}>
+            <Button variant="outline" size="sm" disabled={props.retrying} onPress={props.onRetry}>
+              {t("archive.retryRestoreProject")}
+            </Button>
+          </If>
+          <If when={props.onOpenSession}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onPress={() => props.onOpenSession?.(props.failure.sessionId)}
+            >
+              {t("archive.openConversation")}
+            </Button>
+          </If>
+          <If when={props.onDismiss}>
+            <Button variant="ghost" size="sm" onPress={props.onDismiss}>
+              Dismiss
+            </Button>
+          </If>
+        </View>
+      }
+    />
+  );
+}
 
 const DEFAULT_PAGE_SIZE = 30;
 

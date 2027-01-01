@@ -42,7 +42,7 @@ import { homeSessions, keepOrder } from "./homeSessions.ts";
 import { sharedText, t } from "./messages.ts";
 import { NodeIcon } from "./NodeIcon.tsx";
 import { type PageMention, PageMentions, type PageMentionsAnswer } from "./PageMentions.tsx";
-import { PastList } from "./PastList.tsx";
+import { PastList, ProjectRestoreBanner, type ProjectRestoreFailure } from "./PastList.tsx";
 import { IndexedProjectLines, ProjectLines } from "./ProjectLines.tsx";
 
 const INITIAL_HOME_ROWS = 30;
@@ -52,6 +52,11 @@ function HomeArchivedSections(props: {
   noProject: readonly PastSession[];
   removedProjects: readonly ArchivedProjectGroup[];
   resetKey: string;
+  restoreFailure?: ProjectRestoreFailure;
+  retryingRestore?: boolean;
+  onRetryRestore?: () => void;
+  onOpenRestoredSession?: (sessionId: string) => void;
+  onDismissRestoreFailure?: () => void;
   unarchivingIds?: ReadonlySet<string>;
   onPast?: (entry: PastSession) => void;
   onUnarchivePast?: (entry: PastSession) => void;
@@ -69,6 +74,15 @@ function HomeArchivedSections(props: {
   });
   return (
     <>
+      <If when={props.restoreFailure}>
+        <ProjectRestoreBanner
+          failure={props.restoreFailure!}
+          retrying={props.retryingRestore}
+          onRetry={props.onRetryRestore}
+          onOpenSession={props.onOpenRestoredSession}
+          onDismiss={props.onDismissRestoreFailure}
+        />
+      </If>
       <If when={props.noProject.length > 0}>
         <AgentAppProjectSection
           title={t("past.homeTitle")}
@@ -214,6 +228,10 @@ function StoreHomePage(props: {
   onAddProject: () => void;
   projectMenu: (project: HomeProject) => JSX.Element;
   history?: readonly PastSession[];
+  restoreFailure?: ProjectRestoreFailure;
+  retryingRestore?: boolean;
+  onRetryRestore?: () => void;
+  onDismissRestoreFailure?: () => void;
   unarchivingIds?: ReadonlySet<string>;
   onPast?: (entry: PastSession) => void;
   onUnarchivePast?: (entry: PastSession) => void;
@@ -604,6 +622,11 @@ function StoreHomePage(props: {
         noProject={shownNoProjectArchived()}
         removedProjects={shownRemovedProjectArchived()}
         resetKey={archiveResetKey()}
+        restoreFailure={props.restoreFailure}
+        retryingRestore={props.retryingRestore}
+        onRetryRestore={props.onRetryRestore}
+        onOpenRestoredSession={props.onSession}
+        onDismissRestoreFailure={props.onDismissRestoreFailure}
         unarchivingIds={props.unarchivingIds}
         onPast={props.onPast}
         onUnarchivePast={props.onUnarchivePast}
@@ -637,6 +660,10 @@ function SnapshotHomePage(props: {
   onAddProject: () => void;
   projectMenu: (project: HomeProject) => JSX.Element;
   history?: readonly PastSession[];
+  restoreFailure?: ProjectRestoreFailure;
+  retryingRestore?: boolean;
+  onRetryRestore?: () => void;
+  onDismissRestoreFailure?: () => void;
   unarchivingIds?: ReadonlySet<string>;
   onPast?: (entry: PastSession) => void;
   onUnarchivePast?: (entry: PastSession) => void;
@@ -869,6 +896,11 @@ function SnapshotHomePage(props: {
         noProject={shownNoProjectArchived()}
         removedProjects={shownRemovedProjectArchived()}
         resetKey={archiveResetKey()}
+        restoreFailure={props.restoreFailure}
+        retryingRestore={props.retryingRestore}
+        onRetryRestore={props.onRetryRestore}
+        onOpenRestoredSession={props.onSession}
+        onDismissRestoreFailure={props.onDismissRestoreFailure}
         unarchivingIds={props.unarchivingIds}
         onPast={props.onPast}
         onUnarchivePast={props.onUnarchivePast}
@@ -904,6 +936,10 @@ export function HomePage(props: {
   onAddProject: () => void;
   projectMenu: (project: HomeProject) => JSX.Element;
   history?: readonly PastSession[];
+  restoreFailure?: ProjectRestoreFailure;
+  retryingRestore?: boolean;
+  onRetryRestore?: () => void;
+  onDismissRestoreFailure?: () => void;
   unarchivingIds?: ReadonlySet<string>;
   onPast?: (entry: PastSession) => void;
   onUnarchivePast?: (entry: PastSession) => void;
@@ -928,6 +964,10 @@ export function HomePage(props: {
           onAddProject={props.onAddProject}
           projectMenu={props.projectMenu}
           history={props.history}
+          restoreFailure={props.restoreFailure}
+          retryingRestore={props.retryingRestore}
+          onRetryRestore={props.onRetryRestore}
+          onDismissRestoreFailure={props.onDismissRestoreFailure}
           unarchivingIds={props.unarchivingIds}
           onPast={props.onPast}
           onUnarchivePast={props.onUnarchivePast}
@@ -950,6 +990,10 @@ export function HomePage(props: {
         onAddProject={props.onAddProject}
         projectMenu={props.projectMenu}
         history={props.history}
+        restoreFailure={props.restoreFailure}
+        retryingRestore={props.retryingRestore}
+        onRetryRestore={props.onRetryRestore}
+        onDismissRestoreFailure={props.onDismissRestoreFailure}
         unarchivingIds={props.unarchivingIds}
         onPast={props.onPast}
         onUnarchivePast={props.onUnarchivePast}

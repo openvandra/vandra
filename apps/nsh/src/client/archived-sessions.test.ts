@@ -543,3 +543,59 @@ test("archiveProjectionKey stays stable across active-turn updates on unrelated 
       archiveProjectionKey(history, [restored, streaming1]),
   ).toBe(false);
 });
+
+test("carries scratch/home classification onto already-linked history entries", () => {
+  const scratchSession = create(SessionSchema, {
+    id: "s-linked-scratch",
+    agent: "claude",
+    native: "nat-linked",
+    cwd: "/scratch/tmp-2",
+    scratch: true,
+    title: "Linked scratch chat",
+    stoppedMs: 320n,
+    unlisted: true,
+  });
+  const linkedHistory = [
+    create(PastSessionSchema, {
+      id: "claude:nat-linked",
+      agent: "claude",
+      native: "nat-linked",
+      session: "s-linked-scratch",
+      cwd: "/scratch/tmp-2",
+      home: false,
+      title: "Linked scratch chat",
+      updatedMs: 250n,
+    }),
+  ];
+
+  const home = archivedAtHome(linkedHistory, [scratchSession]);
+  expect(home.map((e) => [e.session, e.home, e.updatedMs])).toEqual([
+    ["s-linked-scratch", true, 320n],
+  ]);
+  expect(pastInProject(linkedHistory, [scratchSession], "/scratch/tmp-2")).toEqual([]);
+});
+
+test("keeps Open project available when a hidden project only contains deleted worktree sessions", () => {
+  const projects = [create(ProjectSchema, { path: "/work/parent-repo", hidden: true })];
+  const deletedWorktreeSession = create(SessionSchema, {
+    id: "s-wt-only",
+    agent: "agy-acp",
+    cwd: "/work/parent-repo-wt",
+    checkout: "/work/parent-repo",
+    branch: "feat/old",
+    title: "Old worktree chat",
+    stoppedMs: 400n,
+    removed: true,
+    unlisted: true,
+  });
+
+  const removedGroups = archivedInRemovedProjects([deletedWorktreeSession], projects);
+  expect(removedGroups.map((g) => [g.path, g.removed])).toEqual([["/work/parent-repo", false]]);
+
+  const allGroups = allArchivedGroups([], [deletedWorktreeSession], projects, {
+    noProjectLabel: "Without a project",
+  });
+  expect(allGroups.map((g) => [g.path, g.projectState, g.removed])).toEqual([
+    ["/work/parent-repo", "removed", false],
+  ]);
+});
