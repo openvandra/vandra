@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"os"
+	"slices"
 
 	"github.com/openvandra/vandra/internal/app"
 	"github.com/openvandra/vandra/internal/apppb"
@@ -30,6 +32,44 @@ func dynamicTools(tools []app.Tool) []any {
 	return []any{map[string]any{
 		"type": "namespace", "name": "vandra", "description": "Tools offered by Vandra", "tools": functions,
 	}}
+}
+
+func hasCardTool(raw json.RawMessage) bool {
+	var namespaces []struct {
+		Name  string
+		Tools []struct{ Name string }
+	}
+	if json.Unmarshal(raw, &namespaces) != nil {
+		return false
+	}
+	for _, ns := range namespaces {
+		if ns.Name != "vandra" {
+			continue
+		}
+		for _, tool := range ns.Tools {
+			if tool.Name == "ui_show" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Codex freezes dynamic tools at thread/start. Resume and fork can take
+// a per-thread MCP override, without changing the saved rollout or global config.
+func (a *Agent) addCardServer(config map[string]any, thread string, tools []app.Tool) {
+	if !slices.ContainsFunc(tools, func(t app.Tool) bool { return t.Name == "ui_show" }) {
+		return
+	}
+	_, meta, ok := a.resolveUniqueRollout(thread)
+	if !ok || meta.HasCards {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	config["mcp_servers.vandra_cards"] = map[string]any{"command": exe, "args": []string{"card-mcp"}}
 }
 
 // toolReply answers item/tool/call. Only the content reaches the model, so

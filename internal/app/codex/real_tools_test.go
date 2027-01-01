@@ -177,3 +177,36 @@ func TestRealToolCallCarriesOnAcrossARestart(t *testing.T) {
 		t.Fatalf("turn did not finish:\n%s", tr)
 	}
 }
+
+func TestRealResumeAddsMissingCards(t *testing.T) {
+	a := realAgent(t)
+	s := realSession(t)
+	s.Tools = echoTools
+	r := &recorder{answer: optionAllow}
+	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "before"}, r); err != nil {
+		t.Fatal(err)
+	}
+	original := r.bound[0]
+	a.Close()
+	s.Tools = append(s.Tools, app.Tool{Name: "ui_show"})
+	for _, fork := range []bool{false, true} {
+		if fork {
+			s.Native, s.ForkFrom = "", original
+		} else {
+			s.Native = original
+		}
+		out := &recorder{answer: optionAllow}
+		if err := a.Turn(realCtx(t), s, app.Prompt{Text: "show-card"}, out); err != nil {
+			t.Fatal(err)
+		}
+		if fork {
+			s.Native = out.bound[0]
+		}
+		for _, items := range [][]string{out.live, transcript(t, a, s)} {
+			tr := strings.Join(items, "\n")
+			if !strings.Contains(tr, `"surfaceId":"pick"`) || !strings.Contains(tr, `"a2ui":`) {
+				t.Fatalf("missing card (fork=%v): %s", fork, tr)
+			}
+		}
+	}
+}
