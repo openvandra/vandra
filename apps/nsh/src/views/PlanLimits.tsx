@@ -1,16 +1,21 @@
 import { LimitStatus, type LimitWindow, type ProviderLimits } from "@vandra/app";
 import { Text, UsageMeterGraphic, UsageMeterList } from "agentui/native";
-import { View } from "nsh";
+import { cleanup, signal, View } from "nsh";
 import {
+  displayableWindow,
   limitFreshness,
   limitPercent,
   limitReset,
+  limitResetDetail,
   limitSummary,
+  partitionGroupWindows,
   staleAfterMs,
-  windowPassed,
+  windowGroups,
   windowReached,
 } from "../shared/planLimits.ts";
 import { sharedText } from "./messages.ts";
+
+const COUNTDOWN_TICK_MS = 30_000;
 
 function statusText(window: LimitWindow): string {
   return windowReached(window)
@@ -73,20 +78,39 @@ export function LimitBar(props: { window: LimitWindow; now?: number }) {
   );
 }
 
-export function PlanLimitsHeader(props: { row: ProviderLimits; now?: number }) {
-  const now = () => props.now ?? Date.now();
-  const current = () =>
-    props.row.windows.filter(
-      (w) => !windowPassed(w, now()) && (w.usedFraction !== undefined || windowReached(w)),
-    );
-  const observed = () => Math.max(0, ...current().map((w) => Number(w.observedAtMs)));
-  const stale = () => observed() > 0 && now() - observed() > staleAfterMs;
+function GroupWindows(props: {
+  windows: readonly LimitWindow[];
+  now: number;
+  variant: "compact" | "default";
+}) {
+  const compact = () => props.variant === "compact";
+  const parts = () => partitionGroupWindows(props.windows, props.now);
   return (
-    <If when={current().length > 0}>
-      <View class="flex-col gap-2 border-b border-border pt-1 pb-2">
+    <>
+      <Each of={parts().exhausted} key={(w) => w.id}>
+        {(window) => {
+          const detail = () => limitResetDetail(window(), props.now, compact());
+          return (
+            <View class="flex-row flex-wrap items-center gap-2">
+              <Text size="xs" class="shrink truncate">
+                {window().label || window().id}
+              </Text>
+              <Text size="xs" tone="destructive" class="shrink-0">
+                {sharedText("limits.reached")}
+              </Text>
+              <If when={detail()}>
+                <Text size="xs" tone="muted" class="tabular-nums shrink-0">
+                  {detail()!}
+                </Text>
+              </If>
+            </View>
+          );
+        }}
+      </Each>
+      <If when={parts().metered.length > 0}>
         <UsageMeterList
-          variant="compact"
-          meters={current().map((window) => {
+          variant={props.variant}
+          meters={parts().metered.map((window) => {
             const status = statusText(window);
             return {
               key: window.id,
@@ -99,10 +123,52 @@ export function PlanLimitsHeader(props: { row: ProviderLimits; now?: number }) {
               ]
                 .filter(Boolean)
                 .join(" · "),
-              detail: window.resetsAtMs === 0n ? undefined : limitReset(window.resetsAtMs, now()),
+              detail: limitResetDetail(window, props.now, compact()),
             };
           })}
         />
+      </If>
+    </>
+  );
+}
+
+export function PlanLimitsHeader(props: {
+  row: ProviderLimits;
+  now?: number;
+  variant?: "compact" | "default";
+  bordered?: boolean;
+}) {
+  const tick = signal(Date.now());
+  if (props.now === undefined) {
+    const timer = setInterval(() => tick.set(Date.now()), COUNTDOWN_TICK_MS);
+    cleanup(() => clearInterval(timer));
+  }
+  const now = () => props.now ?? tick();
+  const variant = () => props.variant ?? "compact";
+  const bordered = () => props.bordered ?? true;
+  const current = () => props.row.windows.filter((w) => displayableWindow(w, now()));
+  const groups = () => windowGroups(current());
+  const grouped = () => groups().length > 1 || Boolean(groups()[0]?.group);
+  const observed = () => Math.max(0, ...current().map((w) => Number(w.observedAtMs)));
+  const stale = () => observed() > 0 && now() - observed() > staleAfterMs;
+
+  return (
+    <If when={current().length > 0}>
+      <View
+        class={bordered() ? "flex-col gap-2 border-b border-border pt-1 pb-2" : "flex-col gap-2"}
+      >
+        <Each of={groups()} key={(g) => g.group || "__ungrouped__"}>
+          {(group) => (
+            <View class="flex-col gap-1">
+              <If when={grouped() && group().group}>
+                <Text size="xs" tone="muted" class="font-medium">
+                  {group().group}
+                </Text>
+              </If>
+              <GroupWindows windows={group().windows} now={now()} variant={variant()} />
+            </View>
+          )}
+        </Each>
         <If when={stale()}>
           <Text size="xs" tone="muted">
             {`${limitFreshness(BigInt(observed()), now())} · ${limitReset(BigInt(observed()), now())}`}

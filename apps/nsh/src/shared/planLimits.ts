@@ -102,6 +102,41 @@ export function displayableWindow(window: LimitWindow, now: number): boolean {
   return !windowPassed(window, now) && (window.usedFraction !== undefined || windowReached(window));
 }
 
+export interface WindowGroup {
+  group: string;
+  windows: LimitWindow[];
+}
+
+// windowGroups clusters a plan's windows by group in the order they appear,
+// placing ungrouped windows first.
+export function windowGroups(windows: readonly LimitWindow[]): WindowGroup[] {
+  const groups = new Map<string, LimitWindow[]>();
+  for (const window of windows) {
+    const list = groups.get(window.group);
+    if (list) list.push(window);
+    else groups.set(window.group, [window]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => Number(a !== "") - Number(b !== ""))
+    .map(([group, list]) => ({ group, windows: list }));
+}
+
+// partitionGroupWindows separates unmetered exhausted windows from metered
+// windows inside a single group so exhausted alerts stay under their group heading.
+export function partitionGroupWindows(
+  windows: readonly LimitWindow[],
+  now: number,
+): { exhausted: LimitWindow[]; metered: LimitWindow[] } {
+  const exhausted: LimitWindow[] = [];
+  const metered: LimitWindow[] = [];
+  for (const window of windows) {
+    if (window.usedFraction === undefined && windowReached(window) && !windowPassed(window, now))
+      exhausted.push(window);
+    else metered.push(window);
+  }
+  return { exhausted, metered };
+}
+
 // A window used up takes priority, its share known or not; within either
 // set, highest usage wins. A window that has reset since it was seen says
 // nothing.
@@ -194,4 +229,28 @@ export function limitReset(ms: bigint, now: number, locale: string = getMessageL
     minute: "2-digit",
     hourCycle: "h23",
   }).format(Number(ms));
+}
+
+// limitResetCountdown words the remaining time until a reset in the active
+// language ("in 2h 30m", "2 小时 30 分钟后"), undefined once due or unknown.
+export function limitResetCountdown(ms: bigint, now: number): string | undefined {
+  if (ms === 0n || Number(ms) <= now) return undefined;
+  return t("limits.in", { duration: limitResetIn(ms, now) });
+}
+
+// limitResetDetail describes when a window resets, pairing a localized
+// countdown with its local clock time while active, or undefined when the
+// reset time is unknown.
+export function limitResetDetail(
+  window: LimitWindow,
+  now: number,
+  compact: boolean,
+  locale: string = getMessageLocale(),
+): string | undefined {
+  if (window.resetsAtMs === 0n) return undefined;
+  const at = limitReset(window.resetsAtMs, now, locale);
+  const countdown = limitResetCountdown(window.resetsAtMs, now);
+  if (compact) return countdown ? `${countdown} · ${at}` : at;
+  const resets = t("limits.resets", { time: at });
+  return countdown ? `${countdown} · ${resets}` : resets;
 }

@@ -162,7 +162,7 @@ export function UsagePage(props: {
                     }
                   >
                     <View class="px-3 pb-2">
-                      <PlanLimitsHeader row={row().limits!} now={props.now} />
+                      <PlanLimitsHeader row={row().limits!} now={props.now} bordered={false} />
                     </View>
                   </If>
                 </View>

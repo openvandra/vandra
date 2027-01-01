@@ -726,7 +726,7 @@ export function ProviderEditor(props: {
         </If>
         <If when={props.provider?.state !== AgentState.SIGNED_OUT && usage()?.windows.length}>
           <AgentAppProjectSection title={sharedText("providers.usage")}>
-            <PlanLimitsHeader row={usage()!} />
+            <PlanLimitsHeader row={usage()!} variant="default" bordered={false} />
           </AgentAppProjectSection>
         </If>
         <AgentAppProjectSection title={t("account.models")}>

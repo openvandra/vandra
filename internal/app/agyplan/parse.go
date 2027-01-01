@@ -93,9 +93,12 @@ func parse(b []byte) ([]*apppb.LimitWindow, error) {
 	return out, nil
 }
 
-// resetMs is a reset time in Unix milliseconds; agy's epoch, a window not
-// yet started, is none.
+// resetMs is a reset time in Unix milliseconds; empty or agy's epoch, a
+// window not yet started, is none.
 func resetMs(s string) (int64, error) {
+	if s == "" {
+		return 0, nil
+	}
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
 		return 0, err
