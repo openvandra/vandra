@@ -115,6 +115,9 @@ export const ko = {
   "defaultPermission.choose": "권한 선택",
   "defaultPermission.unsupported":
     "이 에이전트에는 기본 권한 설정 이하의 수준이 없습니다. 계속하려면 권한을 직접 선택하세요.",
+  "defaultPermission.unavailable":
+    "이 에이전트는 권한 수준을 지원하지 않아 기본 권한 설정을 적용할 수 없습니다. 다른 에이전트를 선택하거나 기본 권한을 「마지막 사용 설정」으로 변경하세요.",
+  "defaultPermission.loading": "환경설정을 불러오는 중…",
   "quality.title": "화질",
   "quality.option.auto": "자동",
   "quality.option.save-data": "데이터 절약",

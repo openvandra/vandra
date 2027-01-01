@@ -57,11 +57,14 @@ const targetRiskOf: Readonly<
 // the requested tier, it returns { kind: "unsupported" } so callers block
 // creation until the user explicitly chooses a permission for the draft.
 export function resolveUnifiedPermission(
-  agent: Pick<Agent, "permissions">,
+  agent: Pick<Agent, "permissions"> & { terminal?: boolean },
   preference: DefaultPermissionPreference | undefined,
 ): ResolvedUnifiedPermission {
-  if (!preference || preference === "last-used" || agent.permissions.length === 0) {
+  if (!preference || preference === "last-used" || agent.terminal) {
     return { kind: "inherit" };
+  }
+  if (agent.permissions.length === 0) {
+    return { kind: "unsupported" };
   }
   if (preference === "dangerous") {
     const exact = agent.permissions.find((level) => level.id === "dangerous");
@@ -107,17 +110,20 @@ export function resolveUnifiedPermission(
 }
 
 // draftPermissionIssue reports when a draft cannot safely apply the configured
-// device-wide default permission and needs an explicit per-draft choice.
+// device-wide default permission: "unsupported" means the agent offers levels
+// that the user must explicitly choose from; "unavailable" means the agent
+// declares no permission levels at all and cannot enforce the chosen tier.
 export function draftPermissionIssue(
-  agent: Pick<Agent, "permissions"> | undefined,
+  agent: (Pick<Agent, "permissions"> & { terminal?: boolean }) | undefined,
   permission: string | undefined,
   preference: DefaultPermissionPreference | undefined,
-): "unsupported" | undefined {
+): "unsupported" | "unavailable" | undefined {
   if (!agent) return undefined;
   if (permission && agent.permissions.some((level) => level.id === permission)) {
     return undefined;
   }
-  return resolveUnifiedPermission(agent, preference).kind === "unsupported"
-    ? "unsupported"
-    : undefined;
+  if (resolveUnifiedPermission(agent, preference).kind !== "unsupported") {
+    return undefined;
+  }
+  return agent.permissions.length === 0 ? "unavailable" : "unsupported";
 }

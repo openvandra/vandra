@@ -115,6 +115,9 @@ export const ja = {
   "defaultPermission.choose": "権限を選択",
   "defaultPermission.unsupported":
     "このエージェントには既定の権限設定以下のレベルがありません。続けるには権限を手動で選択してください。",
+  "defaultPermission.unavailable":
+    "このエージェントは権限レベルに対応していないため、既定の権限設定を適用できません。別のエージェントを選ぶか、既定の権限を「前回の設定を使用」にしてください。",
+  "defaultPermission.loading": "設定を読み込んでいます…",
   "quality.title": "画質",
   "quality.option.auto": "自動",
   "quality.option.save-data": "データ節約",

@@ -181,6 +181,17 @@ test("unsupported defaults never reuse dangerous history and require explicit pe
   const ompConfirmed = draftChoices([omp], [], [], { permission: "default" }, false, "read-only");
   expect(ompConfirmed.permission).toBe("default");
   expect(draftPermissionIssue(omp, ompConfirmed.permission, "read-only")).toBeUndefined();
+
+  // A non-terminal plugin declaring no permissions cannot enforce an explicit default tier.
+  const noPerms = create(AgentSchema, { id: "no-perms", permissions: [] });
+  expect(resolveUnifiedPermission(noPerms, "read-only")).toEqual({ kind: "unsupported" });
+  expect(draftPermissionIssue(noPerms, "", "read-only")).toBe("unavailable");
+  expect(draftPermissionIssue(noPerms, "", "last-used")).toBeUndefined();
+
+  // Terminal-only agents are not permission-gated coding agents.
+  const term = create(AgentSchema, { id: "shell", terminal: true, permissions: [] });
+  expect(resolveUnifiedPermission(term, "read-only")).toEqual({ kind: "inherit" });
+  expect(draftPermissionIssue(term, "", "read-only")).toBeUndefined();
 });
 
 test("temporary per-draft permission overrides only that draft and never alters global default", () => {

@@ -30,7 +30,7 @@ import { appendDraftParts } from "./draft-parts.ts";
 import { localSendsFor } from "./local-sends.ts";
 import { askForNotices } from "./notifications.ts";
 import { fileError, pickComposerFiles } from "./pick-composer-files.ts";
-import { defaultPermissionPreference, enterSends } from "./preferences.ts";
+import { defaultPermissionPreference, enterSends, preferencesLoaded } from "./preferences.ts";
 import { type ComposerWork, sendBlocked } from "./send-blocked.ts";
 import { draftPermissionIssue } from "./shared/defaultPermission.ts";
 import { type DraftChoices, draftAccountIssue } from "./shared/draftChoices.ts";
@@ -251,6 +251,7 @@ export function ProjectComposer(props: {
       ownBlocked: !created() && ownBlocked(),
       accountIssue: !created() ? accountIssue() : undefined,
       permissionIssue: !created() ? permissionIssue() : undefined,
+      preferencesLoading: !created() && !preferencesLoaded(),
       waiting: waiting(),
     });
   const send = async (next: ComposerPart[], talk = false) => {
@@ -268,7 +269,8 @@ export function ProjectComposer(props: {
     if (
       blocked() ||
       waiting() ||
-      (!created() && (ownBlocked() || !!accountIssue() || !!permissionIssue()))
+      (!created() &&
+        (!preferencesLoaded() || ownBlocked() || !!accountIssue() || !!permissionIssue()))
     ) {
       keepTalk();
       return;
@@ -343,12 +345,13 @@ export function ProjectComposer(props: {
           const issue = draftAccountIssue(agent, current.providers, settings.provider);
           if (issue === "signedOut") throw new Error(sharedText("draft.accountSignedOut"));
           if (issue === "missing") throw new Error(sharedText("draft.accountRemoved"));
-          if (
-            draftPermissionIssue(agent, settings.permission, defaultPermissionPreference()) ===
-            "unsupported"
-          ) {
-            throw new Error(t("defaultPermission.unsupported"));
-          }
+          const permIssue = draftPermissionIssue(
+            agent,
+            settings.permission,
+            defaultPermissionPreference(),
+          );
+          if (permIssue === "unsupported") throw new Error(t("defaultPermission.unsupported"));
+          if (permIssue === "unavailable") throw new Error(t("defaultPermission.unavailable"));
         };
         checkAccount();
         const path = await props.prepare();
@@ -554,7 +557,12 @@ export function ProjectComposer(props: {
           submitDisabled={
             blocked() ||
             !!waiting() ||
-            (!created() && (!agent() || ownBlocked() || !!accountIssue() || !!permissionIssue()))
+            (!created() &&
+              (!preferencesLoaded() ||
+                !agent() ||
+                ownBlocked() ||
+                !!accountIssue() ||
+                !!permissionIssue()))
           }
           error={error() || unattached() || left()}
           onErrorDismiss={() => {

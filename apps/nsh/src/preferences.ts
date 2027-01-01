@@ -13,20 +13,26 @@ export const enterSends = signal(true);
 export const followUpBehavior = signal<FollowUpPreference>("queue");
 export const defaultPermissionPreference = signal<DefaultPermissionPreference>("last-used");
 export const pictureQuality = signal<PictureQuality>("auto");
+export const preferencesLoaded = signal(false);
 let changed = false;
-void Storage.getItem("native-preferences").then((raw) => {
-  if (!raw || changed) return;
-  const value = parseStoredPreferences(raw);
-  if (value.theme) {
-    themePreference.set(value.theme);
-    setColorScheme(value.theme);
-  }
-  if (value.language) languagePreference.set(value.language);
-  if (value.pictureQuality) pictureQuality.set(value.pictureQuality);
-  if (value.enterSends !== undefined) enterSends.set(value.enterSends);
-  if (value.followUp) followUpBehavior.set(value.followUp);
-  if (value.defaultPermission) defaultPermissionPreference.set(value.defaultPermission);
-});
+void Storage.getItem("native-preferences")
+  .then((raw) => {
+    if (!raw || changed) return;
+    const value = parseStoredPreferences(raw);
+    if (value.theme) {
+      themePreference.set(value.theme);
+      setColorScheme(value.theme);
+    }
+    if (value.language) languagePreference.set(value.language);
+    if (value.pictureQuality) pictureQuality.set(value.pictureQuality);
+    if (value.enterSends !== undefined) enterSends.set(value.enterSends);
+    if (value.followUp) followUpBehavior.set(value.followUp);
+    if (value.defaultPermission) defaultPermissionPreference.set(value.defaultPermission);
+  })
+  .catch(() => {})
+  .finally(() => {
+    preferencesLoaded.set(true);
+  });
 
 const persistPreferences = createPreferenceSaver(
   () => ({
@@ -51,6 +57,7 @@ const persistPreferences = createPreferenceSaver(
 
 export function updatePreferences(patch: Partial<PreferenceValues>): Promise<void> {
   changed = true;
+  preferencesLoaded.set(true);
   return persistPreferences(patch);
 }
 

@@ -114,6 +114,9 @@ export const zhHans = {
   "defaultPermission.choose": "选择权限",
   "defaultPermission.unsupported":
     "该 Agent 没有满足当前默认权限级别的选项，请先手动选择权限级别再发送。",
+  "defaultPermission.unavailable":
+    "该 Agent 不支持权限级别控制，无法执行当前默认权限设置。请切换其他 Agent 或将默认权限设为「沿用上次」。",
+  "defaultPermission.loading": "正在加载偏好设置…",
   "quality.title": "画质",
   "quality.option.auto": "自动",
   "quality.option.save-data": "节省流量",

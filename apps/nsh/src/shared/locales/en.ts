@@ -116,6 +116,9 @@ export const en = {
   "defaultPermission.choose": "Choose permission",
   "defaultPermission.unsupported":
     "This agent has no permission level within your default setting. Choose a permission level to continue.",
+  "defaultPermission.unavailable":
+    "This agent does not support permission levels, so your default permission setting cannot be enforced. Choose another agent or set Default permission to Last used.",
+  "defaultPermission.loading": "Loading preferences…",
   "quality.title": "Picture quality",
   "quality.option.auto": "Auto",
   "quality.option.save-data": "Save data",

@@ -10,7 +10,8 @@ export function sendBlocked(state: {
   creation?: "pending" | "uncertain" | "accepted" | "rejected";
   ownBlocked: boolean;
   accountIssue?: "missing" | "signedOut";
-  permissionIssue?: "unsupported";
+  permissionIssue?: "unsupported" | "unavailable";
+  preferencesLoading?: boolean;
   // waiting says what is still to be known of where it starts.
   waiting?: string;
 }) {
@@ -21,10 +22,12 @@ export function sendBlocked(state: {
   if (state.creation === "uncertain")
     return "The last conversation may not have been created. Check its outcome first.";
   if (state.waiting) return state.waiting;
+  if (state.preferencesLoading) return t("defaultPermission.loading");
   if (state.disabled) return "Waiting for this project's last change.";
   if (state.ownBlocked) return "Choose another model before sending.";
   if (state.accountIssue === "signedOut") return sharedText("draft.accountSignedOut");
   if (state.accountIssue === "missing") return sharedText("draft.accountRemoved");
   if (state.permissionIssue === "unsupported") return t("defaultPermission.unsupported");
+  if (state.permissionIssue === "unavailable") return t("defaultPermission.unavailable");
   return "";
 }
