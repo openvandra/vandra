@@ -2,6 +2,7 @@ import { MessageError, Text } from "agentui/native";
 import { cleanup, effect, openUrl, signal, View } from "nsh";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import type { NetworkPage } from "./client/network-settings.ts";
+import { MachineUpdates } from "./MachineUpdates.tsx";
 import { AddMachinePage } from "./views/AddMachinePage.tsx";
 import { HttpsPage } from "./views/HttpsPage.tsx";
 import { LanPage } from "./views/LanPage.tsx";
@@ -10,7 +11,6 @@ import { PairDevicePage } from "./views/PairDevicePage.tsx";
 import { PasswordPage } from "./views/PasswordPage.tsx";
 import { RelayPage } from "./views/RelayPage.tsx";
 import { StopWaiting } from "./views/StopWaiting.tsx";
-import { UpdatesPage } from "./views/UpdatesPage.tsx";
 import { WriteRecoveryPanel } from "./views/WriteRecovery.tsx";
 
 export function NetworkSettings(props: {
@@ -163,25 +163,7 @@ export function NetworkSettings(props: {
         />
       </If>
       <If when={page() === "updates"}>
-        <UpdatesPage
-          nodes={[
-            {
-              key: props.state.nodeId,
-              name: props.state.nodeName,
-              update: held().update,
-              running: held().running,
-              checking: actionBusy("update:check"),
-              installing: actionBusy("update:install"),
-              togglingAuto: actionBusy("update:auto"),
-              error: held().error,
-            },
-          ]}
-          onOpenNotes={openLink}
-          onDismissRunning={() => manager.dismissRunning()}
-          onCheck={connected() ? () => run(manager.checkUpdate()) : undefined}
-          onInstall={connected() ? (_, force) => run(manager.installUpdate(force)) : undefined}
-          onAutoCheck={connected() ? (_, enabled) => run(manager.autoUpdate(enabled)) : undefined}
-        />
+        <MachineUpdates client={props.client} state={props.state} onOpenNotes={openLink} />
       </If>
     </View>
   );

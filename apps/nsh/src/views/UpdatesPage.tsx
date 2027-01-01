@@ -17,13 +17,22 @@ import {
   Text,
 } from "agentui/native";
 import { signal, View } from "nsh";
+import { updateOffered } from "../client/bulk-updates.ts";
+import type { NetworkSettingsClient, NetworkSettingsSnapshot } from "../client/network-settings.ts";
 import { sharedText } from "./messages.ts";
+import { StopWaiting } from "./StopWaiting.tsx";
+import { WriteRecoveryPanel } from "./WriteRecovery.tsx";
 
 export type NodeUpdate = {
   key: string;
   name: string;
   update?: Update;
   pending?: boolean;
+  disabled?: boolean;
+  agents?: string;
+  peer?: NetworkSettingsClient;
+  pendingActions?: ReadonlySet<string>;
+  recoveries?: NetworkSettingsSnapshot["recoveries"];
   checking?: boolean;
   installing?: boolean;
   togglingAuto?: boolean;
@@ -39,15 +48,7 @@ export type AppUpdate = {
   error?: string;
 };
 
-export function updateOffered(update: Update | undefined): boolean {
-  return (
-    !!update?.available &&
-    !update.unsupported &&
-    update.state !== UpdateState.DOWNLOADING &&
-    update.state !== UpdateState.READY &&
-    update.state !== UpdateState.CHECKING
-  );
-}
+export { updateOffered };
 
 function status(update: Update): string {
   switch (update.state) {
@@ -79,6 +80,9 @@ export function UpdatesPage(props: {
   nodes: readonly NodeUpdate[];
   app?: AppUpdate;
   updateAllCount?: number;
+  agentCount?: number;
+  onCheckAll?: () => void;
+  checkingAll?: boolean;
   updateAllPending?: boolean;
   onUpdateAll?: () => void;
   onCheckApp?: () => void;
@@ -161,9 +165,30 @@ export function UpdatesPage(props: {
             </View>
           </Field>
         </If>
+        <If when={props.onCheckAll}>
+          <Button
+            variant="outline"
+            disabled={props.updateAllPending || props.checkingAll}
+            onPress={() => props.onCheckAll?.()}
+          >
+            {sharedText(props.checkingAll ? "update.checking" : "machine.checkAll")}
+          </Button>
+        </If>
+        <If when={props.updateAllPending}>
+          <Text>{sharedText("machine.updating")}</Text>
+        </If>
         <If when={(props.updateAllCount ?? 0) > 0 && props.onUpdateAll}>
-          <Button disabled={props.updateAllPending} onPress={() => props.onUpdateAll?.()}>
-            {sharedText("machine.updateAll").replace("{n}", String(props.updateAllCount))}
+          <Button
+            disabled={props.updateAllPending || props.checkingAll}
+            onPress={() => props.onUpdateAll?.()}
+          >
+            {sharedText(
+              props.agentCount === 0
+                ? "machine.updateVandra"
+                : props.agentCount === props.updateAllCount
+                  ? "machine.updateAgents"
+                  : "machine.updateAll",
+            ).replace("{n}", String(props.updateAllCount))}
           </Button>
         </If>
         <Each of={props.nodes} key={(node) => node.key}>
@@ -177,6 +202,9 @@ export function UpdatesPage(props: {
                   </FieldDescription>
                   <FieldDescription>{status(node().update!)}</FieldDescription>
                 </If>
+                <If when={node().agents}>
+                  <FieldDescription>{node().agents}</FieldDescription>
+                </If>
                 <If when={node().error}>
                   <FieldError>{node().error}</FieldError>
                 </If>
@@ -185,7 +213,9 @@ export function UpdatesPage(props: {
                 <Button
                   testID={`update-check-${node().key}`}
                   variant="outline"
-                  disabled={!props.onCheck || (node().checking ?? node().pending)}
+                  disabled={
+                    node().disabled || !props.onCheck || (node().checking ?? node().pending)
+                  }
                   onPress={() => props.onCheck?.(node().key)}
                 >
                   {sharedText("update.check")}
@@ -193,7 +223,9 @@ export function UpdatesPage(props: {
                 <If when={updateOffered(node().update)}>
                   <Button
                     testID={`update-install-${node().key}`}
-                    disabled={!props.onInstall || (node().installing ?? node().pending)}
+                    disabled={
+                      node().disabled || !props.onInstall || (node().installing ?? node().pending)
+                    }
                     onPress={() => props.onInstall?.(node().key, false)}
                   >
                     {sharedText("update.install").replace("{version}", node().update!.available)}
@@ -213,10 +245,21 @@ export function UpdatesPage(props: {
                   <FieldLabel text={sharedText("update.auto")} />
                   <Switch
                     checked={node().update!.autoCheck}
-                    disabled={!props.onAutoCheck || (node().togglingAuto ?? node().pending)}
+                    disabled={
+                      node().disabled ||
+                      !props.onAutoCheck ||
+                      (node().togglingAuto ?? node().pending)
+                    }
                     onCheckedChange={(event) => props.onAutoCheck?.(node().key, event.checked)}
                   />
                 </Field>
+              </If>
+              <If when={node().peer}>
+                <WriteRecoveryPanel actions={node().recoveries} connected={!!node().peer} />
+                <StopWaiting
+                  actions={node().pendingActions}
+                  onStop={(key) => node().peer?.stopWaiting(key)}
+                />
               </If>
               <If when={node().running}>
                 <Button variant="outline" onPress={() => confirming.set(node().key)}>
@@ -260,6 +303,7 @@ export function UpdatesPage(props: {
             <Button
               variant="destructive"
               disabled={
+                selected()?.disabled ||
                 !selected()?.running ||
                 (selected()?.installing ?? selected()?.pending) ||
                 !props.onInstall
