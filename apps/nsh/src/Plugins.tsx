@@ -1,3 +1,4 @@
+import { uriNodeId } from "@vandra/app";
 import { cleanup, computed, effect, signal } from "nsh";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { pluginMachines, pluginSessions } from "./client/plugin-target.ts";
@@ -163,6 +164,11 @@ export function Plugins(props: {
           password={isSelectedActiveNode() ? networkSettings().password : undefined}
           admissionMethods={isSelectedActiveNode() ? networkSettings().methods : undefined}
           routerSettings={isSelectedActiveNode() ? props.state.routerSettings : undefined}
+          routerNode={
+            isSelectedActiveNode() && props.state.nodeResourceId
+              ? uriNodeId(props.state.nodeResourceId)
+              : undefined
+          }
           onSelectPlugin={(id) => props.onSelect(nodeId(), id)}
           onSelectMachine={(id) => props.onSelect(id)}
           onRefresh={refreshList}

@@ -97,6 +97,10 @@ func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
 	one.app.agent("gate").(*caller).hold <- struct{}{}
 	one.waitIdle(sidA)
 	via := one.turnAt(sidA, turnID(one.session(sidA).GetTurns())).GetVia()
+	info := &apppb.RouterInfo{}
+	if err := proto.Unmarshal(one.rows(routersName)["sticky"], info); err != nil || !info.GetNetworkInstance() {
+		t.Fatalf("turn lost the router's Network scope: %v (%v)", info, err)
+	}
 	stats := loadedPlugins(t, one).stats.get("sticky").proto("sticky")
 	if via.GetDecidedUs() < 20000 || stats.P50Us != via.GetDecidedUs() {
 		t.Errorf("candidate delay missing: %v %v", via, stats)
@@ -202,8 +206,8 @@ func TestNetworkRouterRequiresPermanentDevice(t *testing.T) {
 }
 
 func TestStickyUsesHealthyPreviousWhenPickIsNotAdvertised(t *testing.T) {
-	p := router.NewSticky()
 	one, two, _, nodes := newNodeFixtures(t, withBridges(t))
+	p := one.app.inproc["sticky"]
 	id, _ := bridgeTo(t, one, nodes.self, "missing", "")
 	pick := one.storedProvider(id)
 	previous := &apppb.TurnVia{Node: nodes.self.String(), Agent: "gate"}

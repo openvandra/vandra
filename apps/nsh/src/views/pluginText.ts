@@ -38,7 +38,7 @@ export function pluginGroupOf(id: string, kind: string, category?: string): Plug
   if (declared) return declared;
   if (kind === "agent" || AGENT_IDS.has(id)) return "assistants";
   if (kind === "translation" || id === "translate") return "text";
-  if (kind === "router" || id === "sticky") return "routing";
+  if (kind === "router") return "routing";
   if (kind === "approvals" || id === "dangerous") return "approvals";
   if (kind === "admission" || id === "password" || id === "oidc") return "signin";
   return "other";
@@ -63,7 +63,7 @@ export function pluginIconOf(id: string, kind: string, icon?: string): IconName 
   const declared = pluginIcons.find((name) => name === icon);
   if (declared) return declared;
   if (id === "translate" || kind === "translation") return "Globe02";
-  if (id === "sticky" || kind === "router") return "CloudServer";
+  if (kind === "router") return "CloudServer";
   if (id === "dangerous" || kind === "approvals") return "Shield01";
   if (id === "password") return "SecurityCheck";
   if (id === "oidc" || kind === "admission") return "Link01";
@@ -78,7 +78,6 @@ export type PluginDescriptionKey =
   | "plugins.desc.agyAcp"
   | "plugins.desc.omp"
   | "plugins.desc.pi"
-  | "plugins.desc.sticky"
   | "plugins.desc.dangerous"
   | "plugins.desc.password"
   | "plugins.desc.oidc"
@@ -99,8 +98,6 @@ export function pluginDescriptionKey(id: string, kind: string): PluginDescriptio
       return "plugins.desc.omp";
     case "pi":
       return "plugins.desc.pi";
-    case "sticky":
-      return "plugins.desc.sticky";
     case "dangerous":
       return "plugins.desc.dangerous";
     case "password":
@@ -110,7 +107,6 @@ export function pluginDescriptionKey(id: string, kind: string): PluginDescriptio
     case "translate":
       return "plugins.desc.translate";
     default:
-      if (kind === "router") return "plugins.desc.sticky";
       if (kind === "approvals") return "plugins.desc.dangerous";
       if (kind === "admission") return "plugins.desc.oidc";
       return "plugins.desc.generic";

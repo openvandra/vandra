@@ -4,6 +4,7 @@ import type {
   Password,
   PluginGrant,
   PluginInstance,
+  RouterSettings,
   Session,
 } from "@vandra/app";
 import { sanitizePluginText } from "./pluginText.ts";
@@ -25,6 +26,11 @@ export type CustomAgentRow = {
   readonly signedOut: boolean;
   readonly failed: boolean;
 };
+
+export function routerSelected(id: string, settings: RouterSettings, node?: string) {
+  if (Object.keys(settings.nodes).length) return !!node && settings.nodes[node] === id;
+  return settings.router === id;
+}
 
 export function isDangerousPlugin(instance: Pick<PluginInstance, "id" | "kind">): boolean {
   return instance.id === "dangerous" || instance.kind === "approvals";

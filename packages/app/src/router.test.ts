@@ -5,6 +5,7 @@ import {
   decodeRouterSettings,
   effectiveRouter,
   encodeRouterSave,
+  isNetworkRouter,
   previewRouter,
   removeRouterBinding,
   routerBindings,
@@ -78,4 +79,23 @@ test("a departed Node stays in the preview until explicitly removed", () => {
   );
   expect(roundTrip(cleaned).nodes).toEqual({ [a]: `cost@${a}` });
   expect(() => encodeRouterSave({}, true)).toThrow();
+});
+
+test("manifest router identity survives Network and per-Node changes", () => {
+  const ids = ["sample-route"] as const;
+  expect(isNetworkRouter({ id: ids[0], networkInstance: true })).toBe(true);
+  expect(isNetworkRouter({ id: "sticky", networkInstance: false })).toBe(false);
+  expect(routerChoice(undefined, a, [a, b], ids[0], ids)).toBe("sample-route");
+  const held = roundTrip(routerChoice(undefined, a, [a, b], "cost", ids));
+  expect(held.nodes).toEqual({ [a]: `cost@${a}`, [b]: "sample-route" });
+  expect(routerChoice(held, a, [a, b], ids[0], ids)).toEqual({
+    [a]: "sample-route",
+    [b]: "sample-route",
+  });
+});
+
+test("creating a table with multiple Network routers preserves the selected default", () => {
+  const ids = ["first", "second"];
+  expect(routerBindings(undefined, a, [a, b], "cost", ids)).toEqual({ [a]: `cost@${a}` });
+  expect(routerBindings(roundTrip("second"), a, [a, b], "cost", ids)[b]).toBe("second");
 });

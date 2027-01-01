@@ -7,6 +7,8 @@ message RouterInfo {
  string id = 1;
  string name = 2;
  repeated string capabilities = 3;
+ // Shipped instances can be selected across the Network without a Node suffix.
+ optional bool network_instance = 4;
 }
 // Collection "router-settings", row "network", is shared by Network Nodes.
 message RouterSettings {

@@ -421,6 +421,7 @@ type App struct {
 	Routers map[string]router.Router
 	// inproc are the shipped routers, run here as plugin instances.
 	inproc                    map[string]router.Router
+	routerInitErr             error
 	routerChanged, routerPull chan struct{}
 	terminals                 terminals
 	followers                 shareFollowers
@@ -834,7 +835,6 @@ func New(offered ...Offered) *App {
 		accountCleanups:      make(chan struct{}, 1),
 		accountOps:           map[string]*accountOpState{},
 		routerChanged:        make(chan struct{}, 1),
-		inproc:               inprocRouters(),
 		routerPull:           make(chan struct{}, 1),
 		childDefaultsChanged: make(chan struct{}, 1),
 		childDefaultsPull:    make(chan struct{}, 1),
@@ -884,6 +884,7 @@ func New(offered ...Offered) *App {
 		activeRenames:        map[string]*apppb.EventActor{},
 		devicesWake:          make(chan struct{}, 1),
 	}
+	a.inproc, a.routerInitErr = shippedRouters()
 	a.refresh <- struct{}{}
 	a.voice.changed = make(chan struct{}, 1)
 	a.voice.pull = make(chan struct{}, 1)
@@ -1147,6 +1148,9 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	if err := a.pruneLimits(ctx); err != nil {
 		return err
+	}
+	if a.routerInitErr != nil {
+		return a.routerInitErr
 	}
 	if a.Witness {
 		a.inproc = nil

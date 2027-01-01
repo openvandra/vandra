@@ -2,6 +2,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { Remote } from "@openvandra/keywire/state";
 import { UpdateSessionSchema } from "./gen/vandra/app/v1/app_pb.ts";
 import {
+  type RouterInfo,
   RouterInfoSchema,
   type RouterSettings,
   RouterSettingsSchema,
@@ -18,6 +19,12 @@ export function effectiveRouter(held: RouterSettings | undefined, node: string) 
   return held.nodes[node]?.split("@")[0] || "Unbound";
 }
 
+// Older Nodes published one Network instance without a scope flag.
+const legacyNetworkIds: readonly string[] = ["sticky"];
+export function isNetworkRouter(router: Pick<RouterInfo, "id" | "networkInstance">) {
+  return router.networkInstance ?? legacyNetworkIds.includes(router.id);
+}
+
 type Bindings = Record<string, string>;
 
 export function routerBindings(
@@ -25,12 +32,15 @@ export function routerBindings(
   node: string,
   peers: string[],
   id: string,
+  networkIds: readonly string[] = legacyNetworkIds,
 ) {
   const rows: Bindings = { ...held?.nodes };
   if (!Object.keys(rows).length) {
-    for (const peer of peers) rows[peer] = "sticky";
+    const soleRouter = networkIds.length === 1 ? networkIds[0] : undefined;
+    const shared = held?.router && networkIds.includes(held.router) ? held.router : soleRouter;
+    if (shared) for (const peer of peers) rows[peer] = shared;
   }
-  rows[node] = id === "sticky" ? id : `${id}@${node}`;
+  rows[node] = networkIds.includes(id) ? id : `${id}@${node}`;
   return rows;
 }
 
@@ -39,9 +49,11 @@ export function routerChoice(
   node: string,
   peers: string[],
   id: string,
+  networkIds: readonly string[] = legacyNetworkIds,
 ) {
-  if (id === "manual" || (id === "sticky" && !Object.keys(held?.nodes ?? {}).length)) return id;
-  return routerBindings(held, node, peers, id);
+  if (id === "manual" || (networkIds.includes(id) && !Object.keys(held?.nodes ?? {}).length))
+    return id;
+  return routerBindings(held, node, peers, id, networkIds);
 }
 
 export function previewRouter(

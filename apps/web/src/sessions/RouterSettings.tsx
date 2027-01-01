@@ -5,6 +5,7 @@ import {
   decodeRouter,
   decodeRouterSettings,
   effectiveRouter,
+  isNetworkRouter,
   previewRouter,
   ROUTER_SETTINGS,
   ROUTERS,
@@ -55,7 +56,7 @@ function itemsOf(routers: RouterInfo[], value: string) {
     ...routers.map((r) => ({
       value: r.id,
       label: routerLabel(r),
-      description: r.id === "sticky" ? "keeps the last upstream" : "configured command",
+      description: isNetworkRouter(r) ? "Network plugin" : "configured command",
     })),
   ];
   if (!items.some((i) => i.value === value))
@@ -76,6 +77,7 @@ export function RouterSettings({
   const [saving, setSaving] = useState(false);
   const here = node ? uriNodeId(node) : "";
   const members = peers.map(uriNodeId);
+  const shared = routers.filter(isNetworkRouter);
   const hasTable = !!Object.keys(held?.nodes ?? {}).length;
   const [draft, setDraft] = useState<{ choice: string | Record<string, string>; source: string }>();
   const source = JSON.stringify([held?.changedMs.toString(), held?.router, held?.nodes]);
@@ -107,7 +109,15 @@ export function RouterSettings({
           onValueChange={(v) => {
             if (typeof v !== "string" || v === "Unbound") return;
             setError("");
-            setPending(routerChoice(held, here, members, v));
+            setPending(
+              routerChoice(
+                held,
+                here,
+                members,
+                v,
+                shared.map((r) => r.id),
+              ),
+            );
           }}
         >
           <SelectTrigger id="network-router" className="w-full">
@@ -124,7 +134,7 @@ export function RouterSettings({
         {hasTable && !preview && held && (
           <>
             <FieldDescription>
-              Sticky and configured routers change this Node only. Manual clears the Network table.
+              Selecting a router changes this Node only. Manual clears the Network table.
             </FieldDescription>
             <Button
               variant="outline"
@@ -133,13 +143,16 @@ export function RouterSettings({
             >
               Review bindings
             </Button>
-            <Button
-              variant="outline"
-              disabled={!ready || saving}
-              onClick={() => setPending("sticky")}
-            >
-              Preview Sticky for all Nodes
-            </Button>
+            {shared.map((router) => (
+              <Button
+                key={router.id}
+                variant="outline"
+                disabled={!ready || saving}
+                onClick={() => setPending(router.id)}
+              >
+                Preview {router.name} for all Nodes
+              </Button>
+            ))}
           </>
         )}
         {preview && (

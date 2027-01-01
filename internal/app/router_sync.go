@@ -19,7 +19,7 @@ const (
 
 // readSharedRouter reads another Node's setting; false where it never
 // held one.
-func readSharedRouter(b []byte, now time.Time) (*apppb.RouterSettings, bool, error) {
+func (p *plugins) readSharedRouter(b []byte, now time.Time) (*apppb.RouterSettings, bool, error) {
 	d := &apppb.RouterSettings{}
 	if len(b) > registrar.MaxEntry || proto.Unmarshal(b, d) != nil {
 		return nil, false, invalid("malformed setting")
@@ -27,7 +27,7 @@ func readSharedRouter(b []byte, now time.Time) (*apppb.RouterSettings, bool, err
 	if proto.Size(d) == 0 {
 		return nil, false, nil
 	}
-	if _, err := routerEntry(d, uri.ID{}.String(), false, false); err != nil || d.GetChangedMs() <= 0 || d.GetChangedMs() > now.Add(maxRelaySkew).UnixMilli() {
+	if _, err := p.routerEntry(d, uri.ID{}.String(), false, false); err != nil || d.GetChangedMs() <= 0 || d.GetChangedMs() > now.Add(maxRelaySkew).UnixMilli() {
 		return nil, false, invalid("malformed setting")
 	}
 	return d, true, nil
@@ -106,7 +106,11 @@ func (a *App) pullAllRouters(ctx context.Context) {
 
 // registrarStore publishes the shared setting in the entry transaction.
 func (a *App) receiveRouter(ctx context.Context, b []byte) error {
-	theirs, ok, err := readSharedRouter(b, time.Now())
+	p, err := a.pluginsLoaded()
+	if err != nil {
+		return err
+	}
+	theirs, ok, err := p.readSharedRouter(b, time.Now())
 	if err != nil || !ok {
 		return err
 	}

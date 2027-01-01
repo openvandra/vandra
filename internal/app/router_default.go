@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/openvandra/vandra/internal/app/internal/plugin"
 	"github.com/openvandra/vandra/internal/app/internal/registrar"
 	"github.com/openvandra/vandra/internal/app/internal/uri"
 	"github.com/openvandra/vandra/internal/apppb"
@@ -66,18 +67,23 @@ func (a *App) importRouterDefault(ctx context.Context, d *apppb.RouterSettings) 
 
 const maxRouterBindings = 256
 
+func (p *plugins) networkRouter(id string) bool {
+	m := p.manifests[id]
+	return m.Kind() == plugin.KindRouter && m.Driver == plugin.DriverInproc
+}
+
 // Measure the actual entry, including the encoded settings and the key.
-func routerEntry(d *apppb.RouterSettings, self string, internal, fresh bool) ([]byte, error) {
+func (p *plugins) routerEntry(d *apppb.RouterSettings, self string, internal, fresh bool) ([]byte, error) {
 	if cleanRouter(d.Router) != nil || len(d.Nodes) > maxRouterBindings || len(d.Nodes) > 0 && (!d.ExplicitDefault || d.Router != "") {
 		return nil, invalid("malformed router default")
 	}
 	for node, binding := range d.Nodes {
 		id, owner, bound := strings.Cut(binding, "@")
-		if !uri.ValidID(node) || !router.ValidID(id) || id == "manual" || bound && (owner != node || id == "sticky") || !bound && id != "sticky" {
+		if !uri.ValidID(node) || !router.ValidID(id) || id == "manual" || bound && owner != node || bound == p.networkRouter(id) {
 			return nil, invalid("invalid router binding")
 		}
 	}
-	if d.ExplicitDefault && d.Router != "" && d.Router != "manual" && d.Router != "sticky" {
+	if d.ExplicitDefault && d.Router != "" && d.Router != "manual" && !p.networkRouter(d.Router) {
 		return nil, invalid("external routers require a Node binding")
 	}
 	v := routerDefault{ChangedMs: d.ChangedMs, Hash: routerHash(d)}
@@ -108,7 +114,7 @@ func routerEntry(d *apppb.RouterSettings, self string, internal, fresh bool) ([]
 
 func (a *App) commitRouter(ctx context.Context, p *plugins, rev registrar.Revision, d *apppb.RouterSettings) error {
 	internal := a.inproc[d.Router] != nil
-	b, err := routerEntry(d, a.selfID(), internal, !d.ExplicitDefault && internal && p.reg.Fresh())
+	b, err := p.routerEntry(d, a.selfID(), internal, !d.ExplicitDefault && internal && p.reg.Fresh())
 	if err != nil {
 		return err
 	}

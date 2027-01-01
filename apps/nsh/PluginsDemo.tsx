@@ -204,8 +204,12 @@ const demoPlugins = [
   create(PluginInstanceSchema, {
     id: "sticky",
     name: "Sticky routing",
-    version: "0.1.0",
+    version: "0.2.0",
     kind: "router",
+    settingsPage: "providers",
+    category: "routing",
+    icon: "CloudServer",
+    description: { en: "Keep using the last reachable model provider." },
     generation: "g1",
     enabled: true,
     hosted: true,
@@ -470,6 +474,7 @@ function makeSampleDetail(): PluginDetailEntry {
 }
 
 type DemoScene =
+  | "router"
   | "list"
   | "detail"
   | "detail-zh"
@@ -501,6 +506,13 @@ mount(() => {
     refreshing: false,
   };
 
+  const router = demoPlugins.find((p) => p.kind === "router")!;
+  const routerDetail: PluginDetailEntry = {
+    status: "ready",
+    refreshing: false,
+    updatedAt: Date.now(),
+    detail: create(PluginDetailSchema, { plugin: router, fresh: true }),
+  };
   const baseCompact = makeCompactDetail({
     scope: "node",
     threshold: 240000,
@@ -686,12 +698,25 @@ mount(() => {
               routerSettings={demoRouterSettings}
               onSelectPlugin={(id) => {
                 void Storage.setItem("plugins-demo-selected", id);
-                scene.set(id === "sample" ? "sample" : "detail");
+                if (id === router.id) scene.set("router");
+                else scene.set(id === "sample" ? "sample" : "detail");
               }}
               onRefresh={() => void Storage.setItem("plugins-demo-refreshed", "true")}
             />
           </If>
 
+          <If when={scene() === "router"}>
+            <PluginDetailPage
+              instanceId={router.id}
+              summary={router}
+              nodeDetail={routerDetail}
+              machineName="Workstation"
+              networkName="Example Network"
+              agents={demoAgents}
+              onBack={() => scene.set("list")}
+              onOpenProviders={() => void Storage.setItem("plugins-demo-page", "providers")}
+            />
+          </If>
           <If when={scene() === "detail"}>
             <PluginDetailPage
               instanceId="auto-compact"

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/router.proto.
  */
 export const file_vandra_app_v1_router: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3JvdXRlci5wcm90bxINdmFuZHJhLmFwcC52MSI8CgpSb3V0ZXJJbmZvEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSFAoMY2FwYWJpbGl0aWVzGAMgAygJIrUBCg5Sb3V0ZXJTZXR0aW5ncxIOCgZyb3V0ZXIYASABKAkSEgoKY2hhbmdlZF9tcxgCIAEoAxI3CgVub2RlcxgDIAMoCzIoLnZhbmRyYS5hcHAudjEuUm91dGVyU2V0dGluZ3MuTm9kZXNFbnRyeRIYChBleHBsaWNpdF9kZWZhdWx0GAQgASgIGiwKCk5vZGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKQAQoKU2F2ZVJvdXRlchIOCgZyb3V0ZXIYASABKAkSMwoFbm9kZXMYAiADKAsyJC52YW5kcmEuYXBwLnYxLlNhdmVSb3V0ZXIuTm9kZXNFbnRyeRIPCgdjb25maXJtGAMgASgIGiwKCk5vZGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASIeCgtDaGVja1JvdXRlchIPCgdiaW5kaW5nGAEgASgJIjMKDlJvdXRlckNvdmVyYWdlEhAKCHNlc3Npb25zGAEgASgIEg8KB2VuYWJsZWQYAiABKAgiEQoPR2V0U2hhcmVkUm91dGVyIg8KDVJvdXRlckNoYW5nZWRCLVorZ2l0aHViLmNvbS9vcGVudmFuZHJhL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3JvdXRlci5wcm90bxINdmFuZHJhLmFwcC52MSJwCgpSb3V0ZXJJbmZvEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSFAoMY2FwYWJpbGl0aWVzGAMgAygJEh0KEG5ldHdvcmtfaW5zdGFuY2UYBCABKAhIAIgBAUITChFfbmV0d29ya19pbnN0YW5jZSK1AQoOUm91dGVyU2V0dGluZ3MSDgoGcm91dGVyGAEgASgJEhIKCmNoYW5nZWRfbXMYAiABKAMSNwoFbm9kZXMYAyADKAsyKC52YW5kcmEuYXBwLnYxLlJvdXRlclNldHRpbmdzLk5vZGVzRW50cnkSGAoQZXhwbGljaXRfZGVmYXVsdBgEIAEoCBosCgpOb2Rlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEikAEKClNhdmVSb3V0ZXISDgoGcm91dGVyGAEgASgJEjMKBW5vZGVzGAIgAygLMiQudmFuZHJhLmFwcC52MS5TYXZlUm91dGVyLk5vZGVzRW50cnkSDwoHY29uZmlybRgDIAEoCBosCgpOb2Rlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiHgoLQ2hlY2tSb3V0ZXISDwoHYmluZGluZxgBIAEoCSIzCg5Sb3V0ZXJDb3ZlcmFnZRIQCghzZXNzaW9ucxgBIAEoCBIPCgdlbmFibGVkGAIgASgIIhEKD0dldFNoYXJlZFJvdXRlciIPCg1Sb3V0ZXJDaGFuZ2VkQi1aK2dpdGh1Yi5jb20vb3BlbnZhbmRyYS92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
 
 /**
  * Collection "routers" describes the configured processes on this Node.
@@ -32,6 +32,13 @@ export type RouterInfo = Message<"vandra.app.v1.RouterInfo"> & {
    * @generated from field: repeated string capabilities = 3;
    */
   capabilities: string[];
+
+  /**
+   * Shipped instances can be selected across the Network without a Node suffix.
+   *
+   * @generated from field: optional bool network_instance = 4;
+   */
+  networkInstance?: boolean | undefined;
 };
 
 /**

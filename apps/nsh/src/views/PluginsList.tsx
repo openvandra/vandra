@@ -28,7 +28,12 @@ import { View } from "nsh";
 import type { PluginListEntry } from "../client/plugins.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { AssistantInstaller } from "./AssistantInstaller.tsx";
-import { buildCustomAgentRows, isAdmissionInstance, isAgentInstance } from "./pluginGuards.ts";
+import {
+  buildCustomAgentRows,
+  isAdmissionInstance,
+  isAgentInstance,
+  routerSelected,
+} from "./pluginGuards.ts";
 import { pluginLabel, pt } from "./pluginMessages.ts";
 import {
   isAgentPlugin,
@@ -60,6 +65,7 @@ function summarizePlugin(
   password?: Password,
   admissionMethods?: readonly AdmissionSettings[],
   routerSettings?: RouterSettings,
+  routerNode?: string,
 ): { description: string; status: string; tone: PluginStatusTone } {
   const baseDesc =
     pluginLabel(plugin.description) || pt(pluginDescriptionKey(plugin.id, plugin.kind));
@@ -142,17 +148,16 @@ function summarizePlugin(
       tone: "neutral",
     };
   }
-  if (plugin.id === "sticky") {
-    const hasNodes = Object.keys(routerSettings?.nodes ?? {}).length > 0;
-    const mode = hasNodes ? "Per-machine" : routerSettings?.router || "manual";
+  if (plugin.kind === "router") {
+    if (!plugin.enabled)
+      return { description: baseDesc, status: pt("plugins.status.disabled"), tone: "neutral" };
+    if (inactiveMachine || !routerSettings)
+      return { description: baseDesc, status: pt("plugins.status.unknown"), tone: "neutral" };
+    const active = routerSelected(plugin.id, routerSettings, routerNode);
     return {
-      description: `${baseDesc}`,
-      status: !plugin.enabled
-        ? pt("plugins.status.disabled")
-        : mode === "sticky"
-          ? pt("plugins.status.enabled")
-          : pt("plugins.status.active"),
-      tone: plugin.enabled ? "success" : "neutral",
+      description: baseDesc,
+      status: active ? pt("plugins.status.active") : pt("plugins.status.enabled"),
+      tone: active ? "success" : "neutral",
     };
   }
   if (plugin.config) {
@@ -189,6 +194,7 @@ export function PluginsList(props: {
   password?: Password;
   admissionMethods?: readonly AdmissionSettings[];
   routerSettings?: RouterSettings;
+  routerNode?: string;
   onSelectPlugin: (id: string) => void;
   onSelectMachine?: (nodeId: string) => void;
   onRefresh?: () => void;
@@ -350,6 +356,7 @@ export function PluginsList(props: {
                       props.password,
                       props.admissionMethods,
                       props.routerSettings,
+                      props.routerNode,
                     );
                   const displayName = () => sanitizePluginText(item().name || item().id, 80);
                   return (

@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 )
 
@@ -35,9 +36,13 @@ type Inproc struct {
 	route func(RouteRequest) RouteDecision
 }
 
-// NewSticky is the shipped sticky router.
-func NewSticky() *Inproc {
-	return &Inproc{info: RouterInfo{ID: "sticky", Name: "Sticky", Capabilities: []string{}}, route: Sticky}
+// Bind resolves only strategies compiled into the Node.
+func Bind(id, name string, raw json.RawMessage) (*Inproc, error) {
+	var declaration map[string]string
+	if json.Unmarshal(raw, &declaration) != nil || len(declaration) != 1 || declaration["strategy"] != "last-reachable" {
+		return nil, errors.New("router: unsupported strategy declaration")
+	}
+	return &Inproc{info: RouterInfo{ID: id, Name: name}, route: Sticky}, nil
 }
 
 func (r *Inproc) Info() RouterInfo {

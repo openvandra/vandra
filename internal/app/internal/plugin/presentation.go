@@ -3,10 +3,11 @@ package plugin
 import "strings"
 
 type Presentation struct {
-	Category    string            `json:"category"`
-	Icon        string            `json:"icon"`
-	Description map[string]string `json:"description"`
-	Note        map[string]string `json:"note,omitempty"`
+	SettingsPage string            `json:"settingsPage,omitempty"`
+	Category     string            `json:"category"`
+	Icon         string            `json:"icon"`
+	Description  map[string]string `json:"description"`
+	Note         map[string]string `json:"note,omitempty"`
 }
 
 func validLabels(labels map[string]string, limit int) bool {
@@ -22,7 +23,7 @@ func validLabels(labels map[string]string, limit int) bool {
 }
 
 func (p *Presentation) valid() bool {
-	return configName.MatchString(p.Category) && configName.MatchString(p.Icon) && validLabels(p.Description, 256) && (p.Note == nil || validLabels(p.Note, 512))
+	return (p.SettingsPage == "" || p.SettingsPage == "providers") && configName.MatchString(p.Category) && configName.MatchString(p.Icon) && validLabels(p.Description, 256) && (p.Note == nil || validLabels(p.Note, 512))
 }
 
 // Table edits a bounded list of comma-separated rows in a scalar setting.
