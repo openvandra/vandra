@@ -10,7 +10,9 @@ import (
 	"github.com/openvandra/vandra/internal/app"
 )
 
-var _ app.Compactor = (*Agent)(nil)
+// Codex accepts explicit compaction and reports its own hard-limit
+// compactions in the rollout. Its native ceiling cannot be disabled.
+func (*Agent) SupportsIdleCompact() {}
 
 func (a *Agent) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
 	r, err := a.connect(ctx)

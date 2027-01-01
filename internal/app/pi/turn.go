@@ -110,6 +110,7 @@ func (a *Agent) run(ctx context.Context, s app.SessionRef, out app.Output, act f
 		return errors.New("pi: a model ID cannot start with a dash")
 	}
 	config := newTurnConfig(lvl, s.Tools)
+	config.ManagedCompact = s.IdleCompact
 	var model string
 	config.Provider, model = providerFor(s.Provider, s.Model)
 	env, err := config.env()
@@ -410,6 +411,8 @@ func (a *Agent) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt) 
 	_, err = p.call(ctx, "steer", msg)
 	return err
 }
+
+func (*Agent) SupportsIdleCompact() {}
 
 // Compact has pi summarize s's context, as a turn of its own.
 func (a *Agent) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {

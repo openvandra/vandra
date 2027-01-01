@@ -157,3 +157,17 @@ func TestCompactLineSessionRef(t *testing.T) {
 		t.Fatal("managed a legacy launch")
 	}
 }
+
+func (compactingAgent) SupportsIdleCompact()       {}
+func (compactingAgent) CompactionMeter() app.Meter { return lineMeter{} }
+
+func TestCompactionMeterAcrossPlugin(t *testing.T) {
+	p := startAs(t, "compacting")
+	if !p.Declares(reflect.TypeFor[app.IdleCompactor]()) {
+		t.Fatal("missing stateful compactor")
+	}
+	got := app.CompactionMeter(p).Line([]byte("measurement"))
+	if len(got) != 1 || got[0].ID != "measurement" {
+		t.Fatalf("wrong meter: %v", got)
+	}
+}

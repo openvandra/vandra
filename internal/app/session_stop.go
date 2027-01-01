@@ -282,7 +282,7 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 		runAt(l.Agent, &r)
 		r.Provider, r.Tools = provider, a.offeredTools(false)
 		if _, ok := as[IdleCompactor](l.Agent); ok && idleEnabled {
-			n, err := threshold(tx, s)
+			n, err := threshold(tx, s, compactModel(s))
 			if err != nil {
 				return err
 			}

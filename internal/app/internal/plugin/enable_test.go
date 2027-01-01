@@ -60,7 +60,7 @@ func TestDisableStopsAtOnceAndOnlyAPersonEnables(t *testing.T) {
 
 func TestSeedShippedKeepsWhatTheDocumentHolds(t *testing.T) {
 	w := newWorld(t)
-	if err := SeedShipped(w.ctx, w.reg); err != nil {
+	if err := w.grants.SeedShipped(w.ctx); err != nil {
 		t.Fatal(err)
 	}
 	first, err := LoadInstance(w.ctx, w.reg, "sticky")
@@ -70,7 +70,7 @@ func TestSeedShippedKeepsWhatTheDocumentHolds(t *testing.T) {
 	if _, _, err := w.grants.Disable(w.ctx, "sticky", dev(w.cli)); err != nil {
 		t.Fatal(err)
 	}
-	if err := SeedShipped(w.ctx, w.reg); err != nil {
+	if err := w.grants.SeedShipped(w.ctx); err != nil {
 		t.Fatal(err)
 	}
 	again, _ := LoadInstance(w.ctx, w.reg, "sticky")
@@ -79,5 +79,34 @@ func TestSeedShippedKeepsWhatTheDocumentHolds(t *testing.T) {
 	}
 	if first.Kind() != KindRouter {
 		t.Errorf("sticky kind %q", first.Kind())
+	}
+}
+
+func TestAutoCompactPreservesDisableOnRename(t *testing.T) {
+	w := newWorld(t)
+	w.commitInstance(Instance{ID: "idle-compact", Generation: w.gen, Disabled: true})
+	if err := w.grants.SeedShipped(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.grants.Enabled(w.ctx, "auto-compact"); !errors.Is(err, ErrDisabled) {
+		t.Fatal(err)
+	}
+	all, err := Instances(w.ctx, w.reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range all {
+		if in.ID == "idle-compact" {
+			t.Fatal("retired policy still listed")
+		}
+	}
+	if _, err := w.grants.Enable(w.ctx, "auto-compact", dev(w.cli)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.grants.SeedShipped(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.grants.Enabled(w.ctx, "auto-compact"); err != nil {
+		t.Fatal(err)
 	}
 }

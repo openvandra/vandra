@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/openvandra/keywire/go/state"
-	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
+	"github.com/openvandra/vandra/internal/app/internal/autocompact"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -17,18 +17,19 @@ func (a *App) idlePlugin(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	in, err := p.grants.Enabled(ctx, idlecompact.ID)
+	in, err := p.grants.Enabled(ctx, autocompact.ID)
 	return err == nil && hosted(in)
 }
 
 // Use the selected provider even on its first turn, before there is
 // a measurement in the session. Only managed launches carry a target.
-func compactLaunch(s *apppb.Session, r *SessionRef, n int32, enabled bool) int64 {
+func compactLaunch(s *apppb.Session, r *SessionRef, n autocompact.Target, enabled bool) int64 {
 	if p := r.Provider; p != nil && p.ContextWindow > 0 {
 		s.CompactWindow = p.ContextWindow
 	}
-	limit := idlecompact.Threshold(n, s.CompactWindow)
-	r.IdleCompact = enabled && limit > 0
+	limit := n.Limit(s.CompactWindow)
+	r.compactTarget = n
+	r.IdleCompact = enabled
 	r.IdleCompactThreshold = 0
 	if r.IdleCompact {
 		r.IdleCompactThreshold = limit
@@ -36,16 +37,16 @@ func compactLaunch(s *apppb.Session, r *SessionRef, n int32, enabled bool) int64
 	return limit
 }
 
-// Resolve a new model outside the store transaction. Until a first
-// measurement, the launch target for an unknown window is the user value.
+// Resolve a new model outside the store transaction. A percentage waits for
+// a known capacity. Only fixed targets can launch without a window.
 func resolveCompactLaunch(ctx context.Context, agent Agent, r *SessionRef) {
-	if !r.IdleCompact {
+	if !r.IdleCompact || (r.compactTarget.Percent == 0 && !r.compactTarget.UseDefault) {
 		return
 	}
 	var c compactReading
 	c.resolveWindow(ctx, agent, *r)
 	if c.window > 0 {
-		r.IdleCompactThreshold = idlecompact.Threshold(int32(r.IdleCompactThreshold), c.window)
+		r.IdleCompactThreshold = r.compactTarget.Limit(c.window)
 	}
 }
 
@@ -54,7 +55,7 @@ func (a *App) prepareCompaction(tx state.Tx, s *apppb.Session, t *turn, q *apppb
 	if !supported && !t.record.Compaction {
 		return nil
 	}
-	n, err := threshold(tx, s)
+	n, err := threshold(tx, s, compactModel(s))
 	if err != nil {
 		return err
 	}
@@ -105,7 +106,7 @@ func (c *compactReading) measure(ctx context.Context, agent IdleCompactor, t *tu
 	// the growing file. Only timestamped events of this turn count.
 	copied := segment.From == 0 && t.ref.ForkFrom != ""
 	read := segment.From
-	err := streamRange(ctx, agent, segment, false, agent.Meter(), func(lines []LineRead) error {
+	err := streamRange(ctx, agent, segment, false, CompactionMeter(agent), func(lines []LineRead) error {
 		for _, line := range lines {
 			read += line.Size
 			for _, u := range line.Used {
@@ -152,7 +153,18 @@ func (c *compactReading) resolveWindow(ctx context.Context, agent Agent, r Sessi
 // records use the latest policy and the window observed on this turn.
 func (c compactReading) finishPolicy(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
 	window := c.window
+	model := r.GetModel()
+	if model == "" && validModel(c.model) {
+		model = c.model
+	}
 	if s.Provider == r.GetProvider() && s.Model == r.GetModel() {
+		if s.Model == "" && model != "" && model != s.CompactModel {
+			if s.CompactModel != "" {
+				resetCompactModel(s)
+			}
+			s.CompactModel = model
+		}
+		model = compactModel(s)
 		if window > 0 {
 			s.CompactWindow = window
 		} else {
@@ -160,11 +172,11 @@ func (c compactReading) finishPolicy(tx state.Tx, s *apppb.Session, r *apppb.Tur
 		}
 	}
 	if r.TriggerSource != apppb.TriggerSource_TRIGGER_SOURCE_NODE_THRESHOLD {
-		n, err := threshold(tx, s)
+		n, err := threshold(tx, s, model)
 		if err != nil {
 			return err
 		}
-		r.CompactThreshold = proto.Int64(idlecompact.Threshold(n, window))
+		r.CompactThreshold = proto.Int64(n.Limit(window))
 	}
 	return nil
 }
@@ -180,7 +192,7 @@ func (a *App) idleCompact(tx state.Tx, s *apppb.Session, t *turn, c compactReadi
 	}
 	limit := t.record.GetCompactThreshold()
 	tokens := c.tokens
-	attempt, blocked := idlecompact.Decide(tokens, limit, s.CompactBlocked)
+	attempt, blocked := autocompact.Decide(tokens, limit, s.CompactBlocked)
 	s.CompactBlocked = blocked
 	if !attempt || s.State != apppb.SessionState_SESSION_STATE_IDLE || s.Native == "" || s.Unlisted || s.Removed || s.Retry != nil || s.Elsewhere != nil || s.NativeTerminal || s.PromptFlow {
 		return nil

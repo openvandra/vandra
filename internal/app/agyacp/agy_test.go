@@ -222,6 +222,7 @@ func TestThePluginDeclaresWhatAgyHas(t *testing.T) {
 		{reflect.TypeFor[app.ModelDiscoverer](), true},
 		{reflect.TypeFor[app.SessionModelSource](), true},
 		{reflect.TypeFor[app.ModelIndependentCompactor](), true},
+		{reflect.TypeFor[app.IdleCompactor](), true},
 		{reflect.TypeFor[app.Reattacher](), runtime.GOOS != "windows"},
 		{reflect.TypeFor[app.Engine](), false},
 		{reflect.TypeFor[app.Steerer](), false},

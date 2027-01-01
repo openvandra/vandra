@@ -539,7 +539,7 @@ test("disable and revoke confirmations cover lockout, dangerous plugins and untr
 
   // Untrusted text strips control chars and bidi overrides.
   expect(sanitizePluginText("Bad\u202eName\x00\n\t<b>bold</b>")).toBe("Bad Name <b>bold</b>");
-  expect(pluginGroupOf("idle-compact", "compact_policy")).toBe("automation");
+  expect(pluginGroupOf("auto-compact", "compact_policy")).toBe("automation");
 });
 
 test("custom-path agents are listed read-only without duplicating shipped plugins", () => {

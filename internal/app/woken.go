@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/openvandra/keywire/go/state"
-	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -112,11 +111,11 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent, procs **processA
 		return nil, err
 	}
 	if _, ok := as[IdleCompactor](agent); ok {
-		n, err := threshold(tx, s)
+		n, err := threshold(tx, s, compactModel(s))
 		if err != nil {
 			return nil, err
 		}
-		t.record.CompactThreshold = proto.Int64(idlecompact.Threshold(n, s.CompactWindow))
+		t.record.CompactThreshold = proto.Int64(n.Limit(s.CompactWindow))
 	}
 	price.record(t.record)
 	if t.record.Via, err = viaThrough(tx, s, providerID(provider)); err != nil {

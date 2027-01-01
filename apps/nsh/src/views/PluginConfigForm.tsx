@@ -27,6 +27,7 @@ import {
   visibleDraft,
 } from "../client/plugin-drafts.ts";
 import { canReviewOperation, operationLocked, type PluginOpRecord } from "../client/plugins.ts";
+import { AutoCompactRules } from "./AutoCompactRules.tsx";
 import { FieldFill } from "./FieldRow.tsx";
 import { PluginOperation } from "./PluginOperation.tsx";
 import { pt } from "./pluginMessages.ts";
@@ -108,6 +109,7 @@ function errorTextOf(err: PluginFieldError): string {
 }
 
 export function PluginConfigForm(props: {
+  instanceId?: string;
   config: PluginConfig;
   drafts: PluginDrafts;
   targetKey: string;
@@ -222,6 +224,10 @@ export function PluginConfigForm(props: {
   };
 
   const renderField = (schema: ParsedPluginSchema, field: PluginSchemaField) => {
+    const rules =
+      props.instanceId === "auto-compact" &&
+      field.name === "compactRules" &&
+      field.type === "string";
     const state = () => states().get(field.name);
     const visible = () => isSchemaFieldVisible(schema, states(), draft(), field.name);
     const fieldError = () => {
@@ -281,13 +287,13 @@ export function PluginConfigForm(props: {
 
     return (
       <If when={visible()}>
-        <Field orientation={narrow() ? "vertical" : "responsive"}>
+        <Field orientation={rules || narrow() ? "vertical" : "responsive"}>
           <FieldLabel text={field.title} />
           <FieldFill>
             <View class="w-full min-w-0 gap-2">
               <View
                 class={
-                  narrow()
+                  rules || narrow()
                     ? "w-full min-w-0 items-start gap-1"
                     : "w-full min-w-0 flex-row items-center justify-between gap-2"
                 }
@@ -301,6 +307,12 @@ export function PluginConfigForm(props: {
                       {pt("plugins.secret.dedicated")}
                     </Text>
                   </View>
+                ) : rules ? (
+                  <AutoCompactRules
+                    value={String(draftDisplayInput(field, state(), draft()))}
+                    disabled={fieldDisabled()}
+                    onChange={change}
+                  />
                 ) : field.type === "boolean" ? (
                   <Switch
                     testID={`plugin-field:${field.name}`}

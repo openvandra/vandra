@@ -36,7 +36,7 @@ export function sanitizePluginText(value: string | undefined, maxLength = 200): 
 export function pluginGroupOf(id: string, kind: string): PluginGroupKey {
   if (kind === "agent" || AGENT_IDS.has(id)) return "assistants";
   if (kind === "translation" || id === "translate") return "text";
-  if (kind === "compact_policy" || id === "idle-compact") return "automation";
+  if (kind === "compact_policy" || id === "auto-compact") return "automation";
   if (kind === "router" || id === "sticky") return "routing";
   if (kind === "approvals" || id === "dangerous") return "approvals";
   if (kind === "admission" || id === "password" || id === "oidc") return "signin";
@@ -48,7 +48,7 @@ export function isAgentPlugin(id: string, kind: string): boolean {
 }
 
 export function pluginIconOf(id: string, kind: string): IconName {
-  if (id === "idle-compact" || kind === "compact_policy") return "RotateClockwise";
+  if (id === "auto-compact" || kind === "compact_policy") return "RotateClockwise";
   if (id === "translate" || kind === "translation") return "Globe02";
   if (id === "sticky" || kind === "router") return "CloudServer";
   if (id === "dangerous" || kind === "approvals") return "Shield01";
@@ -87,7 +87,7 @@ export function pluginDescriptionKey(id: string, kind: string): PluginDescriptio
       return "plugins.desc.omp";
     case "pi":
       return "plugins.desc.pi";
-    case "idle-compact":
+    case "auto-compact":
       return "plugins.desc.idleCompact";
     case "sticky":
       return "plugins.desc.sticky";

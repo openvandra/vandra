@@ -102,7 +102,7 @@ func (a *App) loadPlugins(ctx context.Context) error {
 	for id, row := range heldRows(held) {
 		p.held[id] = row
 	}
-	if err := plugin.SeedShipped(ctx, reg); err != nil {
+	if err := p.grants.SeedShipped(ctx); err != nil {
 		return err
 	}
 	a.plugins.Store(p)

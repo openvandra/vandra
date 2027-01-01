@@ -124,7 +124,7 @@ func (a *App) selectMember(tx state.Tx, s *apppb.Session, use apppb.AgentUse, p 
 		selected = ""
 	}
 	if s.Provider != selected || s.Model != p.binding.Model {
-		s.CompactWindow = 0
+		resetCompactModel(s)
 	}
 	s.Provider, s.Model, s.CustomModel = selected, p.binding.Model, false
 	return nil
@@ -183,7 +183,7 @@ func (a *App) nextMember(id string, t *turn) (func(), error) {
 		record := proto.CloneOf(t.record)
 		next := SessionRef{ID: id, Provider: provider, Model: s.Model}
 		if _, ok := as[IdleCompactor](t.agent); ok {
-			n, err := threshold(tx, s)
+			n, err := threshold(tx, s, compactModel(s))
 			if err != nil {
 				return err
 			}
@@ -216,6 +216,7 @@ func (a *App) nextMember(id string, t *turn) (func(), error) {
 			}
 			a.mu.Lock()
 			t.ref.Provider = provider
+			t.ref.compactTarget = next.compactTarget
 			t.ref.IdleCompact = next.IdleCompact
 			t.ref.IdleCompactThreshold = next.IdleCompactThreshold
 			t.record.CompactThreshold = record.CompactThreshold

@@ -5,7 +5,7 @@ import (
 	"strconv"
 
 	"github.com/openvandra/keywire/go/state"
-	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
+	"github.com/openvandra/vandra/internal/app/internal/autocompact"
 	"github.com/openvandra/vandra/internal/app/internal/plugin"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -17,10 +17,10 @@ func (a *App) pluginConfigs() (map[string]configAdapter, error) {
 		return nil, err
 	}
 	return map[string]configAdapter{
-		idlecompact.ID: {
-			schema: shipped[idlecompact.ID].Settings,
+		autocompact.ID: {
+			schema: shipped[autocompact.ID].Settings,
 			read:   readCompactConfig, write: a.writeCompactConfig,
-			reason: a.compactSettingReason,
+			reason: a.compactSettingReason, inherit: inheritCompactConfig,
 		},
 	}, nil
 }
@@ -28,10 +28,30 @@ func (a *App) pluginConfigs() (map[string]configAdapter, error) {
 func (a *App) compactSettingReason(s *apppb.Session, name string) string {
 	if s != nil && name == "compactThreshold" {
 		if _, ok := as[IdleCompactor](a.agent(s.GetAgent())); !ok || s.GetNativeTerminal() {
-			return "This session does not support idle compaction."
+			return "This session does not support automatic compaction."
 		}
 	}
 	return ""
+}
+
+func inheritCompactConfig(s *apppb.Session, parent configValues) error {
+	text, _ := parent.values["compactRules"].(string)
+	rules, err := autocompact.Parse(text, validAgentID, validModel)
+	if err != nil {
+		return err
+	}
+	target, matched := rules.Match(s.Agent, compactModel(s))
+	if !matched && parent.values["compactThreshold"] == nil && s.CompactWindow > 0 {
+		target = autocompact.Target{UseDefault: true}
+	}
+	if matched || target.UseDefault {
+		if target.Percent != 0 && s.CompactWindow == 0 {
+			parent.values["compactThreshold"] = nil
+		} else {
+			parent.values["compactThreshold"] = json.Number(strconv.FormatInt(target.Limit(s.CompactWindow), 10))
+		}
+	}
+	return nil
 }
 
 func readCompactConfig(tx state.Tx, s *apppb.Session) (configValues, error) {
@@ -51,6 +71,15 @@ func readCompactConfig(tx state.Tx, s *apppb.Session) (configValues, error) {
 		}
 	}
 	v := configValues{values: map[string]any{}}
+	if s == nil {
+		raw, ok, err := tx.Get(compactPolicies, "rules")
+		if err != nil {
+			return configValues{}, err
+		}
+		if ok {
+			v.values["compactRules"] = string(raw)
+		}
+	}
 	if threshold != nil {
 		v.values["compactThreshold"] = json.Number(strconv.Itoa(int(*threshold)))
 	}
@@ -61,7 +90,7 @@ func readCompactConfig(tx state.Tx, s *apppb.Session) (configValues, error) {
 }
 
 func touchCompactConfig(tx state.Tx, id string) error {
-	return touchConfig(tx, idlecompact.ID, id)
+	return touchConfig(tx, autocompact.ID, id)
 }
 
 func saveCompactPolicy(tx state.Tx, p *apppb.CompactPolicy) error {
@@ -93,6 +122,20 @@ func (a *App) writeCompactConfig(tx state.Tx, target configTarget, patch map[str
 		p, err := storedPolicy(tx)
 		if err != nil {
 			return err
+		}
+		if value, changed := patch["compactRules"]; changed {
+			text, _ := value.(string)
+			if _, err := autocompact.Parse(text, validAgentID, validModel); err != nil {
+				return invalid(err.Error())
+			}
+			if text == "" {
+				err = tx.Delete(compactPolicies, "rules")
+			} else {
+				err = tx.Put(compactPolicies, "rules", []byte(text))
+			}
+			if err != nil {
+				return err
+			}
 		}
 		if changeThreshold {
 			p.CompactThreshold = threshold

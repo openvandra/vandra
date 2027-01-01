@@ -63,7 +63,7 @@ func (p *Plugin) StreamLines(ctx context.Context, r app.LineRange, project bool,
 	}
 	pm, _ := m.(*meter)
 	if pm != nil {
-		in.Meter = &apppb.PluginMeterState{State: pm.state}
+		in.Meter = &apppb.PluginMeterState{State: pm.state, ForCompaction: pm.forCompaction}
 	}
 	span := r.To - r.From
 	return c.stream(ctx, "stream", in, maxWindow, callTimeout, func(ch *apppb.PluginChunk) error {
@@ -101,7 +101,7 @@ func (p *Plugin) readLine(line []byte, project bool, m app.Meter) (app.LineRead,
 func (p *Plugin) read(in *apppb.PluginRead, m app.Meter) ([]app.LineRead, error) {
 	pm, _ := m.(*meter)
 	if pm != nil {
-		in.Meter = &apppb.PluginMeterState{State: pm.state}
+		in.Meter = &apppb.PluginMeterState{State: pm.state, ForCompaction: pm.forCompaction}
 	}
 	var res apppb.PluginReadResult
 	if err := p.quick("read", in, &res); err != nil {
@@ -249,7 +249,7 @@ func stream(ctx context.Context, c *conn, a app.Agent, in *apppb.PluginStream) e
 		}
 		left.lines, left.read = left.lines[kept:], left.read[kept:]
 		if read.Meter != nil {
-			read.Meter = &apppb.PluginMeterState{State: res.GetState()}
+			read.Meter = &apppb.PluginMeterState{State: res.GetState(), ForCompaction: read.Meter.ForCompaction}
 		}
 		return &apppb.PluginChunk{Read: res.GetRead(), State: res.GetState()}, nil
 	})
@@ -292,7 +292,7 @@ func projectLines(a app.Agent, in *apppb.PluginRead, lines [][]byte, sizes []int
 					continue
 				}
 				if apart {
-					read[i].Usage = meterLine(lw.Meter(), lines[i])
+					read[i].Usage = meterLine(readMeter(lw, in.GetMeter()), lines[i])
 				}
 				if !in.GetProject() {
 					continue
@@ -313,6 +313,13 @@ func projectLines(a app.Agent, in *apppb.PluginRead, lines [][]byte, sizes []int
 	return read
 }
 
+func readMeter(m app.Metered, st *apppb.PluginMeterState) app.Meter {
+	if st.ForCompaction {
+		return app.CompactionMeter(m)
+	}
+	return m.Meter()
+}
+
 // finishRead meters in order the lines projected into read, unless the
 // agent is linewise, and answers those of them that fit, the first.
 func finishRead(a app.Agent, in *apppb.PluginRead, lines [][]byte, read []*apppb.PluginLineRead) (*apppb.PluginReadResult, int, error) {
@@ -323,7 +330,7 @@ func finishRead(a app.Agent, in *apppb.PluginRead, lines [][]byte, read []*apppb
 			return nil, 0, invalid(errors.New("the agent keeps no usage to meter"))
 		}
 		newMeter = func() (app.Meter, error) {
-			meter := m.Meter()
+			meter := readMeter(m, st)
 			if len(st.GetState()) == 0 {
 				return meter, nil
 			}

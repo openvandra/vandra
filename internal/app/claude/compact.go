@@ -10,31 +10,20 @@ import (
 	"strings"
 
 	"github.com/openvandra/vandra/internal/app"
-	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
 )
 
 func (*Agent) SupportsIdleCompact() {}
 
-// An older Node sends only the management flag. Preserve its model-level
-// fallback when there is no effective threshold to translate.
+// Managed launches leave /compact available for Node and manual requests.
 func compactFallback(s app.SessionRef) map[string]string {
 	if !s.IdleCompact {
 		return nil
 	}
 	window := defaultNativeWindow
-	if s.IdleCompactThreshold > 0 {
-		window = idlecompact.ClaudeWindow(s.IdleCompactThreshold)
-	}
-	env := map[string]string{
-		"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "100",
-		"DISABLE_AUTO_COMPACT":            "0",
-		"DISABLE_COMPACT":                 "0",
-	}
 	if p := s.Provider; p != nil && p.ContextWindow > 0 {
 		window = min(window, p.ContextWindow)
 	}
-	env[nativeWindow] = strconv.FormatInt(window, 10)
-	return env
+	return map[string]string{"DISABLE_AUTO_COMPACT": "1", "DISABLE_COMPACT": "0", nativeWindow: strconv.FormatInt(window, 10)}
 }
 
 const (

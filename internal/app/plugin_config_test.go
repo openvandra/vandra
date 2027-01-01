@@ -10,7 +10,7 @@ import (
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
-	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
+	"github.com/openvandra/vandra/internal/app/internal/autocompact"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -68,7 +68,7 @@ func configApply(t *testing.T, f *fixture, op string, m *apppb.ConfigurePlugin, 
 
 func TestPluginConfigInheritanceAndLegacyWrites(t *testing.T) {
 	f, _ := idleFixture(t)
-	info := func(id string) *apppb.PluginDetail { return configInfo(t, f, idlecompact.ID, id) }
+	info := func(id string) *apppb.PluginDetail { return configInfo(t, f, autocompact.ID, id) }
 	threshold := func(c *apppb.PluginConfig, local, effective, source, restore string) {
 		t.Helper()
 		v := configField(t, c, "compactThreshold")
@@ -120,7 +120,7 @@ func TestPluginConfigInheritanceAndLegacyWrites(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if !n.GetEnabled() || n.GetCompactThreshold() != idlecompact.Default || s.CompactPriority != "inherit" {
+		if !n.GetEnabled() || n.GetCompactThreshold() != autocompact.Default || s.CompactPriority != "inherit" {
 			t.Error("legacy readers lost defaults")
 		}
 		return nil
@@ -137,7 +137,7 @@ func TestPluginConfigInheritanceAndLegacyWrites(t *testing.T) {
 
 func TestPluginConfigConcurrentAndReplay(t *testing.T) {
 	f, _ := idleFixture(t)
-	d := configInfo(t, f, idlecompact.ID, "")
+	d := configInfo(t, f, autocompact.ID, "")
 	m := configEdit(d, `{"compactThreshold":42000}`)
 	type result struct {
 		op  string
@@ -182,7 +182,7 @@ func TestPluginConfigConcurrentAndReplay(t *testing.T) {
 	if replay := configApply(t, f, winner.op, m, false); !proto.Equal(winner.out, replay) {
 		t.Fatal("different replay result")
 	}
-	if got := configInfo(t, f, idlecompact.ID, "").Config.Revision; got != winner.out.Revision {
+	if got := configInfo(t, f, autocompact.ID, "").Config.Revision; got != winner.out.Revision {
 		t.Fatal("replay advanced revision")
 	}
 	id := localCommandID(WithOp(f.ctx, winner.op))
@@ -204,9 +204,9 @@ func TestPluginConfigAccess(t *testing.T) {
 	read, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
 	control, tok := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, scope, time.Hour)
 	ordinary, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
-	node := configInfo(t, f, idlecompact.ID, "")
-	session := configInfo(t, f, idlecompact.ID, sid)
-	otherView := configInfo(t, f, idlecompact.ID, other)
+	node := configInfo(t, f, autocompact.ID, "")
+	session := configInfo(t, f, autocompact.ID, sid)
+	otherView := configInfo(t, f, autocompact.ID, other)
 	call := func(token, method, op string, m proto.Message, want int) map[string]any {
 		t.Helper()
 		b, err := protojson.Marshal(m)
@@ -228,7 +228,7 @@ func TestPluginConfigAccess(t *testing.T) {
 			t.Fatalf("guest reached %s", method)
 		}
 	}
-	nodeRead := &apppb.ReadPlugin{Instance: idlecompact.ID}
+	nodeRead := &apppb.ReadPlugin{Instance: autocompact.ID}
 	out := call(read, pluginInfoQuery, "read", nodeRead, 200)
 	if s := pluginJSON(out); !strings.Contains(s, "reason") || strings.Contains(s, `"editable":true`) {
 		t.Fatal("read access reported writable", s)
@@ -236,18 +236,18 @@ func TestPluginConfigAccess(t *testing.T) {
 	call(control, pluginInfoQuery, "forbidden", nodeRead, 403)
 	call(control, pluginListQuery, "whole", &apppb.ListPlugins{}, 403)
 	call(control, pluginListQuery, "cross", &apppb.ListPlugins{Scope: "session", SessionId: other}, 403)
-	call(control, pluginInfoQuery, "cross", &apppb.ReadPlugin{Instance: idlecompact.ID, Scope: "session", SessionId: other}, 403)
+	call(control, pluginInfoQuery, "cross", &apppb.ReadPlugin{Instance: autocompact.ID, Scope: "session", SessionId: other}, 403)
 	missingRefusal := call(control, pluginInfoQuery, "missing", &apppb.ReadPlugin{Instance: "not-installed", Scope: "session", SessionId: sid}, 403)
 	noConfigRefusal := call(control, pluginInfoQuery, "noconfig", &apppb.ReadPlugin{Instance: "sticky", Scope: "session", SessionId: sid}, 403)
 	if pluginJSON(missingRefusal) != pluginJSON(noConfigRefusal) {
 		t.Fatalf("narrow token distinguished missing vs unconfigurable plugin: %v vs %v", missingRefusal, noConfigRefusal)
 	}
-	out = call(control, pluginInfoQuery, "allowed", &apppb.ReadPlugin{Instance: idlecompact.ID, Scope: "session", SessionId: sid}, 200)
+	out = call(control, pluginInfoQuery, "allowed", &apppb.ReadPlugin{Instance: autocompact.ID, Scope: "session", SessionId: sid}, 200)
 	if out["config"] == nil || out["grants"] != nil || out["fresh"] != nil || !strings.Contains(pluginJSON(out), `"editable":true`) {
 		t.Fatal(out)
 	}
 	list := call(control, pluginListQuery, "list", &apppb.ListPlugins{Scope: "session", SessionId: sid}, 200)
-	if s := pluginJSON(list); strings.Contains(s, "sticky") || strings.Contains(s, "schemaJson") || !strings.Contains(s, idlecompact.ID) {
+	if s := pluginJSON(list); strings.Contains(s, "sticky") || strings.Contains(s, "schemaJson") || !strings.Contains(s, autocompact.ID) {
 		t.Fatal(s)
 	}
 	for _, token := range []string{read, ordinary, control} {
@@ -283,14 +283,14 @@ func TestPluginConfigAccess(t *testing.T) {
 			t.Fatalf("in-transaction check: %v", err)
 		}
 	}
-	checkDenied(ctx, configEdit(configInfo(t, f, idlecompact.ID, other), `{"compactThreshold":12}`))
+	checkDenied(ctx, configEdit(configInfo(t, f, autocompact.ID, other), `{"compactThreshold":12}`))
 	f.must("token.revoke", &apppb.RevokeToken{Id: tok.Id})
-	checkDenied(ctx, configEdit(configInfo(t, f, idlecompact.ID, sid), `{"compactThreshold":12}`))
+	checkDenied(ctx, configEdit(configInfo(t, f, autocompact.ID, sid), `{"compactThreshold":12}`))
 }
 
 func TestPluginConfigMixedVersions(t *testing.T) {
 	f, _ := idleFixture(t)
-	d := configInfo(t, f, idlecompact.ID, "")
+	d := configInfo(t, f, autocompact.ID, "")
 	// Build a reader with the pre-configuration field set. Round-trip
 	// both responses while discarding fields the old reader cannot know.
 	file := protodesc.ToFileDescriptorProto(apppb.File_vandra_app_v1_plugin_proto)
@@ -355,12 +355,12 @@ func TestPluginConfigMixedVersions(t *testing.T) {
 			t.Fatal(i)
 		}
 	}
-	m := configEdit(configInfo(t, f, idlecompact.ID, sid), `{"compactThreshold":0}`)
+	m := configEdit(configInfo(t, f, autocompact.ID, sid), `{"compactThreshold":0}`)
 	m.ParentRevision = ""
 	if _, err := configCall(f, "no-parent", m); err == nil {
 		t.Fatal("missing parent revision")
 	}
-	if !proto.Equal(configInfo(t, f, idlecompact.ID, ""), d) {
+	if !proto.Equal(configInfo(t, f, autocompact.ID, ""), d) {
 		t.Fatal("invalid edits wrote settings")
 	}
 }
@@ -368,7 +368,7 @@ func TestPluginConfigMixedVersions(t *testing.T) {
 func TestPluginConfigUnsupportedSession(t *testing.T) {
 	f, _ := newCompactFixture(t)
 	loadedPlugins(t, f)
-	d := configInfo(t, f, idlecompact.ID, sid)
+	d := configInfo(t, f, autocompact.ID, sid)
 	if v := configField(t, d.Config, "compactThreshold"); v.Editable || v.Reason == "" {
 		t.Fatal(v)
 	}
@@ -392,8 +392,8 @@ func TestPluginConfigThresholdSeparateFromWindow(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	configApply(t, f, "node-line", configEdit(configInfo(t, f, idlecompact.ID, ""), `{"compactThreshold":240000}`), false)
-	d := configInfo(t, f, idlecompact.ID, sid)
+	configApply(t, f, "node-line", configEdit(configInfo(t, f, autocompact.ID, ""), `{"compactThreshold":240000}`), false)
+	d := configInfo(t, f, autocompact.ID, sid)
 	if v := configField(t, d.Config, "compactThreshold"); v.LocalJson != nil || string(v.EffectiveJson) != "240000" || v.Source != "node" {
 		t.Fatalf("configured line changed by window: %v", v)
 	}
@@ -402,14 +402,14 @@ func TestPluginConfigThresholdSeparateFromWindow(t *testing.T) {
 	if err != nil || proto.Unmarshal(b, &status) != nil {
 		t.Fatalf("compact policy query: %v", err)
 	}
-	if status.GetCompactThreshold() != 240_000 || status.GetEffectiveThreshold() != idlecompact.Threshold(240_000, 200_000) {
+	if status.GetCompactThreshold() != 240_000 || status.GetEffectiveThreshold() != 240_000 {
 		t.Fatalf("policy threshold=%d effective=%d", status.GetCompactThreshold(), status.GetEffectiveThreshold())
 	}
 	configApply(t, f, "session-line", configEdit(d, `{"compactThreshold":180000}`), false)
 	if s := f.session(sid); s.CompactWindow != 200_000 || s.GetCompactThreshold() != 180_000 {
 		t.Fatalf("window=%d threshold=%d", s.CompactWindow, s.GetCompactThreshold())
 	}
-	configApply(t, f, "session-clear", configEdit(configInfo(t, f, idlecompact.ID, sid), "", "compactThreshold"), false)
+	configApply(t, f, "session-clear", configEdit(configInfo(t, f, autocompact.ID, sid), "", "compactThreshold"), false)
 	if s := f.session(sid); s.CompactWindow != 200_000 || s.CompactThreshold != nil {
 		t.Fatalf("window=%d threshold=%v", s.CompactWindow, s.CompactThreshold)
 	}
@@ -419,8 +419,8 @@ func TestPluginConfigLegacyLastWriteWinsConflictsStaleConfigure(t *testing.T) {
 	f, _ := idleFixture(t)
 	// Node scope: new client saves 240k, legacy node.compactPolicy overwrites to 180k
 	// (last-write-wins), and a stale plugin.configure with the 240k revision must conflict.
-	configApply(t, f, "node-new", configEdit(configInfo(t, f, idlecompact.ID, ""), `{"compactThreshold":240000}`), false)
-	staleNode := configInfo(t, f, idlecompact.ID, "")
+	configApply(t, f, "node-new", configEdit(configInfo(t, f, autocompact.ID, ""), `{"compactThreshold":240000}`), false)
+	staleNode := configInfo(t, f, autocompact.ID, "")
 	f.must("node.compactPolicy", &apppb.CompactPolicy{CompactThreshold: proto.Int32(180000)})
 	nodeConflict := configApply(t, f, "node-stale", configEdit(staleNode, `{"compactThreshold":210000}`), true)
 	if string(configField(t, nodeConflict.Current, "compactThreshold").LocalJson) != "180000" {
@@ -429,8 +429,8 @@ func TestPluginConfigLegacyLastWriteWinsConflictsStaleConfigure(t *testing.T) {
 
 	// Session scope: new client saves 160k, legacy session.update overwrites to 120k,
 	// and a stale plugin.configure with the 160k revision must conflict.
-	configApply(t, f, "sess-new", configEdit(configInfo(t, f, idlecompact.ID, sid), `{"compactThreshold":160000}`), false)
-	staleSess := configInfo(t, f, idlecompact.ID, sid)
+	configApply(t, f, "sess-new", configEdit(configInfo(t, f, autocompact.ID, sid), `{"compactThreshold":160000}`), false)
+	staleSess := configInfo(t, f, autocompact.ID, sid)
 	f.must("session.update", &apppb.UpdateSession{SessionId: sid, CompactThreshold: proto.Int32(120000)})
 	sessConflict := configApply(t, f, "sess-stale", configEdit(staleSess, `{"compactThreshold":150000}`), true)
 	if string(configField(t, sessConflict.Current, "compactThreshold").LocalJson) != "120000" {

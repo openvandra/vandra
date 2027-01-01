@@ -1,8 +1,8 @@
 {
   "manifest": 1,
-  "id": "idle-compact",
-  "name": "Idle compaction",
-  "version": "0.1.0",
+  "id": "auto-compact",
+  "name": "Auto-compact",
+  "version": "0.2.0",
   "vandra": ">=0.0.0",
   "driver": "inproc/1",
   "data_version": 0,
@@ -21,11 +21,18 @@
       "compactThreshold": {
         "type": "integer",
         "title": "Compact at",
-        "description": "Set to zero to turn off automatic compaction.",
+        "description": "Use 0 to skip automatic attempts. An explicit session threshold overrides all rules.",
         "minimum": 0,
         "maximum": 1000000,
         "default": 300000,
         "x-ui": { "group": "idle", "unit": "tokens", "scopes": ["node", "session"] }
+      },
+      "compactRules": {
+        "type": "string",
+        "title": "Agent and model rules",
+        "description": "Use * for any ID. Exact pairs win, then agent, model and */*. Enter 120000 for tokens, 60% for context usage or 0 to disable. Percentages wait for a known window.",
+        "maxLength": 4096,
+        "x-ui": { "group": "idle", "scopes": ["node"] }
       },
       "compactPriority": {
         "type": "boolean",

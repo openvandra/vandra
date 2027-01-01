@@ -38,18 +38,18 @@ func TestCompactFallbackKeepsProviderLimit(t *testing.T) {
 	args, err := sessionSettings(p, "off", fallback)
 	var settings struct {
 		AutoMemoryEnabled  *bool
-		AutoCompactEnabled bool
+		AutoCompactEnabled *bool
 		IdleCompaction     *bool
 		Env                map[string]string
 	}
 	if err != nil || len(args) != 2 || json.Unmarshal([]byte(args[1]), &settings) != nil ||
-		!settings.AutoCompactEnabled || settings.IdleCompaction == nil || *settings.IdleCompaction ||
+		settings.AutoCompactEnabled == nil || *settings.AutoCompactEnabled || settings.IdleCompaction == nil || *settings.IdleCompaction ||
 		settings.AutoMemoryEnabled == nil || *settings.AutoMemoryEnabled ||
 		settings.Env["ANTHROPIC_BASE_URL"] != p.BaseURL || settings.Env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] != "200000" ||
-		settings.Env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] != "100" || settings.Env["DISABLE_AUTO_COMPACT"] != "0" {
+		settings.Env["DISABLE_COMPACT"] != "0" || settings.Env["DISABLE_AUTO_COMPACT"] != "1" {
 		t.Fatalf("settings: %v, %v", args, err)
 	}
-	inherited := []string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW=150000", "DISABLE_AUTO_COMPACT=1"}
+	inherited := []string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW=150000", "DISABLE_AUTO_COMPACT=0"}
 	env := compactEnv(slices.Clone(inherited), fallback)
 	if slices.Contains(env, inherited[0]) || slices.Contains(env, inherited[1]) || !slices.Contains(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000") {
 		t.Fatalf("environment: %v", env)
@@ -138,17 +138,21 @@ func TestCompactLineManagedSettings(t *testing.T) {
 		threshold, capacity int64
 		window              string
 	}{
-		{300000, 1000000, "353000"},
-		{140000, 200000, "187000"},
+		{300000, 1000000, "1000000"},
+		{140000, 200000, "200000"},
 		{85000, 128000, "128000"},
 		{57000, 100000, "100000"},
-		{110000, 0, "154000"},
-		{10000, 0, "100000"},
+		{110000, 0, "1000000"},
+		{10000, 0, "1000000"},
 	} {
 		for _, p := range []*app.Provider{nil, {Bridged: true, ContextWindow: tc.capacity}} {
 			r := app.SessionRef{Provider: p, IdleCompact: true, IdleCompactThreshold: tc.threshold}
 			fallback := compactFallback(r)
-			if fallback["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] != tc.window || fallback["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] != "100" {
+			want := tc.window
+			if p == nil {
+				want = "1000000"
+			}
+			if fallback[nativeWindow] != want || fallback["DISABLE_AUTO_COMPACT"] != "1" {
 				t.Fatalf("threshold %d: %v", tc.threshold, fallback)
 			}
 			r.IdleCompact = false

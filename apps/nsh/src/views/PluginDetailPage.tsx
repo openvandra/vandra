@@ -399,6 +399,7 @@ export function PluginDetailPage(props: {
           <Each of={[targetKey()]} key={(key) => key}>
             {() => (
               <PluginConfigForm
+                instanceId={props.instanceId}
                 drafts={drafts}
                 targetKey={targetKey()}
                 generation={activeEntry().detail?.plugin?.generation ?? generation()}
@@ -423,7 +424,7 @@ export function PluginDetailPage(props: {
               />
             )}
           </Each>
-          <If when={props.instanceId === "idle-compact"}>
+          <If when={props.instanceId === "auto-compact"}>
             <Text size="xs" tone="muted">
               {pt("plugins.compact.windowNote")}
             </Text>

@@ -388,7 +388,7 @@ func declares(info *apppb.PluginInfo, c reflect.Type) bool {
 	case reflect.TypeFor[app.ModelIndependentCompactor]():
 		return has(capCompact) && has(capCompactNoModel)
 	case reflect.TypeFor[app.IdleCompactor]():
-		return has(capCompact) && has(capIdleCompact) && has(capUsage) && has(capLinewise)
+		return has(capCompact) && has(capIdleCompact) && has(capUsage)
 	case reflect.TypeFor[app.InstructedCompactor]():
 		return has(capCompact) && has(capCompactGuide)
 	case reflect.TypeFor[app.Metered]():
@@ -862,7 +862,8 @@ func (p *Plugin) Ledger(ctx context.Context) ([]app.LedgerFile, error) {
 	return out, nil
 }
 
-func (p *Plugin) Meter() app.Meter { return &meter{p: p} }
+func (p *Plugin) Meter() app.Meter           { return &meter{p: p} }
+func (p *Plugin) CompactionMeter() app.Meter { return &meter{p: p, forCompaction: true} }
 
 func (p *Plugin) ContextWindows(ctx context.Context, entries []*apppb.PluginContextWindow) ([]int64, error) {
 	var got apppb.PluginContextWindows
@@ -878,8 +879,9 @@ func (p *Plugin) MetersLinewise() {}
 // meter reads a ledger file through the plugin, keeping what each line
 // leaves here: the plugin keeps nothing between lines.
 type meter struct {
-	p     *Plugin
-	state []byte
+	forCompaction bool
+	p             *Plugin
+	state         []byte
 }
 
 func (m *meter) Line(line []byte) []app.Usage {

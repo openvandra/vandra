@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/autocompact"
 	"github.com/openvandra/vandra/internal/app/internal/fakemodel"
-	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
 	"github.com/openvandra/vandra/internal/apppb"
 )
 
@@ -104,7 +104,7 @@ func TestRealClaudeCompactionWindow(t *testing.T) {
 			}
 			if tc.managed {
 				h.ref.IdleCompact = true
-				h.ref.IdleCompactThreshold = idlecompact.Threshold(idlecompact.Default, tc.window)
+				h.ref.IdleCompactThreshold = autocompact.Target{Tokens: autocompact.Default, UseDefault: true}.Limit(tc.window)
 			}
 			c, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
@@ -124,6 +124,12 @@ func TestRealClaudeCompactionWindow(t *testing.T) {
 				}
 			}
 			t.Logf("idle %d, native %v, capacity %d", h.ref.IdleCompactThreshold, boundaries, tc.window)
+			if tc.managed {
+				if len(boundaries) != 0 || calls.Load() < int32(len(inputs)) {
+					t.Fatalf("unexpected native compaction or incomplete loop: %v (%d calls)", boundaries, calls.Load())
+				}
+				return
+			}
 			if len(boundaries) != 1 || boundaries[0] <= h.ref.IdleCompactThreshold || boundaries[0] >= tc.window ||
 				boundaries[0] < tc.target || boundaries[0] > tc.target+3000 {
 				t.Fatalf("expected one native boundary near %d after the final tool call, got %v (%d requests)", tc.target, boundaries, calls.Load())
