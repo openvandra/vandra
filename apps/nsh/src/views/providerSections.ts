@@ -1,4 +1,5 @@
 import { type Agent, type CatalogProvider, type Provider, ProviderKind } from "@vandra/app";
+import { agentDisplayName } from "../shared/vendor.ts";
 
 export type ProviderSection = { id: "services" | "compatible" | "accounts"; providers: Provider[] };
 export function providerSections(
@@ -51,11 +52,15 @@ export function providerPresets(
     { id: "endpoint", name: "" },
     ...agents
       .filter((agent) => agent.agentAccounts)
-      .map((agent) => ({
-        id: `account:${agent.id}`,
-        name: agent.name && agent.name !== agent.id ? `${agent.name} (${agent.id})` : agent.id,
-        agent: agent.id,
-      })),
+      .map((agent) => {
+        const display = agentDisplayName(agent);
+        return {
+          id: `account:${agent.id}`,
+          name:
+            display !== agent.id && !display.includes("·") ? `${display} (${agent.id})` : display,
+          agent: agent.id,
+        };
+      }),
     ...(agents.some((agent) => agent.claudeAccount) ||
     providers.some((provider) => provider.kind === ProviderKind.ACCOUNT)
       ? [{ id: "claude", name: "Claude account" }]

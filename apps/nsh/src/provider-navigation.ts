@@ -1,12 +1,10 @@
-import { ApiIcon } from "@hugeicons/core-free-icons";
 import { type ProviderCatalog, ProviderKind } from "@vandra/app";
 import { cleanup, computed, effect, signal } from "nsh";
 import type { AreaSection } from "./area-navigation.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { accessLost } from "./client/settings-mirrors.ts";
-import { providerMark } from "./ProviderMark.tsx";
-import { agentMark } from "./shared/agent-marks.ts";
-import { catalogPresets } from "./shared/providerCatalog.ts";
+import { providerAgentMark, providerVendorMark } from "./ProviderMark.tsx";
+import { vendorForProvider } from "./shared/vendor.ts";
 import { sharedText } from "./views/messages.ts";
 import { providerPresets, providerSections } from "./views/providerSections.ts";
 
@@ -75,16 +73,8 @@ export function providerNavigation(props: {
       if (preset) props.onPreset(preset.id, preset.agent);
     }
   });
-  const mark = (id: string) => {
-    const preset = catalogPresets(
-      providerCatalog(),
-      props.snapshot().agents,
-      props.snapshot().providers,
-    ).find((entry) => entry.id === id);
-    return preset && preset.icon !== ApiIcon
-      ? { mark: providerMark(preset.icon) }
-      : { icon: "Api" as const };
-  };
+  const mark = (id: string) =>
+    vendorForProvider(id) ? { mark: providerVendorMark(id) } : { icon: "Api" as const };
   return () => [
     ...providerSections(props.snapshot().providers, providerCatalog()?.providers ?? []).map(
       (section) => ({
@@ -98,7 +88,7 @@ export function providerNavigation(props: {
           id: provider.id,
           label: provider.name || provider.id,
           ...(provider.kind === ProviderKind.AGENT_ACCOUNT
-            ? { mark: providerMark(agentMark(provider.agent)) }
+            ? { mark: providerAgentMark(provider.agent) }
             : mark(
                 provider.kind === ProviderKind.ACCOUNT
                   ? "claude"
@@ -141,7 +131,7 @@ export function providerNavigation(props: {
           : preset.id === "endpoint"
             ? "Compatible endpoint"
             : preset.name,
-        ...(preset.agent ? { mark: providerMark(agentMark(preset.agent)) } : mark(preset.id)),
+        ...(preset.agent ? { mark: providerAgentMark(preset.agent) } : mark(preset.id)),
         disabled: !props.snapshot().connected,
         onSelect: () => props.onPreset(preset.id, preset.agent),
       })),

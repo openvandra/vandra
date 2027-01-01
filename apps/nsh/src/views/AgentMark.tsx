@@ -1,5 +1,7 @@
 import { Image, View } from "nsh";
 import { agentMark } from "../shared/agent-marks.ts";
+import { resolveAgentBrand } from "../shared/vendor.ts";
+import { AgentBrandMark } from "./VendorMark.tsx";
 
 const escapeAttribute = (value: string) =>
   value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
@@ -40,7 +42,22 @@ export function Mark(props: { icon: ReturnType<typeof agentMark>; class?: string
 }
 
 export function AgentMark(props: { id: string; class?: string }) {
-  return <Mark icon={agentMark(props.id)} class={props.class} />;
+  const resolved = () => resolveAgentBrand(props.id);
+  return (
+    <If
+      when={resolved().base || resolved().host ? resolved() : undefined}
+      else={<Mark icon={agentMark(props.id)} class={props.class} />}
+    >
+      {(brand) => (
+        <AgentBrandMark
+          base={brand().base}
+          host={brand().host}
+          hasBaseId={brand().hasBaseId}
+          class={props.class}
+        />
+      )}
+    </If>
+  );
 }
 
 /**

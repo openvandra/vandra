@@ -10,6 +10,7 @@ import {
   ProviderSchema,
 } from "@vandra/app";
 import type { PlanLimits } from "./planLimits.ts";
+import { agentDisplayName } from "./vendor.ts";
 
 // A bridge reaches an agent on a machine of the Network, this one too:
 // its own sign-in, or one of that machine's providers it can use.
@@ -126,14 +127,15 @@ export function bridgeSource(
   machine?: { agents?: Agent[] | undefined; providers?: Provider[] | undefined },
 ): { agent?: string | undefined; provider?: string | undefined; model?: string | undefined } {
   const agent = machine?.agents?.find((a) => a.id === bridge.engine);
+  const agentLabel = agent ? agentDisplayName(agent) : undefined;
   if (bridge.engineProvider) {
     const provider = machine?.providers?.find((p) => p.id === bridge.engineProvider);
-    return { agent: agent?.name || undefined, provider: provider?.name || undefined };
+    return { agent: agentLabel || undefined, provider: provider?.name || undefined };
   }
   const named = agent?.models.find((m) => m.id === model);
   return {
-    agent: agent?.name || undefined,
-    provider: agent && (accountName(agent) || agent.name || agent.id),
+    agent: agentLabel || undefined,
+    provider: agent && (accountName(agent) || agentLabel),
     model: (model ? named?.name : named?.standsFor) || undefined,
   };
 }

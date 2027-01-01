@@ -9,6 +9,7 @@ import {
   Text,
 } from "agentui/native";
 import { signal, View } from "nsh";
+import { agentDisplayName } from "../shared/vendor.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { draftSelectableAgents, effortOptions } from "./agentModels.ts";
 import {
@@ -68,7 +69,7 @@ export function ChildDefaultsPage(props: {
                   { value: "same", label: t("childDefaults.sameAgent") },
                   ...allowedAgents().map((agent) => ({
                     value: `agent:${agent.id}`,
-                    label: agent.name || agent.id,
+                    label: agentDisplayName(agent),
                   })),
                 ]}
                 onValueChange={(value) =>
@@ -123,7 +124,7 @@ export function ChildDefaultsPage(props: {
               <Field orientation="responsive">
                 <FieldRowLabel>
                   <AgentMark id={agent().id} />
-                  <FieldLabel text={agent().name || agent().id} />
+                  <FieldLabel text={agentDisplayName(agent())} />
                 </FieldRowLabel>
                 <FieldRow>
                   <View class="min-w-0 flex-1">
