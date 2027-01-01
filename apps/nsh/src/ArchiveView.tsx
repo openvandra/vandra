@@ -28,6 +28,24 @@ export class ProjectRestoreError extends Error {
   }
 }
 
+export function upsertRestoreFailure(
+  list: readonly ProjectRestoreFailure[],
+  next: ProjectRestoreFailure,
+): ProjectRestoreFailure[] {
+  const key = `${next.nodeId}:${next.sessionId}`;
+  const out = list.filter((item) => `${item.nodeId}:${item.sessionId}` !== key);
+  out.push(next);
+  return out;
+}
+
+export function removeRestoreFailure(
+  list: readonly ProjectRestoreFailure[],
+  target: Pick<ProjectRestoreFailure, "nodeId" | "sessionId">,
+): ProjectRestoreFailure[] {
+  const key = `${target.nodeId}:${target.sessionId}`;
+  return list.filter((item) => `${item.nodeId}:${item.sessionId}` !== key);
+}
+
 /**
  * Unarchives a Vandra session and, when it belongs to a removed (`hidden`)
  * project, restores the project to the sidebar so the conversation does not
@@ -70,10 +88,10 @@ export function ArchiveView(props: {
 
   const sort = signal<ArchivedSortOrder>("newest");
   const error = signal("");
-  const restoreFailure = signal<(ProjectRestoreFailure & { nodeId: string }) | undefined>(
-    undefined,
-  );
-  const retryingRestore = signal(false);
+  // Retained per originating Node so switching Nodes mid-unarchive or having
+  // concurrent failures never drops a retryable project restoration.
+  const restoreFailures = signal<readonly ProjectRestoreFailure[]>([]);
+  const retryingRestoreIds = signal<ReadonlySet<string>>(new Set());
   const unarchiving = signal<ReadonlySet<string>>(new Set());
   const opening = signal(false);
   let disposed = false;
@@ -87,8 +105,11 @@ export function ArchiveView(props: {
     if (nextNode === lastNode) return;
     lastNode = nextNode;
     error.set("");
-    restoreFailure.set(undefined);
   });
+
+  const visibleRestoreFailures = computed(() =>
+    restoreFailures().filter((failure) => failure.nodeId === props.state.nodeId),
+  );
 
   const groups = computed(() =>
     allArchivedGroups(
@@ -134,7 +155,6 @@ export function ArchiveView(props: {
     const originNode = props.state.nodeId;
     const projects = props.state.projects;
     error.set("");
-    restoreFailure.set(undefined);
     const next = new Set(unarchiving());
     next.add(id);
     unarchiving.set(next);
@@ -148,15 +168,17 @@ export function ArchiveView(props: {
       },
     })
       .catch((cause) => {
-        if (disposed || props.client.snapshot.nodeId !== originNode) return;
+        if (disposed) return;
         if (cause instanceof ProjectRestoreError) {
-          restoreFailure.set({
-            nodeId: originNode,
-            path: cause.path,
-            sessionId: cause.sessionId,
-            message: cause.causeMessage,
-          });
-        } else {
+          restoreFailures.set(
+            upsertRestoreFailure(restoreFailures(), {
+              nodeId: originNode,
+              path: cause.path,
+              sessionId: cause.sessionId,
+              message: cause.causeMessage,
+            }),
+          );
+        } else if (props.client.snapshot.nodeId === originNode) {
           error.set(errorText(cause));
         }
       })
@@ -168,23 +190,29 @@ export function ArchiveView(props: {
       });
   };
 
-  const retryRestore = () => {
-    const failed = restoreFailure();
-    if (!failed || !props.state.connected || retryingRestore()) return;
-    const originNode = failed.nodeId;
-    retryingRestore.set(true);
+  const retryRestore = (failed: ProjectRestoreFailure) => {
+    const key = `${failed.nodeId}:${failed.sessionId}`;
+    if (!props.state.connected || retryingRestoreIds().has(key)) return;
+    const next = new Set(retryingRestoreIds());
+    next.add(key);
+    retryingRestoreIds.set(next);
     void props.client
-      .addProject(failed.path, originNode)
+      .addProject(failed.path, failed.nodeId)
       .then(() => {
-        if (!disposed && props.client.snapshot.nodeId === originNode) restoreFailure.set(undefined);
+        if (!disposed) restoreFailures.set(removeRestoreFailure(restoreFailures(), failed));
       })
       .catch((cause) => {
-        if (!disposed && props.client.snapshot.nodeId === originNode) {
-          restoreFailure.set({ ...failed, message: errorText(cause) });
+        if (!disposed) {
+          restoreFailures.set(
+            upsertRestoreFailure(restoreFailures(), { ...failed, message: errorText(cause) }),
+          );
         }
       })
       .finally(() => {
-        if (!disposed) retryingRestore.set(false);
+        if (disposed) return;
+        const done = new Set(retryingRestoreIds());
+        done.delete(key);
+        retryingRestoreIds.set(done);
       });
   };
 
@@ -195,8 +223,8 @@ export function ArchiveView(props: {
       groups={groups()}
       sort={sort()}
       error={error()}
-      restoreFailure={restoreFailure()}
-      retryingRestore={retryingRestore()}
+      restoreFailures={visibleRestoreFailures()}
+      retryingRestoreIds={retryingRestoreIds()}
       busy={opening()}
       unarchivingIds={unarchiving()}
       onList={props.onList}
@@ -205,7 +233,9 @@ export function ArchiveView(props: {
       onDismissError={() => error.set("")}
       onRetryRestore={props.state.connected ? retryRestore : undefined}
       onOpenRestoredSession={props.onSession}
-      onDismissRestoreFailure={() => restoreFailure.set(undefined)}
+      onDismissRestoreFailure={(failure) =>
+        restoreFailures.set(removeRestoreFailure(restoreFailures(), failure))
+      }
       onOpen={(entry) => openEntry(entry)}
       onUnarchive={props.state.connected ? unarchiveEntry : undefined}
       onFork={props.state.connected ? (entry) => openEntry(entry, true) : undefined}

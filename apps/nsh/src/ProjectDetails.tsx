@@ -10,13 +10,18 @@ import {
   MessageError,
 } from "agentui/native";
 import { cleanup, computed, effect, signal, View } from "nsh";
-import { ProjectRestoreError, unarchivePastEntry } from "./ArchiveView.tsx";
+import {
+  ProjectRestoreError,
+  removeRestoreFailure,
+  unarchivePastEntry,
+  upsertRestoreFailure,
+} from "./ArchiveView.tsx";
 import { archiveProjectionKey, pastInProject, withArchived } from "./client/archived-sessions.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { openMade } from "./notifications.ts";
 import { ProjectComposer } from "./ProjectComposer.tsx";
 import { pageMentions } from "./pageMentions.ts";
-import { ProjectRestoreBanner, type ProjectRestoreFailure } from "./views/PastList.tsx";
+import { ProjectRestoreBanners, type ProjectRestoreFailure } from "./views/PastList.tsx";
 import { ProjectPage } from "./views/ProjectPage.tsx";
 import { ScratchPlace } from "./views/ScratchPlace.tsx";
 import { byProject, money } from "./views/usage.ts";
@@ -40,10 +45,8 @@ export function ProjectDetails(props: {
   const scratchOpen = signal(false);
   const scratchPath = signal("");
   const error = signal("");
-  const restoreFailure = signal<(ProjectRestoreFailure & { nodeId: string }) | undefined>(
-    undefined,
-  );
-  const retryingRestore = signal(false);
+  const restoreFailures = signal<readonly ProjectRestoreFailure[]>([]);
+  const retryingRestoreIds = signal<ReadonlySet<string>>(new Set());
   const starting = signal(false);
   const unarchiving = signal<ReadonlySet<string>>(new Set());
   let disposed = false;
@@ -66,7 +69,6 @@ export function ProjectDetails(props: {
     watched = next;
     checkoutPath.set(props.path);
     choice.set({ fresh: false, branch: "", from: "" });
-    restoreFailure.set(undefined);
     manager.select(true, props.path);
   });
   cleanup(() => manager.select(false));
@@ -124,13 +126,17 @@ export function ProjectDetails(props: {
     void work.catch((cause) => error.set(String(cause)));
   };
   const open = (made: Promise<string | undefined>) => run(openMade(made, props.onSession));
+  const visibleRestoreFailures = computed(() =>
+    restoreFailures().filter(
+      (failure) => failure.nodeId === props.state.nodeId && failure.path === props.path,
+    ),
+  );
   const unarchive = (entry: PastSession) => {
     const id = entry.session;
     if (!id || !available() || unarchiving().has(id)) return;
     const originNode = props.state.nodeId;
     const projects = props.state.projects;
     error.set("");
-    restoreFailure.set(undefined);
     const next = new Set(unarchiving());
     next.add(id);
     unarchiving.set(next);
@@ -144,15 +150,17 @@ export function ProjectDetails(props: {
       },
     })
       .catch((cause) => {
-        if (disposed || props.client.snapshot.nodeId !== originNode) return;
+        if (disposed) return;
         if (cause instanceof ProjectRestoreError) {
-          restoreFailure.set({
-            nodeId: originNode,
-            path: cause.path,
-            sessionId: cause.sessionId,
-            message: cause.causeMessage,
-          });
-        } else {
+          restoreFailures.set(
+            upsertRestoreFailure(restoreFailures(), {
+              nodeId: originNode,
+              path: cause.path,
+              sessionId: cause.sessionId,
+              message: cause.causeMessage,
+            }),
+          );
+        } else if (props.client.snapshot.nodeId === originNode) {
           error.set(cause instanceof Error ? cause.message : String(cause));
         }
       })
@@ -163,26 +171,32 @@ export function ProjectDetails(props: {
         unarchiving.set(done);
       });
   };
-  const retryRestore = () => {
-    const failed = restoreFailure();
-    if (!failed || !available() || retryingRestore()) return;
-    const originNode = failed.nodeId;
-    retryingRestore.set(true);
+  const retryRestore = (failed: ProjectRestoreFailure) => {
+    const key = `${failed.nodeId}:${failed.sessionId}`;
+    if (!available() || retryingRestoreIds().has(key)) return;
+    const next = new Set(retryingRestoreIds());
+    next.add(key);
+    retryingRestoreIds.set(next);
     void props.client
-      .addProject(failed.path, originNode)
+      .addProject(failed.path, failed.nodeId)
       .then(() => {
-        if (!disposed && props.client.snapshot.nodeId === originNode) restoreFailure.set(undefined);
+        if (!disposed) restoreFailures.set(removeRestoreFailure(restoreFailures(), failed));
       })
       .catch((cause) => {
-        if (!disposed && props.client.snapshot.nodeId === originNode) {
-          restoreFailure.set({
-            ...failed,
-            message: cause instanceof Error ? cause.message : String(cause),
-          });
+        if (!disposed) {
+          restoreFailures.set(
+            upsertRestoreFailure(restoreFailures(), {
+              ...failed,
+              message: cause instanceof Error ? cause.message : String(cause),
+            }),
+          );
         }
       })
       .finally(() => {
-        if (!disposed) retryingRestore.set(false);
+        if (disposed) return;
+        const done = new Set(retryingRestoreIds());
+        done.delete(key);
+        retryingRestoreIds.set(done);
       });
   };
   const connected = () => props.state.connected;
@@ -232,13 +246,15 @@ export function ProjectDetails(props: {
       <If when={error() || held().error}>
         <MessageError title="Project" description={error() || held().error} />
       </If>
-      <If when={restoreFailure()}>
-        <ProjectRestoreBanner
-          failure={restoreFailure()!}
-          retrying={retryingRestore()}
+      <If when={visibleRestoreFailures().length > 0}>
+        <ProjectRestoreBanners
+          failures={visibleRestoreFailures()}
+          retryingIds={retryingRestoreIds()}
           onRetry={available() ? retryRestore : undefined}
           onOpenSession={props.onSession}
-          onDismiss={() => restoreFailure.set(undefined)}
+          onDismiss={(failure) =>
+            restoreFailures.set(removeRestoreFailure(restoreFailures(), failure))
+          }
         />
       </If>
       <If when={held().error && available()}>

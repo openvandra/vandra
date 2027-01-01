@@ -598,4 +598,49 @@ test("keeps Open project available when a hidden project only contains deleted w
   expect(allGroups.map((g) => [g.path, g.projectState, g.removed])).toEqual([
     ["/work/parent-repo", "removed", false],
   ]);
+
+  // Once a standalone entry shows the parent project directory itself is gone,
+  // mark the group removed even when deleted worktrees are also present.
+  const deletedParentSession = create(SessionSchema, {
+    id: "s-parent-gone",
+    agent: "agy-acp",
+    cwd: "/work/parent-repo",
+    title: "Parent dir gone",
+    stoppedMs: 350n,
+    removed: true,
+    unlisted: true,
+  });
+  const combined = archivedInRemovedProjects(
+    [deletedWorktreeSession, deletedParentSession],
+    projects,
+  );
+  expect(combined.map((g) => [g.path, g.removed])).toEqual([["/work/parent-repo", true]]);
+});
+
+test("excludes nativeTerminal sessions from Archive even when native history links to them", () => {
+  const projects = [create(ProjectSchema, { path: "/work/app", hidden: false })];
+  const terminal = create(SessionSchema, {
+    id: "s-term-linked",
+    agent: "claude",
+    native: "nat-term",
+    cwd: "/work/app",
+    title: "Discovered terminal",
+    nativeTerminal: true,
+    unlisted: true,
+  });
+  const history = [
+    create(PastSessionSchema, {
+      id: "claude:nat-term",
+      agent: "claude",
+      native: "nat-term",
+      session: "s-term-linked",
+      cwd: "/work/app",
+      title: "Discovered terminal",
+      updatedMs: 100n,
+    }),
+  ];
+  expect(
+    allArchivedGroups(history, [terminal], projects, { noProjectLabel: "Without a project" }),
+  ).toEqual([]);
+  expect(pastInProject(history, [terminal], "/work/app")).toEqual([]);
 });

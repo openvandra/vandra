@@ -14,46 +14,56 @@ import { effect, signal, View } from "nsh";
 import { sharedText, t } from "./messages.ts";
 
 export type ProjectRestoreFailure = {
+  readonly nodeId: string;
   readonly path: string;
   readonly sessionId: string;
   readonly message: string;
 };
 
-export function ProjectRestoreBanner(props: {
-  failure: ProjectRestoreFailure;
-  retrying?: boolean;
-  onRetry?: () => void;
+export function ProjectRestoreBanners(props: {
+  failures: readonly ProjectRestoreFailure[];
+  retryingIds?: ReadonlySet<string>;
+  onRetry?: (failure: ProjectRestoreFailure) => void;
   onOpenSession?: (sessionId: string) => void;
-  onDismiss?: () => void;
+  onDismiss?: (failure: ProjectRestoreFailure) => void;
 }) {
   return (
-    <MessageError
-      title={t("archive.restoreProjectFailed")}
-      description={`${props.failure.path}: ${props.failure.message}`}
-      action={
-        <View class="flex-row flex-wrap items-center gap-1">
-          <If when={props.onRetry}>
-            <Button variant="outline" size="sm" disabled={props.retrying} onPress={props.onRetry}>
-              {t("archive.retryRestoreProject")}
-            </Button>
-          </If>
-          <If when={props.onOpenSession}>
-            <Button
-              variant="ghost"
-              size="sm"
-              onPress={() => props.onOpenSession?.(props.failure.sessionId)}
-            >
-              {t("archive.openConversation")}
-            </Button>
-          </If>
-          <If when={props.onDismiss}>
-            <Button variant="ghost" size="sm" onPress={props.onDismiss}>
-              Dismiss
-            </Button>
-          </If>
-        </View>
-      }
-    />
+    <Each of={props.failures} key={(failure) => `${failure.nodeId}:${failure.sessionId}`}>
+      {(failure) => (
+        <MessageError
+          title={t("archive.restoreProjectFailed")}
+          description={`${failure().path}: ${failure().message}`}
+          action={
+            <View class="flex-row flex-wrap items-center gap-1">
+              <If when={props.onRetry}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={props.retryingIds?.has(`${failure().nodeId}:${failure().sessionId}`)}
+                  onPress={() => props.onRetry?.(failure())}
+                >
+                  {t("archive.retryRestoreProject")}
+                </Button>
+              </If>
+              <If when={props.onOpenSession}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => props.onOpenSession?.(failure().sessionId)}
+                >
+                  {t("archive.openConversation")}
+                </Button>
+              </If>
+              <If when={props.onDismiss}>
+                <Button variant="ghost" size="sm" onPress={() => props.onDismiss?.(failure())}>
+                  Dismiss
+                </Button>
+              </If>
+            </View>
+          }
+        />
+      )}
+    </Each>
   );
 }
 

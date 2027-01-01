@@ -42,7 +42,7 @@ import { homeSessions, keepOrder } from "./homeSessions.ts";
 import { sharedText, t } from "./messages.ts";
 import { NodeIcon } from "./NodeIcon.tsx";
 import { type PageMention, PageMentions, type PageMentionsAnswer } from "./PageMentions.tsx";
-import { PastList, ProjectRestoreBanner, type ProjectRestoreFailure } from "./PastList.tsx";
+import { PastList, ProjectRestoreBanners, type ProjectRestoreFailure } from "./PastList.tsx";
 import { IndexedProjectLines, ProjectLines } from "./ProjectLines.tsx";
 
 const INITIAL_HOME_ROWS = 30;
@@ -52,11 +52,11 @@ function HomeArchivedSections(props: {
   noProject: readonly PastSession[];
   removedProjects: readonly ArchivedProjectGroup[];
   resetKey: string;
-  restoreFailure?: ProjectRestoreFailure;
-  retryingRestore?: boolean;
-  onRetryRestore?: () => void;
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
   onOpenRestoredSession?: (sessionId: string) => void;
-  onDismissRestoreFailure?: () => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
   unarchivingIds?: ReadonlySet<string>;
   onPast?: (entry: PastSession) => void;
   onUnarchivePast?: (entry: PastSession) => void;
@@ -74,10 +74,10 @@ function HomeArchivedSections(props: {
   });
   return (
     <>
-      <If when={props.restoreFailure}>
-        <ProjectRestoreBanner
-          failure={props.restoreFailure!}
-          retrying={props.retryingRestore}
+      <If when={(props.restoreFailures?.length ?? 0) > 0}>
+        <ProjectRestoreBanners
+          failures={props.restoreFailures ?? []}
+          retryingIds={props.retryingRestoreIds}
           onRetry={props.onRetryRestore}
           onOpenSession={props.onOpenRestoredSession}
           onDismiss={props.onDismissRestoreFailure}
@@ -228,10 +228,10 @@ function StoreHomePage(props: {
   onAddProject: () => void;
   projectMenu: (project: HomeProject) => JSX.Element;
   history?: readonly PastSession[];
-  restoreFailure?: ProjectRestoreFailure;
-  retryingRestore?: boolean;
-  onRetryRestore?: () => void;
-  onDismissRestoreFailure?: () => void;
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
   unarchivingIds?: ReadonlySet<string>;
   onPast?: (entry: PastSession) => void;
   onUnarchivePast?: (entry: PastSession) => void;
@@ -622,8 +622,8 @@ function StoreHomePage(props: {
         noProject={shownNoProjectArchived()}
         removedProjects={shownRemovedProjectArchived()}
         resetKey={archiveResetKey()}
-        restoreFailure={props.restoreFailure}
-        retryingRestore={props.retryingRestore}
+        restoreFailures={props.restoreFailures}
+        retryingRestoreIds={props.retryingRestoreIds}
         onRetryRestore={props.onRetryRestore}
         onOpenRestoredSession={props.onSession}
         onDismissRestoreFailure={props.onDismissRestoreFailure}
@@ -660,10 +660,10 @@ function SnapshotHomePage(props: {
   onAddProject: () => void;
   projectMenu: (project: HomeProject) => JSX.Element;
   history?: readonly PastSession[];
-  restoreFailure?: ProjectRestoreFailure;
-  retryingRestore?: boolean;
-  onRetryRestore?: () => void;
-  onDismissRestoreFailure?: () => void;
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
   unarchivingIds?: ReadonlySet<string>;
   onPast?: (entry: PastSession) => void;
   onUnarchivePast?: (entry: PastSession) => void;
@@ -896,8 +896,8 @@ function SnapshotHomePage(props: {
         noProject={shownNoProjectArchived()}
         removedProjects={shownRemovedProjectArchived()}
         resetKey={archiveResetKey()}
-        restoreFailure={props.restoreFailure}
-        retryingRestore={props.retryingRestore}
+        restoreFailures={props.restoreFailures}
+        retryingRestoreIds={props.retryingRestoreIds}
         onRetryRestore={props.onRetryRestore}
         onOpenRestoredSession={props.onSession}
         onDismissRestoreFailure={props.onDismissRestoreFailure}
@@ -936,10 +936,10 @@ export function HomePage(props: {
   onAddProject: () => void;
   projectMenu: (project: HomeProject) => JSX.Element;
   history?: readonly PastSession[];
-  restoreFailure?: ProjectRestoreFailure;
-  retryingRestore?: boolean;
-  onRetryRestore?: () => void;
-  onDismissRestoreFailure?: () => void;
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
   unarchivingIds?: ReadonlySet<string>;
   onPast?: (entry: PastSession) => void;
   onUnarchivePast?: (entry: PastSession) => void;
@@ -964,8 +964,8 @@ export function HomePage(props: {
           onAddProject={props.onAddProject}
           projectMenu={props.projectMenu}
           history={props.history}
-          restoreFailure={props.restoreFailure}
-          retryingRestore={props.retryingRestore}
+          restoreFailures={props.restoreFailures}
+          retryingRestoreIds={props.retryingRestoreIds}
           onRetryRestore={props.onRetryRestore}
           onDismissRestoreFailure={props.onDismissRestoreFailure}
           unarchivingIds={props.unarchivingIds}
@@ -990,8 +990,8 @@ export function HomePage(props: {
         onAddProject={props.onAddProject}
         projectMenu={props.projectMenu}
         history={props.history}
-        restoreFailure={props.restoreFailure}
-        retryingRestore={props.retryingRestore}
+        restoreFailures={props.restoreFailures}
+        retryingRestoreIds={props.retryingRestoreIds}
         onRetryRestore={props.onRetryRestore}
         onDismissRestoreFailure={props.onDismissRestoreFailure}
         unarchivingIds={props.unarchivingIds}

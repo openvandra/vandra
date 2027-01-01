@@ -74,8 +74,9 @@ function mergeSessionIntoHistory(matched: PastSession, session: Session): PastSe
   });
 }
 
-function isStandaloneRemoved(entry: PastSession): boolean {
-  return entry.removed && !entry.checkout;
+function isProjectDirRemoved(items: readonly PastSession[]): boolean {
+  const standalone = items.filter((entry) => !entry.checkout);
+  return standalone.length > 0 && standalone.every((entry) => entry.removed);
 }
 
 function comparePast(a: PastSession, b: PastSession): number {
@@ -88,7 +89,7 @@ function comparePast(a: PastSession, b: PastSession): number {
 function unlistedIds(sessions: readonly Session[]): Set<string> {
   const ids = new Set<string>();
   for (const session of sessions) {
-    if (session.unlisted) ids.add(session.id);
+    if (session.unlisted && !session.nativeTerminal) ids.add(session.id);
   }
   return ids;
 }
@@ -257,7 +258,7 @@ export function archivedInRemovedProjects(
       path,
       name: folderName(path),
       latestMs: latest,
-      removed: items.every(isStandaloneRemoved),
+      removed: isProjectDirRemoved(items),
       entries: items,
     });
   }
@@ -354,7 +355,7 @@ export function allArchivedGroups(
   const groups: ArchivedGroup[] = [];
   for (const [key, bucket] of buckets) {
     bucket.entries.sort(orderEntries);
-    const removed = bucket.kind === "project" && bucket.entries.every(isStandaloneRemoved);
+    const removed = bucket.kind === "project" && isProjectDirRemoved(bucket.entries);
     let projectState: ArchivedProjectState = "none";
     if (bucket.kind === "project") {
       const record = projectByPath.get(bucket.path);

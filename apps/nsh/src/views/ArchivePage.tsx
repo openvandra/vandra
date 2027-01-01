@@ -25,7 +25,7 @@ import {
 } from "../client/archived-sessions.ts";
 import { sharedText, t } from "./messages.ts";
 import { NodeIcon } from "./NodeIcon.tsx";
-import { PastList, ProjectRestoreBanner, type ProjectRestoreFailure } from "./PastList.tsx";
+import { PastList, ProjectRestoreBanners, type ProjectRestoreFailure } from "./PastList.tsx";
 
 const INITIAL_GROUP_LIMIT = 15;
 const GROUP_PAGE_SIZE = 20;
@@ -43,17 +43,17 @@ export function ArchivePage(props: {
   groups: readonly ArchivedGroup[];
   sort: ArchivedSortOrder;
   error?: string;
-  restoreFailure?: ProjectRestoreFailure;
-  retryingRestore?: boolean;
+  restoreFailures?: readonly ProjectRestoreFailure[];
+  retryingRestoreIds?: ReadonlySet<string>;
   busy?: boolean;
   unarchivingIds?: ReadonlySet<string>;
   onList?: () => void;
   onNode: (id: string) => void;
   onSortChange: (sort: ArchivedSortOrder) => void;
   onDismissError?: () => void;
-  onRetryRestore?: () => void;
+  onRetryRestore?: (failure: ProjectRestoreFailure) => void;
   onOpenRestoredSession?: (sessionId: string) => void;
-  onDismissRestoreFailure?: () => void;
+  onDismissRestoreFailure?: (failure: ProjectRestoreFailure) => void;
   onOpen?: (entry: PastSession) => void;
   onUnarchive?: (entry: PastSession) => void;
   onFork?: (entry: PastSession) => void;
@@ -137,10 +137,10 @@ export function ArchivePage(props: {
           }
         />
       </If>
-      <If when={props.restoreFailure}>
-        <ProjectRestoreBanner
-          failure={props.restoreFailure!}
-          retrying={props.retryingRestore}
+      <If when={(props.restoreFailures?.length ?? 0) > 0}>
+        <ProjectRestoreBanners
+          failures={props.restoreFailures ?? []}
+          retryingIds={props.retryingRestoreIds}
           onRetry={props.onRetryRestore}
           onOpenSession={props.onOpenRestoredSession}
           onDismiss={props.onDismissRestoreFailure}
