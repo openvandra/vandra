@@ -30,8 +30,15 @@ import { appendDraftParts } from "./draft-parts.ts";
 import { localSendsFor } from "./local-sends.ts";
 import { askForNotices } from "./notifications.ts";
 import { fileError, pickComposerFiles } from "./pick-composer-files.ts";
-import { enterSends } from "./preferences.ts";
+import {
+  defaultPermissionPreference,
+  enterSends,
+  preferencesError,
+  preferencesStatus,
+  reloadPreferences,
+} from "./preferences.ts";
 import { type ComposerWork, sendBlocked } from "./send-blocked.ts";
+import { draftPermissionIssue, resolveUnifiedPermission } from "./shared/defaultPermission.ts";
 import { type DraftChoices, draftAccountIssue } from "./shared/draftChoices.ts";
 import { UploadLine, uploadLine } from "./UploadLine.tsx";
 import { AgentModelPicker } from "./views/AgentModelPicker.tsx";
@@ -119,6 +126,7 @@ export function ProjectComposer(props: {
         props.project,
         picked(),
         props.state.agents,
+        defaultPermissionPreference(),
       ),
     ),
   );
@@ -218,6 +226,8 @@ export function ProjectComposer(props: {
   const ownBlocked = () => ownModelUnavailable(agent(), effectiveChoices().provider);
   const accountIssue = () =>
     draftAccountIssue(agent(), props.state.providers, effectiveChoices().provider);
+  const permissionIssue = () =>
+    draftPermissionIssue(agent(), effectiveChoices().permission, defaultPermissionPreference());
   // A conversation made for a message is only for that one: it goes with the
   // words, once nothing is on its way or unknown.
   effect(() => {
@@ -246,6 +256,9 @@ export function ProjectComposer(props: {
       creation: creation().command?.phase,
       ownBlocked: !created() && ownBlocked(),
       accountIssue: !created() ? accountIssue() : undefined,
+      permissionIssue: !created() ? permissionIssue() : undefined,
+      preferencesStatus: !created() ? preferencesStatus() : undefined,
+      preferencesError: !created() ? preferencesError() : undefined,
       waiting: waiting(),
     });
   const send = async (next: ComposerPart[], talk = false) => {
@@ -260,7 +273,15 @@ export function ProjectComposer(props: {
       recoverDraft(props.client.drafts, originKey, next);
     };
     // Beside the composer, `reason` says why these cannot send.
-    if (blocked() || waiting() || (!created() && (ownBlocked() || !!accountIssue()))) {
+    if (
+      blocked() ||
+      waiting() ||
+      (!created() &&
+        (preferencesStatus() !== "ready" ||
+          ownBlocked() ||
+          !!accountIssue() ||
+          !!permissionIssue()))
+    ) {
       keepTalk();
       return;
     }
@@ -273,6 +294,9 @@ export function ProjectComposer(props: {
     const originKey = `${props.state.networkId}/${box()}`;
     const client = props.client;
     const settings = { ...effectiveChoices() };
+    const capturedDefaultPermission = defaultPermissionPreference();
+    const hasExplicitPermission =
+      Boolean(picked().permission) && picked().permission === settings.permission;
     // Words talked are sent alone; the draft and its attachments stay in the box.
     const delivered = talk ? undefined : draft.sending();
     const going = start();
@@ -327,6 +351,15 @@ export function ProjectComposer(props: {
       }
       if (!id) {
         const checkAccount = () => {
+          const prefStatus = preferencesStatus();
+          if (prefStatus === "loading") throw new Error(t("defaultPermission.loading"));
+          if (prefStatus === "saving") throw new Error(t("defaultPermission.saving"));
+          if (prefStatus === "error") {
+            const base = t("defaultPermission.loadFailed");
+            throw new Error(preferencesError() ? `${base} (${preferencesError()})` : base);
+          }
+          if (!hasExplicitPermission && defaultPermissionPreference() !== capturedDefaultPermission)
+            throw new Error(t("draft.destinationChanged"));
           const current = client.snapshot;
           const agent = current.agents.find((item) => item.id === settings.agent);
           if (!agent || ownModelUnavailable(agent, settings.provider))
@@ -334,6 +367,29 @@ export function ProjectComposer(props: {
           const issue = draftAccountIssue(agent, current.providers, settings.provider);
           if (issue === "signedOut") throw new Error(sharedText("draft.accountSignedOut"));
           if (issue === "missing") throw new Error(sharedText("draft.accountRemoved"));
+          if (
+            settings.permission &&
+            !agent.permissions.some((level) => level.id === settings.permission)
+          )
+            throw new Error(t("draft.destinationChanged"));
+          if (!hasExplicitPermission) {
+            const resolved = resolveUnifiedPermission(agent, defaultPermissionPreference());
+            if (resolved.kind === "matched" && resolved.id !== settings.permission)
+              throw new Error(t("draft.destinationChanged"));
+            if (resolved.kind === "unsupported")
+              throw new Error(
+                agent.permissions.length === 0
+                  ? t("defaultPermission.unavailable")
+                  : t("defaultPermission.unsupported"),
+              );
+          }
+          const permIssue = draftPermissionIssue(
+            agent,
+            settings.permission,
+            defaultPermissionPreference(),
+          );
+          if (permIssue === "unsupported") throw new Error(t("defaultPermission.unsupported"));
+          if (permIssue === "unavailable") throw new Error(t("defaultPermission.unavailable"));
         };
         checkAccount();
         const path = await props.prepare();
@@ -420,7 +476,7 @@ export function ProjectComposer(props: {
       onAgentChange={(id) => {
         pick({ agent: id });
       }}
-      onChoiceChange={(next) => pick({ ...choices(), ...next })}
+      onChoiceChange={(next) => pick({ ...picked(), agent: choices().agent, ...next })}
       onManageProviders={props.onManageProviders}
       disabled={fixed()}
     />
@@ -432,7 +488,8 @@ export function ProjectComposer(props: {
     label: "Permissions",
     value:
       agent()?.permissions.find((item) => item.id === choices().permission)?.label ||
-      choices().permission,
+      choices().permission ||
+      t("defaultPermission.choose"),
     onPress: () => permissionOpen.set(true),
     disabled: fixed(),
   });
@@ -451,7 +508,7 @@ export function ProjectComposer(props: {
         icon: "Shield01" as const,
         label: item.label || item.id,
       }))}
-      onValueChange={(permission) => pick({ ...choices(), permission })}
+      onValueChange={(permission) => pick({ ...picked(), agent: choices().agent, permission })}
       disabled={fixed()}
     />
   );
@@ -538,7 +595,12 @@ export function ProjectComposer(props: {
           submitDisabled={
             blocked() ||
             !!waiting() ||
-            (!created() && (!agent() || ownBlocked() || !!accountIssue()))
+            (!created() &&
+              (preferencesStatus() !== "ready" ||
+                !agent() ||
+                ownBlocked() ||
+                !!accountIssue() ||
+                !!permissionIssue()))
           }
           error={error() || unattached() || left()}
           onErrorDismiss={() => {
@@ -595,6 +657,11 @@ export function ProjectComposer(props: {
               <Text testID="send-blocked" size="sm" tone="muted" class="px-4">
                 {reason()}
               </Text>
+            </If>
+            <If when={!created() && preferencesStatus() === "error"}>
+              <Button variant="outline" onPress={() => void reloadPreferences()}>
+                {t("dialog.retry")}
+              </Button>
             </If>
             <If when={creation().command?.phase === "uncertain"}>
               <Button

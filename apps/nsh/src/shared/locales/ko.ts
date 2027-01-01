@@ -103,6 +103,24 @@ export const ko = {
   "followUp.title": "실행 중 기본 동작",
   "followUp.option.queue": "대기열",
   "followUp.option.steer": "방향 전환",
+  "defaultPermission.title": "기본 권한 수준",
+  "defaultPermission.description":
+    "새 대화를 시작할 때 모든 에이전트에 공통으로 적용됩니다. 대화 안에서 임시로 바꾼 권한은 이 전역 설정을 변경하지 않습니다.",
+  "defaultPermission.option.lastUsed": "마지막 사용 설정",
+  "defaultPermission.option.readOnly": "읽기 전용 / 계획",
+  "defaultPermission.option.ask": "매번 확인",
+  "defaultPermission.option.autoEdit": "자동 편집",
+  "defaultPermission.option.full": "전체 액세스",
+  "defaultPermission.option.dangerous": "Dangerous(모든 요청 자동 승인)",
+  "defaultPermission.choose": "권한 선택",
+  "defaultPermission.unsupported":
+    "이 에이전트에는 기본 권한 설정 이하의 수준이 없습니다. 계속하려면 권한을 직접 선택하세요.",
+  "defaultPermission.unavailable":
+    "이 에이전트는 권한 수준을 지원하지 않아 기본 권한 설정을 적용할 수 없습니다. 다른 에이전트를 선택하거나 기본 권한을 「마지막 사용 설정」으로 변경하세요.",
+  "defaultPermission.loading": "환경설정을 불러오는 중…",
+  "defaultPermission.saving": "환경설정을 저장하는 중…",
+  "defaultPermission.loadFailed":
+    "환경설정을 불러올 수 없습니다. 다시 시도하거나 설정에서 기본 권한을 다시 선택하세요.",
   "quality.title": "화질",
   "quality.option.auto": "자동",
   "quality.option.save-data": "데이터 절약",

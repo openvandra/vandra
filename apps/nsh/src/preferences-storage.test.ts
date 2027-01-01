@@ -1,12 +1,14 @@
 import { expect, test } from "nsh/test";
 import {
   createPreferenceSaver,
+  createPreferenceStore,
   isFollowUpPreference,
+  type PreferencesState,
   type PreferenceValues,
   parseStoredPreferences,
 } from "./preferences-storage.ts";
 
-test("parseStoredPreferences parses send and follow-up preferences and ignores invalid fields", () => {
+test("parseStoredPreferences parses send, follow-up, and default permission preferences and ignores invalid fields", () => {
   expect(
     parseStoredPreferences(
       JSON.stringify({
@@ -15,6 +17,7 @@ test("parseStoredPreferences parses send and follow-up preferences and ignores i
         pictureQuality: "sharp",
         language: "zh-Hans",
         followUp: "steer",
+        defaultPermission: "dangerous",
       }),
     ),
   ).toEqual({
@@ -23,9 +26,10 @@ test("parseStoredPreferences parses send and follow-up preferences and ignores i
     pictureQuality: "sharp",
     language: "zh-Hans",
     followUp: "steer",
+    defaultPermission: "dangerous",
   });
 
-  // Legacy payloads without followUp omit followUp so callers keep the default ("queue").
+  // Legacy payloads without followUp or defaultPermission omit them so callers keep defaults.
   expect(parseStoredPreferences(JSON.stringify({ theme: "light", enterSends: true }))).toEqual({
     theme: "light",
     enterSends: true,
@@ -34,7 +38,12 @@ test("parseStoredPreferences parses send and follow-up preferences and ignores i
   // Invalid values and malformed JSON are ignored rather than throwing.
   expect(
     parseStoredPreferences(
-      JSON.stringify({ theme: "neon", enterSends: "yes", followUp: "invalid" }),
+      JSON.stringify({
+        theme: "neon",
+        enterSends: "yes",
+        followUp: "invalid",
+        defaultPermission: "acceptEdits",
+      }),
     ),
   ).toEqual({});
   expect(parseStoredPreferences("{not-json")).toEqual({});
@@ -55,6 +64,7 @@ test("createPreferenceSaver coalesces overlapping saves without losing earlier u
     pictureQuality: "auto",
     language: "system",
     followUp: "queue",
+    defaultPermission: "last-used",
   };
   const written: PreferenceValues[] = [];
   const gates: Array<() => void> = [];
@@ -101,6 +111,7 @@ test("createPreferenceSaver does not apply a failed save to a queued follow-up s
     pictureQuality: "auto",
     language: "system",
     followUp: "queue",
+    defaultPermission: "last-used",
   };
   const written: PreferenceValues[] = [];
   let rejectFirst!: (cause: Error) => void;
@@ -134,4 +145,178 @@ test("createPreferenceSaver does not apply a failed save to a queued follow-up s
   expect(written[1]?.followUp).toBe("queue");
   expect(committed.enterSends).toBe(false);
   expect(committed.followUp).toBe("queue");
+});
+
+function defaultPrefs(): PreferenceValues {
+  return {
+    theme: "system",
+    enterSends: true,
+    pictureQuality: "auto",
+    language: "system",
+    followUp: "queue",
+    defaultPermission: "last-used",
+  };
+}
+
+test("createPreferenceStore keeps status blocked while loading, on failed load, and while saving", async () => {
+  let committed = defaultPrefs();
+  let status: PreferencesState = "loading";
+  let lastError = "";
+  let failRead = true;
+  let releaseWrite!: () => void;
+
+  const store = createPreferenceStore({
+    read: async () => {
+      if (failRead) throw new Error("storage unavailable");
+      return JSON.stringify({ defaultPermission: "read-only" });
+    },
+    write: () =>
+      new Promise<void>((resolve) => {
+        releaseWrite = resolve;
+      }),
+    readCommitted: () => committed,
+    commit: (values) => {
+      committed = values;
+    },
+    onStatusChange: (next, err) => {
+      status = next;
+      lastError = err;
+    },
+  });
+
+  // Failed initial load stays in error state and surfaces the error instead of becoming ready.
+  await store.load();
+  expect(status).toBe("error");
+  expect(lastError).toBe("storage unavailable");
+  expect(committed.defaultPermission).toBe("last-used");
+
+  // Unrelated updates during a failed load do not clobber unknown stored defaultPermission.
+  await expect(store.update({ theme: "dark" })).rejects.toThrow("storage unavailable");
+  expect(status).toBe("error");
+
+  // Retrying load after storage recovers restores persisted defaultPermission and unblocks.
+  failRead = false;
+  await store.load();
+  expect(status).toBe("ready");
+  expect(lastError).toBe("");
+  expect(committed.defaultPermission).toBe("read-only");
+
+  // Starting a save synchronously marks status as saving until the write commits.
+  const saving = store.update({ defaultPermission: "ask" });
+  expect(status).toBe("saving");
+  expect(committed.defaultPermission).toBe("read-only");
+  releaseWrite();
+  await saving;
+  expect(status).toBe("ready");
+  expect(committed.defaultPermission).toBe("ask");
+});
+
+test("createPreferenceStore waits for initial load before writing unrelated updates and allows explicit defaultPermission recovery", async () => {
+  let committed = defaultPrefs();
+  let status: PreferencesState = "loading";
+  let resolveRead!: (raw: string | null) => void;
+  const written: string[] = [];
+
+  const store = createPreferenceStore({
+    read: () =>
+      new Promise<string | null>((resolve) => {
+        resolveRead = resolve;
+      }),
+    write: async (raw) => {
+      written.push(raw);
+    },
+    readCommitted: () => committed,
+    commit: (values) => {
+      committed = values;
+    },
+    onStatusChange: (next) => {
+      status = next;
+    },
+  });
+
+  const loading = store.load();
+  const themeUpdate = store.update({ theme: "dark" });
+  expect(status).toBe("loading");
+
+  resolveRead(JSON.stringify({ defaultPermission: "read-only" }));
+  await Promise.all([loading, themeUpdate]);
+
+  expect(status).toBe("ready");
+  expect(committed.theme).toBe("dark");
+  expect(committed.defaultPermission).toBe("read-only");
+  expect(written).toHaveLength(1);
+  expect(JSON.parse(written[0]!)).toMatchObject({
+    theme: "dark",
+    defaultPermission: "read-only",
+  });
+
+  // When storage read fails with an I/O error, never overwrite unread storage.
+  let errorCommitted = defaultPrefs();
+  let errorStatus: PreferencesState = "loading";
+  const unreadableWrites: string[] = [];
+  const brokenStore = createPreferenceStore({
+    read: async () => {
+      throw new Error("storage offline");
+    },
+    write: async (raw) => {
+      unreadableWrites.push(raw);
+    },
+    readCommitted: () => errorCommitted,
+    commit: (values) => {
+      errorCommitted = values;
+    },
+    onStatusChange: (next) => {
+      errorStatus = next;
+    },
+  });
+  await brokenStore.load();
+  expect(errorStatus).toBe("error");
+  await expect(brokenStore.update({ defaultPermission: "read-only" })).rejects.toThrow(
+    "storage offline",
+  );
+  expect(errorStatus).toBe("error");
+  expect(unreadableWrites).toHaveLength(0);
+
+  // Empty string and corrupted JSON are treated as corrupt (not absent).
+  let emptyStatus: PreferencesState = "loading";
+  const emptyStore = createPreferenceStore({
+    read: async () => "",
+    write: async () => {},
+    readCommitted: defaultPrefs,
+    commit: () => {},
+    onStatusChange: (next) => {
+      emptyStatus = next;
+    },
+  });
+  await emptyStore.load();
+  expect(emptyStatus).toBe("error");
+
+  // Partially corrupt record recovers valid fields and lets explicit defaultPermission repair it.
+  let corruptCommitted = defaultPrefs();
+  let corruptStatus: PreferencesState = "loading";
+  const repairedWrites: string[] = [];
+  const corruptStore = createPreferenceStore({
+    read: async () => JSON.stringify({ theme: "dark", defaultPermission: "bogus" }),
+    write: async (raw) => {
+      repairedWrites.push(raw);
+    },
+    readCommitted: () => corruptCommitted,
+    commit: (values) => {
+      corruptCommitted = values;
+    },
+    onStatusChange: (next) => {
+      corruptStatus = next;
+    },
+  });
+  await corruptStore.load();
+  expect(corruptStatus).toBe("error");
+  expect(corruptCommitted.theme).toBe("dark");
+  await corruptStore.update({ defaultPermission: "read-only" });
+  expect(corruptStatus).toBe("ready");
+  expect(corruptCommitted.theme).toBe("dark");
+  expect(corruptCommitted.defaultPermission).toBe("read-only");
+  expect(JSON.parse(repairedWrites[0]!)).toMatchObject({
+    theme: "dark",
+    defaultPermission: "read-only",
+  });
 });

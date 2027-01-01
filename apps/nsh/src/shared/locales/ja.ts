@@ -103,6 +103,24 @@ export const ja = {
   "followUp.title": "実行中の送信",
   "followUp.option.queue": "キュー",
   "followUp.option.steer": "割り込み",
+  "defaultPermission.title": "デフォルトの権限",
+  "defaultPermission.description":
+    "新しい会話を始めるときにすべてのエージェントへ適用されます。会話内での一時的な変更はこの設定に影響しません。",
+  "defaultPermission.option.lastUsed": "前回の設定を使用",
+  "defaultPermission.option.readOnly": "読み取り専用 / プラン",
+  "defaultPermission.option.ask": "毎回確認",
+  "defaultPermission.option.autoEdit": "自動編集",
+  "defaultPermission.option.full": "フルアクセス",
+  "defaultPermission.option.dangerous": "Dangerous（すべて自動承認）",
+  "defaultPermission.choose": "権限を選択",
+  "defaultPermission.unsupported":
+    "このエージェントには既定の権限設定以下のレベルがありません。続けるには権限を手動で選択してください。",
+  "defaultPermission.unavailable":
+    "このエージェントは権限レベルに対応していないため、既定の権限設定を適用できません。別のエージェントを選ぶか、既定の権限を「前回の設定を使用」にしてください。",
+  "defaultPermission.loading": "設定を読み込んでいます…",
+  "defaultPermission.saving": "設定を保存しています…",
+  "defaultPermission.loadFailed":
+    "設定を読み込めませんでした。再試行するか、設定でデフォルトの権限を選び直してください。",
   "quality.title": "画質",
   "quality.option.auto": "自動",
   "quality.option.save-data": "データ節約",

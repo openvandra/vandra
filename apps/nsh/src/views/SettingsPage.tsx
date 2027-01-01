@@ -1,6 +1,8 @@
 import {
   AgentAppPage,
+  Button,
   Field,
+  FieldDescription,
   FieldGroup,
   FieldLabel,
   IconButton,
@@ -11,6 +13,7 @@ import {
 } from "agentui/native";
 import { platform } from "nsh";
 import { type LanguagePreference, languageOptions } from "../language.ts";
+import type { DefaultPermissionPreference } from "../shared/defaultPermission.ts";
 import { sharedText, t } from "./messages.ts";
 
 export type ThemePreference = "system" | "light" | "dark";
@@ -30,6 +33,10 @@ export function SettingsPage(props: {
   onEnterSendsChange?: (value: boolean) => void;
   followUp?: FollowUpPreference;
   onFollowUpChange?: (value: FollowUpPreference) => void;
+  defaultPermission?: DefaultPermissionPreference;
+  onDefaultPermissionChange?: (value: DefaultPermissionPreference) => void;
+  preferencesError?: string;
+  onReloadPreferences?: () => void;
   /** Why the system shows none of the app's notifications, where it does not. */
   noticesTrouble?: "off" | "unavailable";
 }) {
@@ -137,6 +144,39 @@ export function SettingsPage(props: {
                 {t("followUp.steer")}
               </ToggleGroupItem>
             </ToggleGroup>
+          </Field>
+        </If>
+        <If when={props.defaultPermission !== undefined && props.onDefaultPermissionChange}>
+          <Field orientation="responsive">
+            <FieldLabel text={t("defaultPermission.title")} />
+            <Select
+              testID="settings-default-permission"
+              class="w-full"
+              accessibilityLabel={t("defaultPermission.title")}
+              value={props.defaultPermission!}
+              items={[
+                { value: "last-used", title: t("defaultPermission.lastUsed") },
+                { value: "read-only", title: t("defaultPermission.readOnly") },
+                { value: "ask", title: t("defaultPermission.ask") },
+                { value: "auto-edit", title: t("defaultPermission.autoEdit") },
+                { value: "full", title: t("defaultPermission.full") },
+                { value: "dangerous", title: t("defaultPermission.dangerous") },
+              ]}
+              onChange={(event) =>
+                props.onDefaultPermissionChange?.(event.value as DefaultPermissionPreference)
+              }
+            />
+            <FieldDescription>{t("defaultPermission.description")}</FieldDescription>
+            <If when={props.preferencesError}>
+              <Text testID="preferences-load-error" size="sm" tone="muted">
+                {props.preferencesError}
+              </Text>
+              <If when={props.onReloadPreferences}>
+                <Button variant="outline" onPress={() => props.onReloadPreferences!()}>
+                  {t("dialog.retry")}
+                </Button>
+              </If>
+            </If>
           </Field>
         </If>
         <If when={props.noticesTrouble}>

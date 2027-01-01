@@ -1,4 +1,5 @@
 import type { Agent, Provider, Session } from "@vandra/app";
+import type { DefaultPermissionPreference } from "../shared/defaultPermission.ts";
 import { type DraftChoices, draftChoices } from "../shared/draftChoices.ts";
 
 const order = (a: bigint, b: bigint) => (a < b ? -1 : a > b ? 1 : 0);
@@ -75,6 +76,7 @@ export function nativeDraftChoices(
   project: string | undefined,
   picked: Partial<DraftChoices>,
   allAgents: readonly Agent[] = agents,
+  defaultPermissionPref?: DefaultPermissionPreference,
 ): DraftChoices {
   const enabled = agents.filter((agent) => !agent.newWorkDisabled);
   const mine = latest(sessions);
@@ -89,5 +91,6 @@ export function nativeDraftChoices(
       : [...mine.filter(inProject), ...mine.filter((row) => !inProject(row))],
     effectivePicked,
     project === undefined,
+    defaultPermissionPref,
   );
 }

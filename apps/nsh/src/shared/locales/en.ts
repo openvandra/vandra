@@ -104,6 +104,24 @@ export const en = {
   "followUp.title": "While running",
   "followUp.option.queue": "Queue",
   "followUp.option.steer": "Steer",
+  "defaultPermission.title": "Default permission",
+  "defaultPermission.description":
+    "Applied to all agents when starting a new conversation. Temporary switches inside a conversation never change this setting.",
+  "defaultPermission.option.lastUsed": "Last used",
+  "defaultPermission.option.readOnly": "Read only / Plan",
+  "defaultPermission.option.ask": "Ask",
+  "defaultPermission.option.autoEdit": "Auto edit",
+  "defaultPermission.option.full": "Full access",
+  "defaultPermission.option.dangerous": "Dangerous (auto-approve all)",
+  "defaultPermission.choose": "Choose permission",
+  "defaultPermission.unsupported":
+    "This agent has no permission level within your default setting. Choose a permission level to continue.",
+  "defaultPermission.unavailable":
+    "This agent does not support permission levels, so your default permission setting cannot be enforced. Choose another agent or set Default permission to Last used.",
+  "defaultPermission.loading": "Loading preferences…",
+  "defaultPermission.saving": "Saving preferences…",
+  "defaultPermission.loadFailed":
+    "Could not load preferences. Retry or choose a default permission in Settings.",
   "quality.title": "Picture quality",
   "quality.option.auto": "Auto",
   "quality.option.save-data": "Save data",
