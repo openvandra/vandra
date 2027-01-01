@@ -44,15 +44,7 @@ export type PluginScopeTarget =
   | { readonly scope: "session"; readonly sessionId: string };
 
 export type PluginLoadStatus =
-  | "idle"
-  | "loading"
-  | "ready"
-  | "needs-update"
-  | "forbidden"
-  | "offline"
-  | "not-found"
-  | "error";
-
+  "idle" | "loading" | "ready" | "needs-update" | "forbidden" | "offline" | "not-found" | "error";
 export type PluginListEntry = {
   readonly status: PluginLoadStatus;
   readonly plugins: readonly PluginInstance[];

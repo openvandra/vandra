@@ -13,9 +13,8 @@ import { sharedText, t } from "./messages.ts";
 import { WorkspaceChoice } from "./WorkspaceChoice.tsx";
 
 export type BrowserMediaChoice =
-  | { kind: "default" }
-  | { kind: "device"; id: string }
-  | { kind: "file"; id: string; name: string };
+  { kind: "default" } | { kind: "device"; id: string } | { kind: "file"; id: string; name: string };
+
 export type BrowserMediaRequest = {
   id: string;
   tab: string;

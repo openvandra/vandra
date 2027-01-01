@@ -45,10 +45,7 @@ export interface NetworkInput {
 
 // A Route is the path one connection takes.
 export type Route =
-  | { kind: "direct" }
-  | { kind: "relayed"; relay: string }
-  | { kind: "forwarded"; through: string };
-
+  { kind: "direct" } | { kind: "relayed"; relay: string } | { kind: "forwarded"; through: string };
 // A Link is a connection a machine reported: from a device or another
 // machine, a, to the machine b.
 export interface Link {

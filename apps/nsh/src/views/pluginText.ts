@@ -1,14 +1,7 @@
 import type { IconName } from "agentui/native";
 
 export type PluginGroupKey =
-  | "assistants"
-  | "text"
-  | "automation"
-  | "routing"
-  | "approvals"
-  | "signin"
-  | "other";
-
+  "assistants" | "text" | "automation" | "routing" | "approvals" | "signin" | "other";
 export const PLUGIN_GROUP_ORDER: readonly PluginGroupKey[] = [
   "assistants",
   "text",

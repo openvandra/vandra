@@ -33,10 +33,7 @@ export const plusCache = (a: CacheSum, b: CacheSum): CacheSum => ({
 // Rewrite is a window's rewrite rate: "none" without requests, "little"
 // with too little cache to judge, else "ok" or "high" with the rate.
 export type Rewrite =
-  | { kind: "none" }
-  | { kind: "little"; rate: number }
-  | { kind: "ok" | "high"; rate: number };
-
+  { kind: "none" } | { kind: "little"; rate: number } | { kind: "ok" | "high"; rate: number };
 export function rewrite(s: CacheSum): Rewrite {
   const all = s.read + s.write;
   if (all <= 0) return { kind: "none" };

@@ -16,13 +16,8 @@ const nodeTools = {
 } as const;
 type NodeTool = (typeof nodeTools)[keyof typeof nodeTools] | "ask";
 export type MessageStatus =
-  | "delivered"
-  | "replied"
-  | "working"
-  | "queued"
-  | "refused"
-  | "failed"
-  | "unreachable";
+  "delivered" | "replied" | "working" | "queued" | "refused" | "failed" | "unreachable";
+
 export interface MessageResult {
   message: string;
   target?: MessageParty;

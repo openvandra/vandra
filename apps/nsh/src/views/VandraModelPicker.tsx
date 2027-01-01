@@ -198,11 +198,11 @@ export function VandraModelPicker(props: {
         const providerId = model()?.groupProvider.get(id);
         if (providerId) return <ProviderMark id={providerId} />;
         const agentId = model()?.groupAgent.get(id);
-        return agentId ? <AgentMark id={agentId} /> : <></>;
+        return agentId ? <AgentMark id={agentId} /> : null;
       }}
       sectionIcon={(section) => {
         const agentId = model()?.sectionAgent.get(section);
-        return agentId ? <AgentMark id={agentId} /> : <></>;
+        return agentId ? <AgentMark id={agentId} /> : null;
       }}
       groupLabelEnd={
         model()?.hasLockedHeader

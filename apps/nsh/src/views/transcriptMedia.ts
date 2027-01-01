@@ -6,9 +6,7 @@ import type { ShownMedia } from "./shownFiles.ts";
 
 export type ImageSource = Pick<MediaItem, "src" | "status"> & { error?: ImageErrorCode };
 export type TranscriptMediaState =
-  | Readonly<Record<string, ImageSource>>
-  | ((blob: string) => ImageSource | undefined);
-
+  Readonly<Record<string, ImageSource>> | ((blob: string) => ImageSource | undefined);
 export function formatMediaBytes(bytes: number | bigint): string {
   const n = Number(bytes);
   if (!Number.isFinite(n) || n <= 0) return "0 B";

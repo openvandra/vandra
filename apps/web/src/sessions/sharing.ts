@@ -24,9 +24,8 @@ export const guestPersonKey = (node: string, guest: Guest) =>
   guest.anonymous ? `share:${node}:${shareHex(guest.share)}` : shareHex(guest.network);
 export const shareDay = 86_400_000;
 export type SelectionScope =
-  | { kind: "whole" }
-  | { kind: "from"; id: string }
-  | { kind: "range" | "pick"; ids: string[] };
+  { kind: "whole" } | { kind: "from"; id: string } | { kind: "range" | "pick"; ids: string[] };
+
 const selectionItems = (items: Item[]) =>
   items.filter((i) => i.kind.case === "user" || i.kind.case === "agent");
 export class ShareSelectionError extends Error {}

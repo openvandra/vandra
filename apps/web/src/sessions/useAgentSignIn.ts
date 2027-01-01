@@ -3,9 +3,7 @@ import { type AgentSignInChallenge, signInAgent } from "@vandra/app";
 import { useEffect, useRef, useState } from "react";
 
 export type SignInState =
-  | { agent: string; challenge?: AgentSignInChallenge; problem?: string }
-  | undefined;
-
+  { agent: string; challenge?: AgentSignInChallenge; problem?: string } | undefined;
 // useAgentSignIn runs one agent's sign-in at a time, for this device
 // alone: the page and code the Node relays, and why it did not sign in.
 export function useAgentSignIn(client: Remote) {

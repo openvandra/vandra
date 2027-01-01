@@ -48,9 +48,7 @@ export type ParseSchemaResult =
   | { readonly ok: false; readonly reason: "empty" | "unsupported" };
 
 export type DraftEntry =
-  | { readonly kind: "set"; readonly value: boolean | string }
-  | { readonly kind: "unset" };
-
+  { readonly kind: "set"; readonly value: boolean | string } | { readonly kind: "unset" };
 export type PluginConfigDraft = Readonly<Record<string, DraftEntry>>;
 
 export type PluginFieldError =
