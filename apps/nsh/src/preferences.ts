@@ -5,11 +5,13 @@ import {
   type PreferenceValues,
   parseStoredPreferences,
 } from "./preferences-storage.ts";
+import type { DefaultPermissionPreference } from "./shared/defaultPermission.ts";
 import type { FollowUpPreference, PictureQuality, ThemePreference } from "./views/SettingsPage.tsx";
 
 export const themePreference = signal<ThemePreference>("system");
 export const enterSends = signal(true);
 export const followUpBehavior = signal<FollowUpPreference>("queue");
+export const defaultPermissionPreference = signal<DefaultPermissionPreference>("last-used");
 export const pictureQuality = signal<PictureQuality>("auto");
 let changed = false;
 void Storage.getItem("native-preferences").then((raw) => {
@@ -23,6 +25,7 @@ void Storage.getItem("native-preferences").then((raw) => {
   if (value.pictureQuality) pictureQuality.set(value.pictureQuality);
   if (value.enterSends !== undefined) enterSends.set(value.enterSends);
   if (value.followUp) followUpBehavior.set(value.followUp);
+  if (value.defaultPermission) defaultPermissionPreference.set(value.defaultPermission);
 });
 
 const persistPreferences = createPreferenceSaver(
@@ -32,6 +35,7 @@ const persistPreferences = createPreferenceSaver(
     pictureQuality: pictureQuality(),
     language: languagePreference(),
     followUp: followUpBehavior(),
+    defaultPermission: defaultPermissionPreference(),
   }),
   (values) => Storage.setItem("native-preferences", JSON.stringify(values)),
   (values) => {
@@ -40,6 +44,7 @@ const persistPreferences = createPreferenceSaver(
     themePreference.set(values.theme);
     enterSends.set(values.enterSends);
     followUpBehavior.set(values.followUp);
+    defaultPermissionPreference.set(values.defaultPermission);
     setColorScheme(values.theme);
   },
 );
@@ -55,10 +60,12 @@ export function savePreferences(
   quality?: PictureQuality,
   language?: LanguagePreference,
   followUp?: FollowUpPreference,
+  defaultPermission?: DefaultPermissionPreference,
 ): Promise<void> {
   const patch: Partial<PreferenceValues> = { theme, enterSends: sends };
   if (quality !== undefined) patch.pictureQuality = quality;
   if (language !== undefined) patch.language = language;
   if (followUp !== undefined) patch.followUp = followUp;
+  if (defaultPermission !== undefined) patch.defaultPermission = defaultPermission;
   return updatePreferences(patch);
 }

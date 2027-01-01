@@ -1,4 +1,8 @@
 import { isLanguage, type LanguagePreference } from "./language.ts";
+import {
+  type DefaultPermissionPreference,
+  isDefaultPermissionPreference,
+} from "./shared/defaultPermission.ts";
 import type { FollowUpPreference, PictureQuality, ThemePreference } from "./views/SettingsPage.tsx";
 
 export type PreferenceValues = {
@@ -7,6 +11,7 @@ export type PreferenceValues = {
   pictureQuality: PictureQuality;
   language: LanguagePreference;
   followUp: FollowUpPreference;
+  defaultPermission: DefaultPermissionPreference;
 };
 
 export type StoredPreferences = Partial<PreferenceValues>;
@@ -84,6 +89,9 @@ export function parseStoredPreferences(raw: string): StoredPreferences {
     }
     if (typeof record.enterSends === "boolean") parsed.enterSends = record.enterSends;
     if (isFollowUpPreference(record.followUp)) parsed.followUp = record.followUp;
+    if (isDefaultPermissionPreference(record.defaultPermission)) {
+      parsed.defaultPermission = record.defaultPermission;
+    }
     return parsed;
   } catch {
     return {};

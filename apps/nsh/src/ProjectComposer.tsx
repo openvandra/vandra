@@ -30,7 +30,7 @@ import { appendDraftParts } from "./draft-parts.ts";
 import { localSendsFor } from "./local-sends.ts";
 import { askForNotices } from "./notifications.ts";
 import { fileError, pickComposerFiles } from "./pick-composer-files.ts";
-import { enterSends } from "./preferences.ts";
+import { defaultPermissionPreference, enterSends } from "./preferences.ts";
 import { type ComposerWork, sendBlocked } from "./send-blocked.ts";
 import { type DraftChoices, draftAccountIssue } from "./shared/draftChoices.ts";
 import { UploadLine, uploadLine } from "./UploadLine.tsx";
@@ -119,6 +119,7 @@ export function ProjectComposer(props: {
         props.project,
         picked(),
         props.state.agents,
+        defaultPermissionPreference(),
       ),
     ),
   );
@@ -420,7 +421,7 @@ export function ProjectComposer(props: {
       onAgentChange={(id) => {
         pick({ agent: id });
       }}
-      onChoiceChange={(next) => pick({ ...choices(), ...next })}
+      onChoiceChange={(next) => pick({ ...picked(), agent: choices().agent, ...next })}
       onManageProviders={props.onManageProviders}
       disabled={fixed()}
     />
@@ -451,7 +452,7 @@ export function ProjectComposer(props: {
         icon: "Shield01" as const,
         label: item.label || item.id,
       }))}
-      onValueChange={(permission) => pick({ ...choices(), permission })}
+      onValueChange={(permission) => pick({ ...picked(), agent: choices().agent, permission })}
       disabled={fixed()}
     />
   );

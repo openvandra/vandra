@@ -132,6 +132,7 @@ import { ProjectComposer } from "./ProjectComposer.tsx";
 import { ProjectDetails } from "./ProjectDetails.tsx";
 import { pageMentions } from "./pageMentions.ts";
 import {
+  defaultPermissionPreference,
   enterSends,
   followUpBehavior,
   pictureQuality,
@@ -3389,6 +3390,7 @@ export function NativeApp(props: {
                     noticesTrouble={trouble()}
                     enterSends={platform.idiom === "phone" ? undefined : enterSends()}
                     followUp={followUpBehavior()}
+                    defaultPermission={defaultPermissionPreference()}
                     onThemeChange={(theme) => {
                       void updatePreferences({ theme }).catch((cause) => error.set(String(cause)));
                     }}
@@ -3399,6 +3401,11 @@ export function NativeApp(props: {
                     }}
                     onFollowUpChange={(followUp) => {
                       void updatePreferences({ followUp }).catch((cause) =>
+                        error.set(String(cause)),
+                      );
+                    }}
+                    onDefaultPermissionChange={(defaultPermission) => {
+                      void updatePreferences({ defaultPermission }).catch((cause) =>
                         error.set(String(cause)),
                       );
                     }}

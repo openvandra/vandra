@@ -6,7 +6,7 @@ import {
   parseStoredPreferences,
 } from "./preferences-storage.ts";
 
-test("parseStoredPreferences parses send and follow-up preferences and ignores invalid fields", () => {
+test("parseStoredPreferences parses send, follow-up, and default permission preferences and ignores invalid fields", () => {
   expect(
     parseStoredPreferences(
       JSON.stringify({
@@ -15,6 +15,7 @@ test("parseStoredPreferences parses send and follow-up preferences and ignores i
         pictureQuality: "sharp",
         language: "zh-Hans",
         followUp: "steer",
+        defaultPermission: "dangerous",
       }),
     ),
   ).toEqual({
@@ -23,9 +24,10 @@ test("parseStoredPreferences parses send and follow-up preferences and ignores i
     pictureQuality: "sharp",
     language: "zh-Hans",
     followUp: "steer",
+    defaultPermission: "dangerous",
   });
 
-  // Legacy payloads without followUp omit followUp so callers keep the default ("queue").
+  // Legacy payloads without followUp or defaultPermission omit them so callers keep defaults.
   expect(parseStoredPreferences(JSON.stringify({ theme: "light", enterSends: true }))).toEqual({
     theme: "light",
     enterSends: true,
@@ -34,7 +36,12 @@ test("parseStoredPreferences parses send and follow-up preferences and ignores i
   // Invalid values and malformed JSON are ignored rather than throwing.
   expect(
     parseStoredPreferences(
-      JSON.stringify({ theme: "neon", enterSends: "yes", followUp: "invalid" }),
+      JSON.stringify({
+        theme: "neon",
+        enterSends: "yes",
+        followUp: "invalid",
+        defaultPermission: "acceptEdits",
+      }),
     ),
   ).toEqual({});
   expect(parseStoredPreferences("{not-json")).toEqual({});
@@ -55,6 +62,7 @@ test("createPreferenceSaver coalesces overlapping saves without losing earlier u
     pictureQuality: "auto",
     language: "system",
     followUp: "queue",
+    defaultPermission: "last-used",
   };
   const written: PreferenceValues[] = [];
   const gates: Array<() => void> = [];
@@ -101,6 +109,7 @@ test("createPreferenceSaver does not apply a failed save to a queued follow-up s
     pictureQuality: "auto",
     language: "system",
     followUp: "queue",
+    defaultPermission: "last-used",
   };
   const written: PreferenceValues[] = [];
   let rejectFirst!: (cause: Error) => void;

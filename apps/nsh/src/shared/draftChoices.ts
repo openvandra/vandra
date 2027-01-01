@@ -1,4 +1,5 @@
 import { type Agent, AgentState, type Provider, ProviderKind } from "@vandra/app";
+import { type DefaultPermissionPreference, resolveUnifiedPermission } from "./defaultPermission.ts";
 import type { MessageKey } from "./messages.ts";
 import { hiddenOwnModelIds, modelsWith, providersFor } from "./providers.ts";
 
@@ -36,13 +37,15 @@ export function draftAccountIssue(
 }
 
 // draftChoices is a draft's choices: those picked, else as the latest
-// conversation that matches those before them chose (used, latest first).
+// conversation that matches those before them chose (used, latest first),
+// with any device-wide default permission taking precedence over used.
 export function draftChoices(
   agents: Agent[],
   providers: Provider[],
   used: readonly DraftChoices[],
   chosen: Partial<DraftChoices> = {},
   noProject = false,
+  defaultPermissionPref?: DefaultPermissionPreference,
 ): DraftChoices {
   // What was picked for one mode is not the other's.
   const offered = offeredAgent(agents, chosen.agent);
@@ -112,7 +115,8 @@ export function draftChoices(
   const effort = accountUnavailable
     ? ""
     : (kept.effort ?? ofProvider.find((u) => u.model === model)?.effort ?? "");
-  const permission = picked.permission ?? ofAgent[0]?.permission;
+  const configured = resolveUnifiedPermission(agent, defaultPermissionPref);
+  const permission = picked.permission ?? configured ?? ofAgent[0]?.permission;
   return {
     agent: agent.id,
     provider: providerKey,
@@ -138,6 +142,7 @@ export function changeDraftChoice(
   choices: DraftChoices,
   field: keyof DraftChoices,
   value: string,
+  defaultPermissionPref?: DefaultPermissionPreference,
 ): DraftChoices {
   const { agent, provider } = choices;
   const next =
@@ -148,7 +153,7 @@ export function changeDraftChoice(
         : field === "model"
           ? { agent, provider, permission: choices.permission, model: value }
           : { ...choices, [field]: value };
-  return draftChoices(agents, providers, used, next);
+  return draftChoices(agents, providers, used, next, false, defaultPermissionPref);
 }
 
 export function draftReason({
