@@ -2,11 +2,26 @@
   "manifest": 1,
   "id": "sticky",
   "name": "Sticky routing",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "vandra": ">=0.0.0",
   "driver": "inproc/1",
   "data_version": 0,
   "start": "eager",
   "placement": "every",
-  "contributes": { "router": {} }
+  "contributes": {
+    "router": {
+      "strategy": "last-reachable"
+    }
+  },
+  "presentation": {
+    "category": "routing",
+    "icon": "CloudServer",
+    "description": {
+      "en": "Keep using the last reachable model provider.",
+      "zh-Hans": "继续沿用上次可达的模型服务商。",
+      "ja": "最後に到達できたモデルプロバイダーを使い続けます。",
+      "ko": "마지막으로 연결 가능했던 모델 공급자를 계속 사용합니다."
+    },
+    "settingsPage": "providers"
+  }
 }

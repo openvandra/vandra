@@ -146,7 +146,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	}
 	// Publish the exact capability snapshot used for this turn before sharing content.
 	if err := a.routeUpdate(decisionCtx, func(tx state.Tx) error {
-		return putMessage(tx, routersName, id, &apppb.RouterInfo{Id: id, Name: info.Name, Capabilities: info.Capabilities})
+		return putRouterInfo(tx, id, info, instance)
 	}); err != nil {
 		if routeWaitFailed(err) && choices[request.Pick] != nil {
 			return manual(routerFailure(err))

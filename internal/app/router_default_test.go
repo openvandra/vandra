@@ -3,13 +3,14 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"github.com/openvandra/keywire/go/state"
-	"github.com/openvandra/vandra/internal/app/internal/uri"
+	"os"
 	"strings"
 	"testing"
 
+	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/app/internal/plugin"
 	"github.com/openvandra/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
 	"github.com/openvandra/vandra/internal/apppb"
 	"github.com/openvandra/vandra/internal/router"
 )
@@ -192,5 +193,68 @@ func TestRouterSyncRejectsInvalidOrUncommittedTables(t *testing.T) {
 	}
 	if err := receive(valid); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRouterManifestIdentity(t *testing.T) {
+	raw, err := os.ReadFile("internal/plugin/shipped/sticky.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := plugin.ParseManifest([]byte(strings.Replace(string(raw), `"sticky"`, `"sample-route"`, 1)), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifests := map[string]*plugin.Manifest{m.ID: m}
+	routers, err := bindRouters(manifests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.inproc = routers })
+	original := loadedPlugins(t, f)
+	p, err := f.app.bindPlugins(manifests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.reg, p.local, p.grants = original.reg, original.local, original.grants
+	seedConfig(t, p, m.ID, configAdapter{})
+	f.app.plugins.Store(p)
+	in, err := p.grants.Enabled(f.ctx, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail := f.app.instanceView(p, in)
+	if detail.SettingsPage != "providers" || !detail.Hosted || !f.app.HasShippedRouter(m.ID) {
+		t.Fatal(detail)
+	}
+	settings := &apppb.RouterSettings{Router: m.ID, ExplicitDefault: true, ChangedMs: 10}
+	r, instance, why, id := f.app.defaultRouter(f.ctx, settings)
+	if r == nil || !instance || why != "" || id != m.ID || r.Info().ID != m.ID {
+		t.Fatalf("unavailable router %q: %s", id, why)
+	}
+	pick, prev := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	request := router.RouteRequest{Pick: pick, Previous: prev, Candidates: []router.Candidate{{ID: pick}, {ID: prev}}}
+	if d, err := r.Decide(f.ctx, request); err != nil || d.Candidate != prev {
+		t.Fatal(d, err)
+	}
+	self := f.app.selfID()
+	table := &apppb.RouterSettings{ExplicitDefault: true, Nodes: map[string]string{self: m.ID}}
+	if _, err := p.routerEntry(table, self, false, false); err != nil {
+		t.Fatal(err)
+	}
+	table.Nodes[self] = m.ID + "@" + self
+	if _, err := p.routerEntry(table, self, false, false); err == nil {
+		t.Fatal("accepted a shipped router as a local command")
+	}
+	if _, _, err := p.grants.Disable(f.ctx, m.ID, plugin.Caller{Device: &plugin.Device{Key: "c1", Member: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if r, _, why, _ := f.app.defaultRouter(f.ctx, settings); r != nil || why != routeDisabled {
+		t.Fatal("disabled router still selected", why)
+	}
+	bad := *m
+	bad.Contributes = plugin.Contributes{plugin.KindRouter: []byte(`{"strategy":"unknown"}`)}
+	if _, err := bindRouters(map[string]*plugin.Manifest{bad.ID: &bad}); err == nil {
+		t.Fatal("accepted unknown strategy")
 	}
 }

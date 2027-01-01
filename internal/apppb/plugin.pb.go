@@ -50,6 +50,7 @@ type PluginInstance struct {
 	Icon          string            `protobuf:"bytes,13,opt,name=icon,proto3" json:"icon,omitempty"`
 	Description   map[string]string `protobuf:"bytes,14,rep,name=description,proto3" json:"description,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Note          map[string]string `protobuf:"bytes,15,rep,name=note,proto3" json:"note,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	SettingsPage  string            `protobuf:"bytes,16,opt,name=settings_page,json=settingsPage,proto3" json:"settings_page,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -187,6 +188,13 @@ func (x *PluginInstance) GetNote() map[string]string {
 		return x.Note
 	}
 	return nil
+}
+
+func (x *PluginInstance) GetSettingsPage() string {
+	if x != nil {
+		return x.SettingsPage
+	}
+	return ""
 }
 
 // PluginGrant is a permission granted to an instance.
@@ -1963,7 +1971,7 @@ var File_vandra_app_v1_plugin_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/plugin.proto\x12\rvandra.app.v1\"\xf9\x04\n" +
+	"\x1avandra/app/v1/plugin.proto\x12\rvandra.app.v1\"\x9e\x05\n" +
 	"\x0ePluginInstance\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
@@ -1982,7 +1990,8 @@ const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\bcategory\x18\f \x01(\tR\bcategory\x12\x12\n" +
 	"\x04icon\x18\r \x01(\tR\x04icon\x12P\n" +
 	"\vdescription\x18\x0e \x03(\v2..vandra.app.v1.PluginInstance.DescriptionEntryR\vdescription\x12;\n" +
-	"\x04note\x18\x0f \x03(\v2'.vandra.app.v1.PluginInstance.NoteEntryR\x04note\x1a>\n" +
+	"\x04note\x18\x0f \x03(\v2'.vandra.app.v1.PluginInstance.NoteEntryR\x04note\x12#\n" +
+	"\rsettings_page\x18\x10 \x01(\tR\fsettingsPage\x1a>\n" +
 	"\x10DescriptionEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a7\n" +

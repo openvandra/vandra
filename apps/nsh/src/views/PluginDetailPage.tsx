@@ -149,7 +149,8 @@ export function PluginDetailPage(props: {
     return (
       isAgentInstance(instance) ||
       isAdmissionInstance(instance) ||
-      instance.id === "sticky" ||
+      instance.kind === "router" ||
+      plugin()?.settingsPage === "providers" ||
       activeEntry().status === "needs-update" ||
       (activeEntry().detail?.config && props.configureNeedsUpdate)
     );
@@ -589,7 +590,11 @@ export function PluginDetailPage(props: {
         </AgentAppProjectSection>
       </If>
 
-      <If when={props.instanceId === "sticky" && props.onOpenProviders}>
+      <If
+        when={
+          plugin()?.settingsPage === "providers" && !props.inactiveMachine && props.onOpenProviders
+        }
+      >
         <AgentAppProjectSection title={pt("plugins.section.routing")}>
           <Button variant="outline" size="sm" class="self-start" onPress={props.onOpenProviders}>
             {pt("plugins.action.openProviders")}

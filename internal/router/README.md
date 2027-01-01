@@ -5,7 +5,12 @@ uses the model picker's selection without a process. A Network default is shared
 between Nodes; `session.router` can override it, or clear the override with an
 empty id. A router missing on a Node uses Manual there.
 
-The shipped process is `vandra router-plugin sticky`. External commands are
+The shipped Sticky plugin runs in the Node. Its `inproc/1` manifest binds
+`contributes.router.strategy` to `last-reachable` and declares the Providers
+settings link. The Node publishes the instance ID and scope with the router.
+Network bindings use the instance ID, and local commands use `id@node`.
+
+External commands are
 configured with repeatable `vandra node --router-plugin id=command` arguments,
 just like admission commands. stdout is line-delimited JSON-RPC 2.0 only.
 

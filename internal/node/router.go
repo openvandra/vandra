@@ -20,10 +20,10 @@ func startRouters(ctx context.Context, a *app.App, cfg Config) error {
 	}
 	a.Routers = map[string]router.Router{}
 	// The shipped routers run in the Node, as plugin instances.
-	seen := map[string]bool{"manual": true, "sticky": true}
+	seen := map[string]bool{"manual": true}
 	specs := cfg.RouterPlugins
 	for _, spec := range specs {
-		if seen[spec.ID] {
+		if seen[spec.ID] || a.HasShippedRouter(spec.ID) {
 			return fmt.Errorf("node: duplicate router %q", spec.ID)
 		}
 		if !router.ValidID(spec.ID) || len(spec.Argv) == 0 {

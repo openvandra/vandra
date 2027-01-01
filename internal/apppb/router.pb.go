@@ -23,12 +23,14 @@ const (
 
 // Collection "routers" describes the configured processes on this Node.
 type RouterInfo struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Capabilities  []string               `protobuf:"bytes,3,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name         string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Capabilities []string               `protobuf:"bytes,3,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
+	// Shipped instances can be selected across the Network without a Node suffix.
+	NetworkInstance *bool `protobuf:"varint,4,opt,name=network_instance,json=networkInstance,proto3,oneof" json:"network_instance,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RouterInfo) Reset() {
@@ -80,6 +82,13 @@ func (x *RouterInfo) GetCapabilities() []string {
 		return x.Capabilities
 	}
 	return nil
+}
+
+func (x *RouterInfo) GetNetworkInstance() bool {
+	if x != nil && x.NetworkInstance != nil {
+		return *x.NetworkInstance
+	}
+	return false
 }
 
 // Collection "router-settings", row "network", is shared by Network Nodes.
@@ -386,12 +395,14 @@ var File_vandra_app_v1_router_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_router_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/router.proto\x12\rvandra.app.v1\"T\n" +
+	"\x1avandra/app/v1/router.proto\x12\rvandra.app.v1\"\x99\x01\n" +
 	"\n" +
 	"RouterInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\"\n" +
-	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\"\xec\x01\n" +
+	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\x12.\n" +
+	"\x10network_instance\x18\x04 \x01(\bH\x00R\x0fnetworkInstance\x88\x01\x01B\x13\n" +
+	"\x11_network_instance\"\xec\x01\n" +
 	"\x0eRouterSettings\x12\x16\n" +
 	"\x06router\x18\x01 \x01(\tR\x06router\x12\x1d\n" +
 	"\n" +
@@ -458,6 +469,7 @@ func file_vandra_app_v1_router_proto_init() {
 	if File_vandra_app_v1_router_proto != nil {
 		return
 	}
+	file_vandra_app_v1_router_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

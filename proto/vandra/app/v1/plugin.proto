@@ -30,6 +30,7 @@ message PluginInstance {
   string icon = 13;
   map<string, string> description = 14;
   map<string, string> note = 15;
+  string settings_page = 16;
 }
 
 // PluginGrant is a permission granted to an instance.

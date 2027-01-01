@@ -3,22 +3,44 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/app/internal/plugin"
 	"github.com/openvandra/vandra/internal/apppb"
 	"github.com/openvandra/vandra/internal/router"
+	"google.golang.org/protobuf/proto"
 )
 
-// inprocRouters are the shipped routers, run in the Node as instances of
-// the plugins of the same id.
-func inprocRouters() map[string]router.Router {
-	return map[string]router.Router{"sticky": router.NewSticky()}
+func shippedRouters() (map[string]router.Router, error) {
+	manifests, err := plugin.Shipped()
+	if err != nil {
+		return nil, err
+	}
+	return bindRouters(manifests)
 }
 
+func bindRouters(manifests map[string]*plugin.Manifest) (map[string]router.Router, error) {
+	routers := map[string]router.Router{}
+	for _, m := range manifests {
+		if m.Kind() != plugin.KindRouter || m.Driver != plugin.DriverInproc {
+			continue
+		}
+		r, err := router.Bind(m.ID, m.Name, m.Contributes[plugin.KindRouter])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", m.ID, err)
+		}
+		routers[m.ID] = r
+	}
+	return routers, nil
+}
+
+// HasShippedRouter reserves the instance ID before external commands start.
+func (a *App) HasShippedRouter(id string) bool { return a.inproc[id] != nil }
+
 // hosted reports whether this Node runs in as a plugin: the shipped
-// routers and idle compaction policy, in process.
+// routers and automatic compaction policy, in process.
 func (p *plugins) hosted(in plugin.Instance) bool {
 	m := p.manifests[in.ID]
 	return m != nil && (m.Kind() == plugin.KindRouter || m.Kind() == plugin.KindCompactPolicy) && m.Driver == plugin.DriverInproc
@@ -89,12 +111,12 @@ func (a *App) publishRoutersLocked(ctx context.Context) error {
 				}
 				continue
 			}
-			if err := putRouterInfo(tx, id, r); err != nil {
+			if err := putRouterInfo(tx, id, r.Info(), true); err != nil {
 				return err
 			}
 		}
 		for id, r := range a.Routers {
-			if err := putRouterInfo(tx, id, r); err != nil {
+			if err := putRouterInfo(tx, id, r.Info(), false); err != nil {
 				return err
 			}
 		}
@@ -102,9 +124,8 @@ func (a *App) publishRoutersLocked(ctx context.Context) error {
 	})
 }
 
-func putRouterInfo(tx state.Tx, id string, r router.Router) error {
-	info := r.Info()
-	return putMessage(tx, routersName, id, &apppb.RouterInfo{Id: id, Name: info.Name, Capabilities: info.Capabilities})
+func putRouterInfo(tx state.Tx, id string, info router.RouterInfo, instance bool) error {
+	return putMessage(tx, routersName, id, &apppb.RouterInfo{Id: id, Name: info.Name, Capabilities: info.Capabilities, NetworkInstance: proto.Bool(instance)})
 }
 
 // routeCounted adds one decision of instance id to its stats.

@@ -8,6 +8,7 @@ import {
   PluginConfigSchema,
   PluginGrantSchema,
   PluginInstanceSchema,
+  type RouterSettings,
   SessionSchema,
   SessionState,
 } from "@vandra/app";
@@ -21,6 +22,7 @@ import {
   matchesConfirmationPhrase,
   permissionState,
   pluginDisableGuard,
+  routerSelected,
   runtimeAllowed,
 } from "./pluginGuards.ts";
 import { PLUGIN_LOCALES, type PluginLocale, type PluginMessageKey, pt } from "./pluginMessages.ts";
@@ -699,4 +701,20 @@ test("table settings follow declared columns, preserve nested IDs and reject los
   expect(setDraftField(result.schema, states, {}, "routes", "")).toEqual({
     routes: { kind: "unset" },
   });
+});
+
+test("router status follows the active machine's binding and respects external scope", () => {
+  const settings: RouterSettings = {
+    $typeName: "vandra.app.v1.RouterSettings",
+    router: "sample-route",
+    nodes: {},
+    changedMs: 0n,
+    explicitDefault: true,
+  };
+  expect(routerSelected("sample-route", settings, "a")).toBe(true);
+  settings.nodes = { a: "sample-route", b: "other@b" };
+  expect(routerSelected("sample-route", settings, "a")).toBe(true);
+  expect(routerSelected("sample-route", settings, "b")).toBe(false);
+  expect(routerSelected("other", settings, "b")).toBe(false);
+  expect(routerSelected("sample-route", settings)).toBe(false);
 });

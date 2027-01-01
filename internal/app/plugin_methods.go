@@ -149,7 +149,7 @@ func (a *App) instanceView(p *plugins, in plugin.Instance) *apppb.PluginInstance
 	if m := p.manifests[in.ID]; m != nil {
 		v.Name, v.Version, v.Driver = m.Name, m.Version, string(m.Driver)
 		if ui := m.Presentation; ui != nil {
-			v.Category, v.Icon = ui.Category, ui.Icon
+			v.Category, v.Icon, v.SettingsPage = ui.Category, ui.Icon, ui.SettingsPage
 			v.Description, v.Note = ui.Description, ui.Note
 		}
 	}

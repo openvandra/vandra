@@ -2331,6 +2331,9 @@
                           },
                           "type": "object"
                         },
+                        "settingsPage": {
+                          "type": "string"
+                        },
                         "version": {
                           "type": "string"
                         }
@@ -2462,6 +2465,9 @@
                               "type": "string"
                             },
                             "type": "object"
+                          },
+                          "settingsPage": {
+                            "type": "string"
                           },
                           "version": {
                             "type": "string"
