@@ -2,7 +2,8 @@ import { type Agent, PermissionRisk } from "@vandra/app";
 
 // DefaultPermissionPreference is the device-wide default permission tier for
 // manually started conversations, mapped uniformly across every agent.
-export type DefaultPermissionPreference = "last-used" | "read-only" | "ask" | "auto-edit" | "full" | "dangerous";
+export type DefaultPermissionPreference =
+  "last-used" | "read-only" | "ask" | "auto-edit" | "full" | "dangerous";
 
 export type ResolvedUnifiedPermission =
   | { kind: "inherit" }
