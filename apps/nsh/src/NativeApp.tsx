@@ -2474,7 +2474,13 @@ export function NativeApp(props: {
         >
           <AgentApp
             titlebar
-            titlebarInsets={bar.present() ? undefined : { inset: 80, end: 16 }}
+            titlebarInsets={
+              bar.present()
+                ? undefined
+                : platform.os === "macos"
+                  ? { inset: 80, end: 16 }
+                  : { inset: 8, end: 16 }
+            }
             back={bar.present() ? undefined : { disabled: !historyState().back }}
             forward={bar.present() ? undefined : { disabled: !historyState().forward }}
             shellBar={bar.present()}
