@@ -105,3 +105,49 @@ func TestListSessionsUsesAgentWindowsOnlyForCurrentPrompts(t *testing.T) {
 		t.Fatalf("sessions: %v", got)
 	}
 }
+
+func TestArchivedSessionListingOptInAndCursor(t *testing.T) {
+	a := New()
+	srv := openState(a, memStore())
+	if err := srv.Update(t.Context(), func(tx state.Tx) error {
+		for _, s := range []*apppb.Session{{Id: "active", CreatedMs: 1}, {Id: "archived", CreatedMs: 2, Unlisted: true}} {
+			if err := tx.Put(sessions, s.Id, mustMarshal(s)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := listSessions(t, a, 0); len(got.Sessions) != 1 || got.Sessions[0].GetArchived() {
+		t.Fatalf("default: %v", got)
+	}
+	query := func(q *apppb.ListSessions) (*apppb.ListedSessions, error) {
+		b, err := (sessionLister{a}).Query(t.Context(), keywire.Peer{}, mustMarshal(q))
+		out := new(apppb.ListedSessions)
+		if err == nil {
+			err = proto.Unmarshal(b, out)
+		}
+		return out, err
+	}
+	if got, err := query(&apppb.ListSessions{Archived: true}); err != nil || len(got.Sessions) != 1 || !got.Sessions[0].GetArchived() {
+		t.Fatalf("archived only: %v %v", got, err)
+	}
+	first, err := query(&apppb.ListSessions{IncludeArchived: true, Limit: 1})
+	if err != nil || len(first.Sessions) != 1 || !first.Sessions[0].GetArchived() || first.Sessions[0].GetUri() == "" || first.NextCursor == "" {
+		t.Fatalf("archived: %v %v", first, err)
+	}
+	if _, err := query(&apppb.ListSessions{Cursor: first.NextCursor}); err == nil {
+		t.Fatal("changed filter accepted")
+	}
+	if _, err := query(&apppb.ListSessions{IncludeArchived: true, Archived: true, Cursor: first.NextCursor}); err == nil {
+		t.Fatal("changed archive filter accepted")
+	}
+	next, err := query(&apppb.ListSessions{IncludeArchived: true, Cursor: first.NextCursor, Limit: 1})
+	if err != nil || len(next.Sessions) != 1 || next.Sessions[0].Id != "active" {
+		t.Fatalf("next: %v %v", next, err)
+	}
+	if got, err := query(&apppb.ListSessions{IncludeArchived: true, Limit: 10000}); err != nil || len(got.Sessions) != 2 {
+		t.Fatalf("limit: %v %v", got, err)
+	}
+}

@@ -30,6 +30,10 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv(fakeEnv) != "" && len(os.Args) == 5 && strings.Join(os.Args[1:], " ") == "conversations list --limit 0" {
+		_, _ = os.Stdout.WriteString("No saved conversations found.\n")
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "agent-hold" {
 		if err := agentprocess.RunHolder(os.Stdin, os.Stdout); err != nil {
 			os.Exit(1)

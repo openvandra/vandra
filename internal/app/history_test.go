@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -341,5 +342,67 @@ func TestArchivedScratchSessionAppearsInHomeHistory(t *testing.T) {
 	unbound := f.waitPast("gate:unbound", func(p *apppb.PastSession) bool { return p != nil })
 	if !unbound.GetHome() {
 		t.Fatal("unbound scratch session missing from home history")
+	}
+}
+
+func TestTerminalHistoryIncludesNativeDiscovery(t *testing.T) {
+	savedDir := realDir(t.TempDir())
+	g := new(gate)
+	a := New(Offered{ID: "terminal", Name: "Terminal", Agent: &nativeTestAgent{gate: g}})
+	srv := openState(a, memStore())
+	if err := srv.Update(t.Context(), func(tx state.Tx) error {
+		return tx.Put(sessions, sidA, mustMarshal(&apppb.Session{Id: sidA, Agent: "terminal", Native: "saved", Title: "Saved", Cwd: savedDir, Branch: "saved-branch"}))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	g.setHistory([]Past{{Native: "external", Title: "External"}, {Native: "saved", Title: "Native title", Updated: time.UnixMilli(3000)}}, nil)
+	a.readHistory(t.Context())
+	for _, id := range []string{"saved", "external"} {
+		if _, ok, err := srv.Get(t.Context(), history, "terminal:"+id); err != nil || !ok {
+			t.Fatalf("missing %s: %v", id, err)
+		}
+	}
+	var saved apppb.PastSession
+	row, _, err := srv.Get(t.Context(), history, "terminal:saved")
+	if err != nil || proto.Unmarshal(row.Data, &saved) != nil || saved.GetUpdatedMs() != 3000 || saved.GetTitle() != "Saved" || saved.GetCwd() != savedDir || saved.GetBranch() != "saved-branch" {
+		t.Fatalf("merged metadata: %v %v", &saved, err)
+	}
+	if err := srv.Update(t.Context(), func(tx state.Tx) error {
+		return tx.Put(sessions, sidB, mustMarshal(&apppb.Session{Id: sidB, Agent: "terminal", Native: "new-saved", Title: "New"}))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	g.setHistory(nil, errors.New("CLI unavailable"))
+	a.readHistory(t.Context())
+	if _, ok, err := srv.Get(t.Context(), history, "terminal:new-saved"); err != nil || !ok {
+		t.Fatalf("failed CLI hid durable history: %v", err)
+	}
+	if _, ok, err := srv.Get(t.Context(), history, "terminal:external"); err != nil || !ok {
+		t.Fatalf("failed listing removed history: %v", err)
+	}
+}
+
+func TestTerminalHistoryRecoversMetadataOutsideSavedLimit(t *testing.T) {
+	g := new(gate)
+	a := New(Offered{ID: "terminal", Name: "Terminal", Agent: &nativeTestAgent{gate: g}})
+	srv := openState(a, memStore())
+	dir := realDir(t.TempDir())
+	if err := srv.Update(t.Context(), func(tx state.Tx) error {
+		for i := range maxHistory + 1 {
+			s := &apppb.Session{Id: fmt.Sprintf("saved-%d", i), Agent: "terminal", Native: fmt.Sprintf("native-%d", i), Cwd: dir, Title: "Saved title", Branch: "saved-branch", CreatedMs: int64(i + 1), Unlisted: true}
+			if err := tx.Put(sessions, s.Id, mustMarshal(s)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	g.setHistory([]Past{{Native: "native-0", Title: "Native title", Updated: time.UnixMilli(1000)}}, nil)
+	a.readHistory(t.Context())
+	row, ok, err := srv.Get(t.Context(), history, "terminal:native-0")
+	var p apppb.PastSession
+	if err != nil || !ok || proto.Unmarshal(row.Data, &p) != nil || p.GetCwd() != dir || p.GetTitle() != "Saved title" || p.GetBranch() != "saved-branch" || p.GetUpdatedMs() != 1000 {
+		t.Fatalf("metadata: %v %v", &p, err)
 	}
 }

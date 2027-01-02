@@ -54,6 +54,7 @@ import { PastSessions, relative } from "./PastSessions.tsx";
 import {
   inLists,
   pastAtHome,
+  pastWithoutDirectory,
   projectDir,
   sessionHeading,
   sessionTitle,
@@ -184,6 +185,11 @@ export function MachinePage({
     [model?.history, model?.sessions],
   );
   const foundHomePast = byTitle(homePast, text, (p) => p.title || t("session.untitled"));
+  const unknownPast = pastWithoutDirectory(
+    withArchived(model?.history ?? [], model?.sessions ?? []),
+    unlistedOf(model?.sessions ?? []),
+  );
+  const foundUnknownPast = byTitle(unknownPast, text, (p) => p.title || t("session.untitled"));
   const processRows = useCollection(node.client, PROCESSES);
   // The agent processes running on the machine, the heaviest first, of
   // conversations it lists.
@@ -376,6 +382,16 @@ export function MachinePage({
               {...(foundLoose.length > 0 ? {} : { id: noProjectSection })}
             />
           )}
+          {model && foundUnknownPast.length > 0 && (
+            <PastSessions
+              past={foundUnknownPast}
+              agents={model.agents}
+              {...(routeNode ? { node: routeNode } : {})}
+              commands={model.commands}
+              usage={model.usage}
+              title={t("past.unknownDirectory")}
+            />
+          )}
           {online && foundRunning.length > 0 && (
             <AgentAppProjectSection title={t("machine.processes")}>
               <ItemGroup columns={3}>
@@ -511,6 +527,7 @@ export function MachinePage({
             foundUnlisted.length +
             foundLoose.length +
             foundHomePast.length +
+            foundUnknownPast.length +
             background.length +
             foundRunning.length
           }

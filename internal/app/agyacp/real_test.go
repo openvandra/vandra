@@ -373,11 +373,30 @@ func TestRealAgy(t *testing.T) {
 		t.Fatal("agy went on by itself")
 	}
 
-	// Native history must never import terminal sessions.
+	// Native discovery uses the read-only CLI without resuming a conversation.
 	past, err := resumed.History(realCtx(t), 20)
-	if err != nil || len(past) != 0 {
+	if err != nil {
 		t.Fatalf("history %v, %v", past, err)
 	}
+	found := false
+	for _, p := range past {
+		found = found || p.Native == auto.Native
+	}
+	if !found {
+		t.Fatalf("resumed conversation absent from history: %v", past)
+	}
+	resumed.Close()
+	// A fresh plugin has no recording of this native conversation. It must
+	// discover and load it through the default login's documented interface.
+	cfg.Dir = t.TempDir()
+	imported := realAgy(t, cfg)
+	if err := imported.Turn(realCtx(t), auto, app.Prompt{Text: "hello"}, &realOutput{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastReply(t, imported, auto); got != "Hello from the fake model." {
+		t.Fatalf("imported reply %q", got)
+	}
+
 }
 
 type realToolOutput struct {

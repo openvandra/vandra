@@ -99,6 +99,9 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 		if offset >= len(saved.local) {
 			return nil, invalid("invalid session offset")
 		}
+		if saved.includeArchived != q.GetIncludeArchived() {
+			return nil, invalid("session filters changed; start over")
+		}
 		order, truncated = saved.local, saved.truncated
 	} else {
 		ranks := make(map[string]int64)
@@ -110,7 +113,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			}
 			for _, e := range batch.Rows {
 				after = e.Version
-				rankSession(ranks, e, archived, reaches)
+				rankSession(ranks, e, archived, reaches, q.GetIncludeArchived())
 			}
 			// Versions arrive oldest first. Bound the working set in batches
 			// without excluding more active sessions later in the scan.
@@ -137,7 +140,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			return nil, err
 		}
 		var s apppb.Session
-		if !ok || e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetId() != r.id || s.GetUnlisted() != archived || !reaches(&s) {
+		if !ok || e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetId() != r.id || !q.GetIncludeArchived() && s.GetUnlisted() != archived || !reaches(&s) {
 			return nil, invalid("session listing changed; start over")
 		}
 		page = append(page, makeRow(&s, r.active))
@@ -195,7 +198,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 	}
 	if len(order) > 0 {
 		if key == "" {
-			key = l.a.localLists.save(sessionCursor{token: owner, local: order, archived: archived, truncated: truncated})
+			key = l.a.localLists.save(sessionCursor{token: owner, local: order, archived: archived, truncated: truncated, includeArchived: q.GetIncludeArchived()})
 		}
 		out.PageCursor = position(key, offset)
 		if out.Partial {
@@ -214,9 +217,9 @@ func sortedSessionRanks(ranks map[string]int64) []sessionRank {
 	return order
 }
 
-func rankSession(ranks map[string]int64, e state.Row, archived bool, reaches func(*apppb.Session) bool) {
+func rankSession(ranks map[string]int64, e state.Row, archived bool, reaches func(*apppb.Session) bool, includeArchived bool) {
 	var s apppb.Session
-	if e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetId() != e.ID || s.GetUnlisted() != archived || !reaches(&s) {
+	if e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetId() != e.ID || !includeArchived && s.GetUnlisted() != archived || !reaches(&s) {
 		delete(ranks, e.ID)
 		return
 	}

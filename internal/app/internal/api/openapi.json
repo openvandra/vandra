@@ -4688,6 +4688,10 @@
                     "description": "cursor resumes the first page's snapshot. Pass nextCursor unchanged to the same Node with the same token; omit it to start a new list.",
                     "type": "string"
                   },
+                  "includeArchived": {
+                    "description": "Include archived sessions; by default only listed sessions are returned.",
+                    "type": "boolean"
+                  },
                   "limit": {
                     "description": "limit is at most 500; 0 means 500.",
                     "type": "integer"

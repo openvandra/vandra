@@ -378,6 +378,18 @@ func TestUnarchiveIsHeldAsArchiveIs(t *testing.T) {
 		}
 	}
 	archive()
+	discovered := f.call(sidB, "session_list", map[string]any{"scope": "node", "include_archived": true})
+	found := false
+	for _, value := range discovered["sessions"].([]any) {
+		row := value.(map[string]any)
+		if row["uri"] == ref && row["archived"] == true {
+			ref = row["uri"].(string)
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("archived child not discoverable: %v", discovered)
+	}
 	if said := f.tried(sidA, "message_send", map[string]any{"to": ref, "text": "again"}); !strings.Contains(said, codeArchived) || !strings.Contains(said, "session_unarchive") {
 		t.Fatalf("message to an archived child: %q", said)
 	}

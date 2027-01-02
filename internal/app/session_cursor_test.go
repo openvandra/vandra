@@ -205,3 +205,43 @@ func TestSessionListAgentOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestArchivedTokenListingKeepsScopeAndFilter(t *testing.T) {
+	f := newFixture(t)
+	dir, in := f.tempProject()
+	_, outside := f.tempProject()
+	second := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: second, Cwd: dir, Agent: "gate"})
+	for _, id := range []string{in, second, outside} {
+		f.must("session.archive", &apppb.ArchiveSession{SessionId: id})
+	}
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Node: f.app.selfID(), Dir: dir}}}, time.Hour)
+	code, out := f.api(loopback, token, "session.list", `{"include_archived":true,"limit":1}`)
+	cursor, _ := out["nextCursor"].(string)
+	if code != 200 || cursor == "" {
+		t.Fatalf("first: %d %v", code, out)
+	}
+	seen := map[string]bool{}
+	check := func(out map[string]any) {
+		for _, row := range out["sessions"].([]any) {
+			s := row.(map[string]any)
+			id, _ := s["id"].(string)
+			if (id != in && id != second) || seen[id] || s["archived"] != true {
+				t.Fatalf("scope/archive/duplicate: %v", s)
+			}
+			seen[id] = true
+		}
+	}
+	check(out)
+	if code, out := f.api(loopback, token, "session.list", `{"cursor":"`+cursor+`"}`); code == 200 {
+		t.Fatalf("changed filter: %v", out)
+	}
+	code, out = f.api(loopback, token, "session.list", `{"include_archived":true,"cursor":"`+cursor+`","limit":1}`)
+	if code != 200 || len(out["sessions"].([]any)) != 1 {
+		t.Fatalf("next: %d %v", code, out)
+	}
+	check(out)
+	if len(seen) != 2 || !seen[in] || !seen[second] {
+		t.Fatalf("incomplete listing: %v", seen)
+	}
+}

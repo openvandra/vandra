@@ -1124,6 +1124,7 @@ export const en = {
   "elsewhere.takeOver": "Take over",
   "past.title": "Earlier work in this project",
   "past.homeTitle": "Earlier work in your home directory",
+  "past.unknownDirectory": "Earlier work with an unknown directory",
   "worktree.label": "Worktree {name}",
   "past.fork": "Fork",
   "past.forkTitle": "Fork {title}",

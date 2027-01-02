@@ -50,10 +50,46 @@ func (a *App) readHistory(ctx context.Context) {
 			c, cancel := context.WithTimeout(ctx, historyTimeout)
 			defer cancel()
 			if _, terminal := as[TerminalAgent](o.Agent); terminal {
-				past, err := a.savedTerminalHistory(c, o.ID)
-				found[i], ok[i] = past, err == nil
+				native, listErr := o.Agent.History(c, maxHistory)
+				// A slow native command must not consume the budget for durable reads.
+				read, stopRead := context.WithTimeout(ctx, historyTimeout)
+				defer stopRead()
+				if listErr != nil {
+					native = nil
+					for id := range a.listed[o.ID] {
+						row, exists, err := a.srv.Get(read, history, id)
+						if err != nil {
+							return
+						}
+						var previous apppb.PastSession
+						if exists && proto.Unmarshal(row.Data, &previous) == nil {
+							native = append(native, Past{Native: previous.GetNative(), Cwd: previous.GetCwd(), Title: previous.GetTitle(), Updated: time.UnixMilli(previous.GetUpdatedMs()), Branch: previous.GetBranch()})
+						}
+					}
+				}
+				past, err := a.savedTerminalHistory(read, o.ID, native)
+				if err != nil {
+					return
+				}
+				seen := make(map[string]int, len(past))
+				for index, p := range past {
+					seen[p.Native] = index
+				}
+				for _, p := range native {
+					if index, exists := seen[p.Native]; exists {
+						if p.Updated.After(past[index].Updated) {
+							past[index].Updated = p.Updated
+						}
+						continue
+					}
+					seen[p.Native] = len(past)
+					past = append(past, p)
+				}
+				slices.SortFunc(past, func(a, b Past) int { return b.Updated.Compare(a.Updated) })
+				found[i], ok[i] = past[:min(len(past), maxHistory)], true
 				return
 			}
+
 			past, err := o.Agent.History(c, maxHistory)
 			found[i], ok[i] = past, err == nil
 		})
@@ -68,7 +104,11 @@ func (a *App) readHistory(ctx context.Context) {
 
 // savedTerminalHistory recovers the directory and title of legacy managed
 // sessions from the Node's durable rows, without starting the managed agent.
-func (a *App) savedTerminalHistory(ctx context.Context, agent string) ([]Past, error) {
+func (a *App) savedTerminalHistory(ctx context.Context, agent string, native []Past) ([]Past, error) {
+	wanted := make(map[string]int, len(native))
+	for index, p := range native {
+		wanted[p.Native] = index
+	}
 	var past []Past
 	var after uint64
 	for {
@@ -85,8 +125,14 @@ func (a *App) savedTerminalHistory(ctx context.Context, agent string) ([]Past, e
 			if proto.Unmarshal(row.Data, &s) != nil || s.GetAgent() != agent || s.GetNativeTerminal() || s.GetNative() == "" {
 				continue
 			}
-			past = append(past, Past{Native: s.GetNative(), Cwd: s.GetCwd(), Title: s.GetTitle(), Branch: s.GetBranch(),
-				Updated: time.UnixMilli(max(s.GetCreatedMs(), s.GetActiveMs()))})
+			p := Past{Native: s.GetNative(), Cwd: s.GetCwd(), Title: s.GetTitle(), Branch: s.GetBranch(), Updated: time.UnixMilli(max(s.GetCreatedMs(), s.GetActiveMs()))}
+			if index, exists := wanted[p.Native]; exists {
+				if native[index].Updated.After(p.Updated) {
+					p.Updated = native[index].Updated
+				}
+				native[index] = p
+			}
+			past = append(past, p)
 		}
 		slices.SortFunc(past, func(a, b Past) int {
 			if n := b.Updated.Compare(a.Updated); n != 0 {

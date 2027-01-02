@@ -20,6 +20,7 @@ import {
   nestUnder,
   pastAtHome,
   pastIn,
+  pastWithoutDirectory,
   projectsOf,
   resumeCommand,
   sessionHeading,
@@ -415,4 +416,21 @@ it("finds a session archived before its agent recorded it among the past", () =>
   const listed = create(SessionSchema, { id: "s2", agent: "a", cwd: "/w" });
   const past = withArchived([], [archived, listed]);
   expect(pastIn(past, "/w", unlistedOf([archived, listed])).map((h) => h.session)).toEqual(["s1"]);
+});
+
+it("keeps cwd-less history in a machine group without inventing a project", () => {
+  const history = [
+    create(PastSessionSchema, { id: "unknown", native: "external", updatedMs: 3n }),
+    create(PastSessionSchema, { id: "project", cwd: "/work/project", updatedMs: 2n }),
+    create(PastSessionSchema, { id: "home", home: true, updatedMs: 1n }),
+    create(PastSessionSchema, { id: "listed", session: "active", updatedMs: 4n }),
+  ];
+  expect(pastWithoutDirectory(history).map((h) => h.id)).toEqual(["unknown"]);
+  expect(pastWithoutDirectory(history)[0]?.cwd).toBe("");
+  expect(pastAtHome(history).map((h) => h.id)).toEqual(["home"]);
+  expect(pastIn(history, "/work/project").map((h) => h.id)).toEqual(["project"]);
+  expect(pastWithoutDirectory(history, new Set(["active"])).map((h) => h.id)).toEqual([
+    "listed",
+    "unknown",
+  ]);
 });

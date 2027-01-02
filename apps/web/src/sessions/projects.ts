@@ -304,6 +304,13 @@ export const pastAtHome = (past: PastSession[], unlisted = new Set<string>()) =>
     unlisted,
   );
 
+// pastWithoutDirectory belongs to the machine, not to an invented project.
+export const pastWithoutDirectory = (past: PastSession[], unlisted = new Set<string>()) =>
+  latestFirst(
+    past.filter((h) => !h.cwd && !h.home),
+    unlisted,
+  );
+
 // maxTitleBytes is how long, in UTF-8, the Node takes a session's title.
 const maxTitleBytes = 200;
 const utf8 = new TextEncoder();
