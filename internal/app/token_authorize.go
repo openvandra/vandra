@@ -388,6 +388,11 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 				if !a.pastInProject(project.Project.GetDir(), p) {
 					return errTokenScope
 				}
+				if p.GetSession() != "" {
+					if bound, ok := a.storedSession(ctx, p.GetSession()); ok && !a.scopeReaches(scope, bound) {
+						return errTokenScope
+					}
+				}
 				if c.GetCwd() != "" && c.GetCwd() != p.GetCwd() {
 					return invalid("agent and cwd must match the past session")
 				}

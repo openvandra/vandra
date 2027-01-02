@@ -14118,8 +14118,10 @@ func (*ListNodes) Descriptor() ([]byte, []int) {
 }
 
 type ListedNodes struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Nodes         []*ListedNode          `protobuf:"bytes,1,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Nodes []*ListedNode          `protobuf:"bytes,1,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	// partial says the size of an answer left some out.
+	Partial       bool `protobuf:"varint,2,opt,name=partial,proto3" json:"partial,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14159,6 +14161,13 @@ func (x *ListedNodes) GetNodes() []*ListedNode {
 		return x.Nodes
 	}
 	return nil
+}
+
+func (x *ListedNodes) GetPartial() bool {
+	if x != nil {
+		return x.Partial
+	}
+	return false
 }
 
 type ListedNode struct {
@@ -31225,9 +31234,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\barchived\x18\x05 \x01(\bR\barchived\x12\x1a\n" +
 	"\x05scope\x18\x02 \x01(\tB\x04\xd0\xf3\x18\x01R\x05scope\x12\x1a\n" +
 	"\x05query\x18\x03 \x01(\tB\x04\xd0\xf3\x18\x01R\x05query\"\v\n" +
-	"\tListNodes\">\n" +
+	"\tListNodes\"X\n" +
 	"\vListedNodes\x12/\n" +
-	"\x05nodes\x18\x01 \x03(\v2\x19.vandra.app.v1.ListedNodeR\x05nodes\"\x8c\x01\n" +
+	"\x05nodes\x18\x01 \x03(\v2\x19.vandra.app.v1.ListedNodeR\x05nodes\x12\x18\n" +
+	"\apartial\x18\x02 \x01(\bR\apartial\"\x8c\x01\n" +
 	"\n" +
 	"ListedNode\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +

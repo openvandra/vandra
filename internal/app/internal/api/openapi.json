@@ -2022,6 +2022,10 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "partial": {
+                      "description": "partial says the size of an answer left some out.",
+                      "type": "boolean"
                     }
                   },
                   "type": "object"

@@ -2388,6 +2388,8 @@ message ListNodes {}
 
 message ListedNodes {
   repeated ListedNode nodes = 1;
+  // partial says the size of an answer left some out.
+  bool partial = 2;
 }
 
 message ListedNode {
