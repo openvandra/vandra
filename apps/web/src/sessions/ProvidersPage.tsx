@@ -57,19 +57,40 @@ export function ProvidersPage({
   const asked = route.selection;
   const consoleOpen = !!(asked && "console" in asked && adminUI?.available);
   const [iframeSrc, setIframeSrc] = useState("");
+  const [consoleFailed, setConsoleFailed] = useState(false);
   useEffect(() => {
     if (!consoleOpen || !adminUI?.available) {
       setIframeSrc("");
+      setConsoleFailed(false);
       return;
     }
     let live = true;
-    void adminUI.claimEntryPath().then((src) => {
-      if (live && src) setIframeSrc(src);
-    });
+    setConsoleFailed(false);
+    void adminUI
+      .claimEntryPath()
+      .then((src) => {
+        if (!live) return;
+        if (src) setIframeSrc(src);
+        else setConsoleFailed(true);
+      })
+      .catch(() => {
+        if (live) setConsoleFailed(true);
+      });
     return () => {
       live = false;
     };
   }, [consoleOpen, adminUI]);
+  const retryConsole = () => {
+    if (!adminUI?.available) return;
+    setConsoleFailed(false);
+    void adminUI
+      .claimEntryPath()
+      .then((src) => {
+        if (src) setIframeSrc(src);
+        else setConsoleFailed(true);
+      })
+      .catch(() => setConsoleFailed(true));
+  };
   const provider =
     asked && "id" in asked ? listed.find((p) => p.provider?.id === asked.id)?.provider : undefined;
   const preset = provider
@@ -122,6 +143,13 @@ export function ProvidersPage({
               title={t("providers.console")}
               className="min-h-0 w-full flex-1 border-0"
             />
+          ) : consoleFailed ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3">
+              <p className="text-muted-foreground text-sm">{t("providers.consoleDescription")}</p>
+              <Button variant="outline" size="sm" onClick={retryConsole}>
+                {t("providers.consoleOpenBrowser")}
+              </Button>
+            </div>
           ) : (
             <div className="flex flex-1 items-center justify-center">
               <Spinner />

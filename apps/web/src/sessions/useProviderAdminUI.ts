@@ -2,8 +2,11 @@ import type { Remote } from "@openvandra/keywire/state";
 import { getProviderAdminUI, type ProviderAdminUI } from "@vandra/app";
 import { useEffect, useState } from "react";
 
+const CACHE_TTL_MS = 15_000;
+
 type CachedAdminUI = {
   promise: Promise<ProviderAdminUI>;
+  checkedAt: number;
   consumedInitialEntry: boolean;
 };
 
@@ -14,6 +17,13 @@ export type ProviderAdminUIInfo = {
   pluginId: string;
   basePath: string;
   claimEntryPath: () => Promise<string>;
+};
+
+const UNAVAILABLE: ProviderAdminUIInfo = {
+  available: false,
+  pluginId: "",
+  basePath: "",
+  claimEntryPath: async () => "",
 };
 
 function basePathOf(entryPath: string): string {
@@ -33,9 +43,14 @@ export function useProviderAdminUI(
       setInfo(undefined);
       return;
     }
+    const now = Date.now();
     let held = asked.get(client);
-    if (!held) {
-      held = { promise: getProviderAdminUI(client), consumedInitialEntry: false };
+    if (!held || now - held.checkedAt > CACHE_TTL_MS) {
+      held = {
+        promise: getProviderAdminUI(client),
+        checkedAt: now,
+        consumedInitialEntry: false,
+      };
       asked.set(client, held);
     }
     const entry = held;
@@ -44,12 +59,7 @@ export function useProviderAdminUI(
       (res) => {
         if (!live) return;
         if (!res.available || !res.entryPath) {
-          setInfo({
-            available: false,
-            pluginId: "",
-            basePath: "",
-            claimEntryPath: async () => "",
-          });
+          setInfo(UNAVAILABLE);
           return;
         }
         const initialEntryPath = res.entryPath;
@@ -69,7 +79,7 @@ export function useProviderAdminUI(
       },
       () => {
         if (asked.get(client) === entry) asked.delete(client);
-        if (live) setInfo(undefined);
+        if (live) setInfo(UNAVAILABLE);
       },
     );
     return () => {
