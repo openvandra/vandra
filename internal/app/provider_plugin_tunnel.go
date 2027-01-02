@@ -262,43 +262,43 @@ func (a *App) notifyPeersProviderPluginChanged(ctx context.Context) {
 }
 
 // remoteProxyTarget returns an online, HTTP-proxyable remote pinned-egress
-// entry accessible by this Node. AGENT_PINNED_EXIT entries are never directly
-// HTTP-proxied (they require Vandra's native Engine Bridge via bridge.turn).
-func (a *App) remoteProxyTarget(providerID string) (*apppb.RemoteProviderEntry, bool) {
+// entry on egressNodeID accessible by this Node. AGENT_PINNED_EXIT entries are
+// never directly HTTP-proxied (they require Vandra's native Engine Bridge via
+// bridge.turn).
+func (a *App) remoteProxyTarget(egressNodeID, providerID string) (*apppb.RemoteProviderEntry, bool) {
 	selfNode := a.selfID()
 	a.providerPlugin.mu.RLock()
 	defer a.providerPlugin.mu.RUnlock()
-	for nodeID, cat := range a.providerPlugin.remoteCatalogs {
-		if !cat.online {
-			continue
-		}
-		entry, ok := cat.entries[providerID]
-		if !ok || !entry.GetOnline() {
-			continue
-		}
-		switch entry.GetExposure() {
-		case apppb.ProviderExposure_PROVIDER_EXPOSURE_NETWORK_VIA_EXIT:
+	cat, ok := a.providerPlugin.remoteCatalogs[egressNodeID]
+	if !ok || !cat.online {
+		return nil, false
+	}
+	entry, ok := cat.entries[providerID]
+	if !ok || !entry.GetOnline() {
+		return nil, false
+	}
+	switch entry.GetExposure() {
+	case apppb.ProviderExposure_PROVIDER_EXPOSURE_NETWORK_VIA_EXIT:
+		cp := proto.CloneOf(entry)
+		cp.EgressNode = egressNodeID
+		return cp, true
+	case apppb.ProviderExposure_PROVIDER_EXPOSURE_RESTRICTED:
+		if slices.Contains(entry.GetAllowedNodes(), selfNode) {
 			cp := proto.CloneOf(entry)
-			cp.EgressNode = nodeID
+			cp.EgressNode = egressNodeID
 			return cp, true
-		case apppb.ProviderExposure_PROVIDER_EXPOSURE_RESTRICTED:
-			if slices.Contains(entry.GetAllowedNodes(), selfNode) {
-				cp := proto.CloneOf(entry)
-				cp.EgressNode = nodeID
-				return cp, true
-			}
 		}
 	}
 	return nil, false
 }
 
 // RemotePinnedReached returns a local loopback Provider handle for a remote
-// pinned-egress provider hosted on another Node (even when this Node has no
+// pinned-egress provider hosted on egressNodeID (even when this Node has no
 // provider plugin installed). Traffic is tunneled end-to-end encrypted over
-// Keywire ("provider.proxy") to the hosting egress Node; credentials never
-// leave the egress Node.
-func (a *App) RemotePinnedReached(providerID, dialect string) (*Provider, error) {
-	entry, ok := a.remoteProxyTarget(providerID)
+// Keywire ("provider.proxy") to egressNodeID; credentials never leave the
+// egress Node.
+func (a *App) RemotePinnedReached(egressNodeID, providerID, dialect string) (*Provider, error) {
+	entry, ok := a.remoteProxyTarget(egressNodeID, providerID)
 	if !ok {
 		return nil, providerPluginUnavailable()
 	}
@@ -311,11 +311,11 @@ func (a *App) RemotePinnedReached(providerID, dialect string) (*Provider, error)
 	if proxyURL == "" {
 		return nil, providerPluginUnavailable()
 	}
-	_, tokenFile, err := a.ensureProviderProxyToken(providerID)
+	_, tokenFile, err := a.ensureProviderProxyToken(egressNodeID, providerID)
 	if err != nil {
 		return nil, providerPluginUnavailable()
 	}
-	base := proxyURL + providerProxyPathPrefix + url.PathEscape(providerID)
+	base := proxyURL + providerProxyPathPrefix + "node/" + url.PathEscape(egressNodeID) + "/" + url.PathEscape(providerID)
 	if dialect == lResponses || dialect == lChat {
 		base += "/v1"
 	}
@@ -550,6 +550,8 @@ func (a *App) tunnelProviderProxyHTTP(w http.ResponseWriter, r *http.Request, en
 	}
 	defer func() { _ = ch.Close() }()
 
+	sendCtx, cancelSend := context.WithCancel(r.Context())
+	defer cancelSend()
 	sendErr := make(chan error, 1)
 	go func() {
 		defer close(sendErr)
@@ -561,6 +563,7 @@ func (a *App) tunnelProviderProxyHTTP(w http.ResponseWriter, r *http.Request, en
 				if n > 0 {
 					total += int64(n)
 					if total > maxProviderProxyBody {
+						_ = ch.Close()
 						sendErr <- errors.New("request body too large")
 						return
 					}
@@ -568,10 +571,11 @@ func (a *App) tunnelProviderProxyHTTP(w http.ResponseWriter, r *http.Request, en
 						Kind: &apppb.ProviderProxyFrame_Chunk{Chunk: slices.Clone(buf[:n])},
 					})
 					if err != nil {
+						_ = ch.Close()
 						sendErr <- err
 						return
 					}
-					if err := ch.Send(r.Context(), frame); err != nil {
+					if err := ch.Send(sendCtx, frame); err != nil {
 						sendErr <- err
 						return
 					}
@@ -580,6 +584,7 @@ func (a *App) tunnelProviderProxyHTTP(w http.ResponseWriter, r *http.Request, en
 					break
 				}
 				if rerr != nil {
+					_ = ch.Close()
 					sendErr <- rerr
 					return
 				}
@@ -589,10 +594,11 @@ func (a *App) tunnelProviderProxyHTTP(w http.ResponseWriter, r *http.Request, en
 			Kind: &apppb.ProviderProxyFrame_Done{Done: true},
 		})
 		if err != nil {
+			_ = ch.Close()
 			sendErr <- err
 			return
 		}
-		if err := ch.Send(r.Context(), doneFrame); err != nil {
+		if err := ch.Send(sendCtx, doneFrame); err != nil {
 			sendErr <- err
 		}
 	}()

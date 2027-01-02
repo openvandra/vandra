@@ -264,12 +264,12 @@ func (a *App) providerPluginReached(p *apppb.Provider, d string) (*Provider, err
 	if baseURL == "" {
 		return nil, providerPluginUnavailable()
 	}
-	_, tokenFile, err := a.ensureProviderProxyToken(p.GetId())
+	_, tokenFile, err := a.ensureProviderProxyToken("local", p.GetId())
 	if err != nil {
 		return nil, providerPluginUnavailable()
 	}
 
-	base := baseURL + providerProxyPathPrefix + url.PathEscape(p.GetId())
+	base := baseURL + providerProxyPathPrefix + "local/" + url.PathEscape(p.GetId())
 	if d == lResponses || d == lChat {
 		base += "/v1"
 	}
@@ -455,23 +455,21 @@ func (a *App) runProviderPlane(ctx context.Context) {
 	if len(cfg.Argv) > 0 {
 		a.turns.Go(func() { a.superviseProviderPlugin(ctx, cfg) })
 	}
-	a.turns.Go(func() { a.watchProvidersForPlugin(ctx) })
+	// Establish the providers collection watch synchronously BEFORE initial
+	// reconciliation so no committed save between read and subscribe is missed.
+	if sub, err := a.srv.Watch(ctx, providers, nil); err == nil {
+		a.turns.Go(func() {
+			defer func() { _ = sub.Close() }()
+			for {
+				if _, err := sub.Next(ctx); err != nil {
+					return
+				}
+				signal(a.providerPluginSync)
+			}
+		})
+	}
 
 	a.manageProviderPluginLoop(ctx, cfg)
-}
-
-func (a *App) watchProvidersForPlugin(ctx context.Context) {
-	sub, err := a.srv.Watch(ctx, providers, nil)
-	if err != nil {
-		return
-	}
-	defer func() { _ = sub.Close() }()
-	for {
-		if _, err := sub.Next(ctx); err != nil {
-			return
-		}
-		signal(a.providerPluginSync)
-	}
 }
 
 func (a *App) startProviderLoopbackProxy(ctx context.Context, listenAddr, localSock string) (func(), error) {
@@ -489,7 +487,8 @@ func (a *App) startProviderLoopbackProxy(ctx context.Context, listenAddr, localS
 			Transport:     localTransport,
 			FlushInterval: -1,
 			Rewrite: func(pr *httputil.ProxyRequest) {
-				rest := strings.TrimPrefix(pr.In.URL.Path, providerProxyPathPrefix)
+				// Incoming path is /vandra/p/local/{providerID}/{tail...}.
+				rest := strings.TrimPrefix(pr.In.URL.Path, providerProxyPathPrefix+"local/")
 				pr.Out.URL.Scheme = "http"
 				pr.Out.URL.Host = "vandra"
 				pr.Out.Host = "vandra"
@@ -517,34 +516,51 @@ func (a *App) startProviderLoopbackProxy(ctx context.Context, listenAddr, localS
 			return
 		}
 		rest := strings.TrimPrefix(r.URL.Path, providerProxyPathPrefix)
-		rawID, tail, ok := strings.Cut(rest, "/")
-		if !ok || rawID == "" || strings.Contains(rawID, "..") {
+		scope, afterScope, ok := strings.Cut(rest, "/")
+		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		providerID, err := url.PathUnescape(rawID)
-		if err != nil || providerID == "" || strings.Contains(providerID, "/") || strings.Contains(providerID, "..") {
+		switch scope {
+		case "local":
+			// r.URL.Path is already decoded by net/http; never double-unescape.
+			providerID, _, ok := strings.Cut(afterScope, "/")
+			if !ok || providerID == "" || strings.Contains(providerID, "/") || strings.Contains(providerID, "..") {
+				http.NotFound(w, r)
+				return
+			}
+			if !a.verifyProviderProxyToken(r, "local", providerID) {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if localRP != nil && a.providerPluginServes(providerID) {
+				localRP.ServeHTTP(w, r)
+				return
+			}
+			http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+		case "node":
+			egressNodeID, afterNode, ok := strings.Cut(afterScope, "/")
+			if !ok || egressNodeID == "" || strings.Contains(egressNodeID, "..") {
+				http.NotFound(w, r)
+				return
+			}
+			providerID, tail, ok := strings.Cut(afterNode, "/")
+			if !ok || providerID == "" || strings.Contains(providerID, "/") || strings.Contains(providerID, "..") {
+				http.NotFound(w, r)
+				return
+			}
+			if !a.verifyProviderProxyToken(r, egressNodeID, providerID) {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if entry, ok := a.remoteProxyTarget(egressNodeID, providerID); ok {
+				a.tunnelProviderProxyHTTP(w, r, entry, "/"+tail)
+				return
+			}
+			http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		if !a.verifyProviderProxyToken(r, providerID) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-
-		// Local provider/1 plugin takes priority when serving providerID.
-		if localRP != nil && a.providerPluginServes(providerID) {
-			localRP.ServeHTTP(w, r)
-			return
-		}
-
-		// Remote pinned-egress provider routed over Keywire E2E (provider.proxy).
-		if entry, ok := a.remoteProxyTarget(providerID); ok {
-			a.tunnelProviderProxyHTTP(w, r, entry, "/"+tail)
-			return
-		}
-
-		http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
 	})
 
 	srv := &http.Server{
@@ -583,18 +599,23 @@ func (a *App) startProviderLoopbackProxy(ctx context.Context, listenAddr, localS
 	}, nil
 }
 
-func (a *App) ensureProviderProxyToken(providerID string) (string, string, error) {
+func providerProxyTokenKey(egress, providerID string) string {
+	return egress + "\x00" + providerID
+}
+
+func (a *App) ensureProviderProxyToken(egress, providerID string) (string, string, error) {
 	if a.Secrets == "" {
 		return "", "", errors.New("no secrets directory")
 	}
+	key := providerProxyTokenKey(egress, providerID)
 	a.providerPlugin.mu.Lock()
 	defer a.providerPlugin.mu.Unlock()
 	if a.providerPlugin.tokens == nil {
 		a.providerPlugin.tokens = map[string]string{}
 		a.providerPlugin.tokenFiles = map[string]string{}
 	}
-	if tok, ok := a.providerPlugin.tokens[providerID]; ok {
-		if path, ok2 := a.providerPlugin.tokenFiles[providerID]; ok2 {
+	if tok, ok := a.providerPlugin.tokens[key]; ok {
+		if path, ok2 := a.providerPlugin.tokenFiles[key]; ok2 {
 			if _, err := os.Stat(path); err == nil {
 				return tok, path, nil
 			}
@@ -607,19 +628,19 @@ func (a *App) ensureProviderProxyToken(providerID string) (string, string, error
 	if err := os.MkdirAll(a.Secrets, 0o700); err != nil {
 		return "", "", err
 	}
-	sum := sha256.Sum256([]byte(providerID))
+	sum := sha256.Sum256([]byte(key))
 	path := filepath.Join(a.Secrets, ".provider-proxy-"+hex.EncodeToString(sum[:12])+".token")
 	if err := os.WriteFile(path, []byte(tok), 0o600); err != nil {
 		return "", "", err
 	}
-	a.providerPlugin.tokens[providerID] = tok
-	a.providerPlugin.tokenFiles[providerID] = path
+	a.providerPlugin.tokens[key] = tok
+	a.providerPlugin.tokenFiles[key] = path
 	return tok, path, nil
 }
 
-func (a *App) verifyProviderProxyToken(r *http.Request, providerID string) bool {
+func (a *App) verifyProviderProxyToken(r *http.Request, egress, providerID string) bool {
 	a.providerPlugin.mu.RLock()
-	want := a.providerPlugin.tokens[providerID]
+	want := a.providerPlugin.tokens[providerProxyTokenKey(egress, providerID)]
 	a.providerPlugin.mu.RUnlock()
 	if want == "" {
 		return false
@@ -640,15 +661,33 @@ func (a *App) removeAllProviderProxyTokens() {
 	}
 }
 
+func isProxyEnvVar(key string) bool {
+	switch strings.ToLower(key) {
+	case "http_proxy", "https_proxy":
+		return true
+	default:
+		return false
+	}
+}
+
 // providerPluginChildEnv constructs a minimal, credential-free environment for
 // an external provider/1 plugin process. Only explicitly allowlisted non-secret
-// variables plus the four VANDRA_PLUGIN_* variables are passed.
+// variables plus the four VANDRA_PLUGIN_* variables are passed; any proxy URL
+// carrying embedded userinfo credentials is dropped.
 func providerPluginChildEnv(lookup func(string) (string, bool), id, sock, dataDir string) []string {
 	out := make([]string, 0, len(providerPluginAllowedEnv)+4)
 	for _, key := range providerPluginAllowedEnv {
-		if v, ok := lookup(key); ok && v != "" {
-			out = append(out, key+"="+v)
+		v, ok := lookup(key)
+		if !ok || v == "" {
+			continue
 		}
+		if isProxyEnvVar(key) {
+			u, err := url.Parse(v)
+			if err != nil || u.User != nil {
+				continue
+			}
+		}
+		out = append(out, key+"="+v)
 	}
 	out = append(out,
 		"VANDRA_PLUGIN_PROTOCOL="+providerPluginProtocol,

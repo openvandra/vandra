@@ -238,14 +238,24 @@ func TestProviderPluginMultiNodePinnedEgressAndExposures(t *testing.T) {
 		t.Fatal("p-local leaked to remote Node directory")
 	}
 
-	// 2. NETWORK_VIA_EXIT is visible AND usable on Node two via Keywire E2E tunnel (zero secrets on Node two!).
+	// 2. NETWORK_VIA_EXIT is visible AND usable on Node two via reached() -> Keywire E2E tunnel (zero secrets on Node two!).
 	netEntry := byID["p-net"]
 	if netEntry == nil || !netEntry.GetOnline() || !netEntry.GetAvailableHere() || netEntry.GetEgressNode() != oneNodes.self.String() {
 		t.Fatalf("unexpected p-net entry on node two: %+v", netEntry)
 	}
-	remoteProv, err := two.app.RemotePinnedReached("p-net", lMessages)
+	remoteRow := &apppb.Provider{
+		Id:       "p-net",
+		Name:     "Pinned Egress Pool",
+		Kind:     apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
+		Node:     oneNodes.self.String(),
+		Dialects: []string{lMessages},
+	}
+	if d, ok := two.app.dialectFor("claude", remoteRow); !ok || d != lMessages {
+		t.Fatalf("dialectFor(claude, remote p-net) = (%q, %v), want (%q, true)", d, ok, lMessages)
+	}
+	remoteProv, err := two.app.reached(remoteRow, lMessages)
 	if err != nil {
-		t.Fatalf("RemotePinnedReached(p-net): %v", err)
+		t.Fatalf("reached(remote p-net): %v", err)
 	}
 	proxyTok, err := os.ReadFile(remoteProv.SecretFile)
 	if err != nil {
@@ -268,7 +278,7 @@ func TestProviderPluginMultiNodePinnedEgressAndExposures(t *testing.T) {
 	if restEntry == nil || restEntry.GetAvailableHere() || restEntry.GetUnavailableReason() != "restricted" {
 		t.Fatalf("unexpected p-restricted entry: %+v", restEntry)
 	}
-	if _, err := two.app.RemotePinnedReached("p-restricted", lChat); err == nil {
+	if _, err := two.app.RemotePinnedReached(oneNodes.self.String(), "p-restricted", lChat); err == nil {
 		t.Fatal("RemotePinnedReached succeeded for restricted provider")
 	}
 	cl, err := two.app.Nodes.Client(two.ctx, oneNodes.self)
@@ -296,7 +306,7 @@ func TestProviderPluginMultiNodePinnedEgressAndExposures(t *testing.T) {
 	if pinnedEntry == nil || pinnedEntry.GetExposure() != apppb.ProviderExposure_PROVIDER_EXPOSURE_AGENT_PINNED_EXIT || pinnedEntry.GetPinnedAgent() != "claude" {
 		t.Fatalf("unexpected p-claude-pinned entry: %+v", pinnedEntry)
 	}
-	if _, err := two.app.RemotePinnedReached("p-claude-pinned", lMessages); err == nil {
+	if _, err := two.app.RemotePinnedReached(oneNodes.self.String(), "p-claude-pinned", lMessages); err == nil {
 		t.Fatal("RemotePinnedReached allowed raw HTTP proxy for agent_pinned_exit provider")
 	}
 	openPinned, _ := proto.Marshal(&apppb.ProviderProxyOpen{ProviderId: "p-claude-pinned", Method: http.MethodPost, Path: "/v1/messages"})
@@ -483,6 +493,7 @@ func TestProviderPluginChildEnvExcludesCredentials(t *testing.T) {
 	hostEnv := map[string]string{
 		"PATH":                  "/usr/bin",
 		"HTTPS_PROXY":           "http://127.0.0.1:7890",
+		"HTTP_PROXY":            "http://user:pass@127.0.0.1:7890",
 		"ANTHROPIC_API_KEY":     "sk-ant-secret",
 		"OPENAI_API_KEY":        "sk-openai-secret",
 		"GITHUB_TOKEN":          "ghp_secret",
@@ -502,7 +513,7 @@ func TestProviderPluginChildEnvExcludesCredentials(t *testing.T) {
 			got[k] = v
 		}
 	}
-	for _, forbidden := range []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY"} {
+	for _, forbidden := range []string{"HTTP_PROXY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY"} {
 		if _, leaked := got[forbidden]; leaked {
 			t.Fatalf("credential %s leaked into plugin child env", forbidden)
 		}

@@ -194,6 +194,9 @@ func (a *App) reached(p *apppb.Provider, d string) (*Provider, error) {
 	if p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
 		return out, nil
 	}
+	if egress := p.GetNode(); egress != "" && egress != a.selfID() {
+		return a.RemotePinnedReached(egress, p.GetId(), d)
+	}
 	if a.providerPluginConfigured() {
 		return a.providerPluginReached(p, d)
 	}
@@ -255,7 +258,15 @@ func (a *App) dialectFor(agent string, p *apppb.Provider) (string, bool) {
 	case apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		served = bridgeDialects
 	case apppb.ProviderKind_PROVIDER_KIND_ENDPOINT:
-		if a.providerPluginConfigured() {
+		if egress := p.GetNode(); egress != "" && egress != a.selfID() {
+			entry, ok := a.remoteProxyTarget(egress, p.GetId())
+			if !ok {
+				return "", false
+			}
+			if len(entry.GetDialects()) > 0 {
+				served = entry.GetDialects()
+			}
+		} else if a.providerPluginConfigured() {
 			if !a.providerPluginServes(p.GetId()) {
 				return "", false
 			}
