@@ -172,7 +172,7 @@ import { HomePage } from "./views/HomePage.tsx";
 import { MachinePage } from "./views/MachinePage.tsx";
 import { MachinesPage } from "./views/MachinesPage.tsx";
 import { sharedText, t } from "./views/messages.ts";
-import { NetworkPage } from "./views/NetworkPage.tsx";
+import { type NetworkMachine, NetworkPage } from "./views/NetworkPage.tsx";
 import type { AttachmentPreviewRequest } from "./views/OpenAttachmentPreview.ts";
 import type {
   OpenTranscriptImageOptions,
@@ -770,10 +770,13 @@ export function NativeApp(props: {
     return areaNavigation({
       page: page(),
       networkPage: networkSection(),
+      nodeId: state().nodeId,
       nodeName: state().nodeName,
       nodeOS: state().nodeOS,
+      machines: networkMachines(),
       archivedCount: state().sessions.filter((s) => s.unlisted && !s.nativeTerminal).length,
       onPage: showPage,
+      onMachine: openMachine,
       onNetwork: showNetwork,
     });
   };
@@ -1535,6 +1538,30 @@ export function NativeApp(props: {
       if (page() === "project" && !projectOn(props.client.snapshot)) showPage("conversations");
       error.set(commandMessage(cause));
     }
+  };
+  const networkMachines = (): NetworkMachine[] =>
+    state().topology.length > 0
+      ? state().topology
+      : state().nodeId
+        ? [
+            {
+              id: state().nodeId,
+              name: state().nodeName,
+              os: state().nodeOS,
+              connection: nodeConnection(state()),
+            },
+          ]
+        : [];
+  const ownMachineId = () =>
+    state().devices.find((device) => device.app && device.key === state().ownKey)?.nodeKey;
+  const openMachine = (id: string) => {
+    if (!id) {
+      showPage("machine");
+      return;
+    }
+    void onNode(id, async (wanted) => {
+      if (wanted()) showPage("machine");
+    });
   };
   useNotifications(
     props.client,
@@ -3190,13 +3217,13 @@ export function NativeApp(props: {
                               <If when={page() === "network"} else={home()}>
                                 <NetworkPage
                                   name={state().networkName}
-                                  machines={state().topology}
+                                  machines={networkMachines()}
                                   devices={state().devices}
                                   relays={state().relays}
                                   connections={state().connections}
                                   now={Date.now()}
                                   ownKey={state().ownKey}
-                                  onMachine={() => showPage("machine")}
+                                  onMachine={openMachine}
                                   onDevices={() => showPage("devices")}
                                   onPairDevice={() => showPage("pair-device")}
                                   onRelays={() => showNetwork("relays")}
@@ -3254,15 +3281,9 @@ export function NativeApp(props: {
               >
                 <If when={page() === "machines"}>
                   <MachinesPage
-                    machines={[
-                      {
-                        id: state().nodeId,
-                        name: state().nodeName,
-                        os: state().nodeOS,
-                        connection: nodeConnection(state()),
-                      },
-                    ]}
-                    onMachine={() => showPage("machine")}
+                    machines={networkMachines()}
+                    ownId={ownMachineId()}
+                    onMachine={openMachine}
                   />
                 </If>
                 <If when={page() === "network-settings" || page() === "pair-device"}>

@@ -30,13 +30,22 @@ export function areaRows(sections: AreaSection[]): AppAreaSection[] {
   }));
 }
 
+export type AreaMachine = {
+  id: string;
+  name: string;
+  os?: string;
+};
+
 export function areaNavigation(props: {
   page: Page;
   networkPage: NetworkPage;
+  nodeId: string;
   nodeName: string;
   nodeOS?: string;
+  machines?: readonly AreaMachine[];
   archivedCount?: number;
   onPage: (page: Exclude<Page, "new">) => void;
+  onMachine: (id: string) => void;
   onNetwork: (page: NetworkPage) => void;
 }): { title: string; sections: AreaSection[] } | undefined {
   const settings =
@@ -105,7 +114,16 @@ export function areaNavigation(props: {
     ["machines", "machine", "network", "devices", "pair-device", "network-settings"].includes(
       props.page,
     )
-  )
+  ) {
+    const machines: readonly AreaMachine[] = props.machines?.length
+      ? props.machines
+      : props.nodeId || props.nodeName
+        ? [{ id: props.nodeId, name: props.nodeName, os: props.nodeOS }]
+        : [];
+    const onMachinePage =
+      props.page === "machine" ||
+      (props.page === "network-settings" &&
+        ["lan", "https", "password"].includes(props.networkPage));
     return {
       title: "Network",
       sections: [
@@ -122,16 +140,15 @@ export function areaNavigation(props: {
         {
           label: "Machines",
           items: [
-            {
-              id: "machine",
-              label: props.nodeName,
-              icon: props.nodeOS === "macos" || props.nodeOS === "ios" ? "Apple" : "Computer",
-              current:
-                props.page === "machine" ||
-                (props.page === "network-settings" &&
-                  ["lan", "https", "password"].includes(props.networkPage)),
-              onSelect: () => props.onPage("machine"),
-            },
+            ...machines.map((machine) => ({
+              id: `machine:${machine.id}`,
+              label: machine.name || machine.id,
+              icon: (machine.os === "macos" || machine.os === "ios"
+                ? "Apple"
+                : "Computer") as AppAreaItem["icon"],
+              current: onMachinePage && machine.id === props.nodeId,
+              onSelect: () => props.onMachine(machine.id),
+            })),
             {
               id: "add",
               label: "Add a machine",
@@ -157,5 +174,6 @@ export function areaNavigation(props: {
         },
       ],
     };
+  }
   return undefined;
 }
