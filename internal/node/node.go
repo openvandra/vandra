@@ -54,6 +54,8 @@ type Config struct {
 	// AdmissionPlugins declares external admission verifier commands.
 	AdmissionPlugins []AdmissionPlugin
 	RouterPlugins    []RouterPlugin
+	// ProviderPlugin configures the exclusive external provider/1 plugin.
+	ProviderPlugin *app.ProviderPluginConfig
 	// Dir holds the Node's identity, paired devices and state.
 	Dir string
 	// Scratch holds the directories of sessions in no project, by day;
@@ -295,6 +297,9 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		application.Home = filepath.Clean(home)
+	}
+	if !cfg.Witness && cfg.ProviderPlugin != nil {
+		application.ProviderPlugin = cfg.ProviderPlugin
 	}
 
 	exe, err := os.Executable()

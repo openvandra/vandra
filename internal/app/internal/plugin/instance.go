@@ -23,6 +23,9 @@ type Instance struct {
 	EnabledAfter map[string]uint64 `json:"enabled_after,omitempty"`
 	// Permissions are what its manifest asks for: no grant is wider.
 	Permissions []Request `json:"permissions,omitempty"`
+	// ContributionKind records the primary kind for non-shipped instances so
+	// exclusive slot checks (e.g. provider_plane) work without a shipped manifest.
+	ContributionKind Kind `json:"kind,omitempty"`
 
 	// revision is the entry's revision as read.
 	revision registrar.Revision

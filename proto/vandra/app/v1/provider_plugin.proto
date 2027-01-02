@@ -1,0 +1,98 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/openvandra/vandra/internal/apppb";
+
+// ProviderExposure describes how a provider hosted by a provider/1 plugin on
+// an egress Node is exposed to other Nodes in the Network. Secrets and OAuth
+// credentials never leave the hosting egress Node.
+enum ProviderExposure {
+  PROVIDER_EXPOSURE_UNSPECIFIED = 0;
+  // Visible and usable only on the hosting Node.
+  PROVIDER_EXPOSURE_LOCAL_ONLY = 1;
+  // Visible across the Network; remote Nodes tunnel model HTTP traffic to the
+  // hosting egress Node over Keywire E2E (provider.proxy).
+  PROVIDER_EXPOSURE_NETWORK_VIA_EXIT = 2;
+  // Visible across the Network; only Nodes listed in allowed_nodes may tunnel
+  // model HTTP traffic through the hosting egress Node.
+  PROVIDER_EXPOSURE_RESTRICTED = 3;
+  // Visible across the Network; both the native agent engine (pinned_agent)
+  // and the model/provider are locked to the hosting egress Node. Direct HTTP
+  // proxy forwarding (provider.proxy) from remote Nodes is refused; permitted
+  // Nodes route through Vandra's Engine Bridge (bridge.turn) on the egress Node.
+  PROVIDER_EXPOSURE_AGENT_PINNED_EXIT = 4;
+}
+
+// RemoteProviderEntry is a sanitized, secret-free directory entry for a
+// provider hosted on an egress Node.
+message RemoteProviderEntry {
+  string id = 1;
+  string name = 2;
+  // egress_node is the hosting Node's ID string.
+  string egress_node = 3;
+  // plugin_id is the provider/1 plugin instance serving this entry on egress_node.
+  string plugin_id = 4;
+  repeated string dialects = 5;
+  repeated string models = 6;
+  ProviderExposure exposure = 7;
+  // allowed_nodes restricts access for RESTRICTED or AGENT_PINNED_EXIT entries.
+  repeated string allowed_nodes = 8;
+  // pinned_agent names the native agent engine (e.g. "claude" or "codex")
+  // co-pinned to egress_node when exposure is AGENT_PINNED_EXIT.
+  string pinned_agent = 9;
+  bool online = 10;
+  bool available_here = 11;
+  string unavailable_reason = 12;
+  int64 updated_ms = 13;
+}
+
+// ListProviderPluginCatalog queries a Node's sanitized provider plugin directory ("provider.pluginCatalog").
+message ListProviderPluginCatalog {}
+
+// ProviderPluginCatalog is a Node's sanitized, secret-free provider directory.
+message ProviderPluginCatalog {
+  string node_id = 1;
+  string plugin_id = 2;
+  repeated RemoteProviderEntry providers = 3;
+  int64 updated_ms = 4;
+}
+
+// ProviderPluginChanged notifies peer Nodes to refresh this Node's catalog ("provider.pluginChanged").
+message ProviderPluginChanged {}
+
+// ListProviderDirectory queries the merged Network-wide provider directory.
+message ListProviderDirectory {}
+
+// ProviderDirectory is the merged Network-wide sanitized provider directory.
+message ProviderDirectory {
+  repeated RemoteProviderEntry providers = 1;
+}
+
+// ProviderProxyOpen is the initial payload of the Keywire E2E channel
+// "provider.proxy", forwarding one HTTP request to a pinned-egress provider.
+message ProviderProxyOpen {
+  string provider_id = 1;
+  string method = 2;
+  string path = 3;
+  string query = 4;
+  map<string, string> headers = 5;
+}
+
+// ProviderProxyResponseHead carries the HTTP response status and headers
+// returned from the egress Node before streaming response body chunks.
+message ProviderProxyResponseHead {
+  int32 status = 1;
+  map<string, string> headers = 2;
+}
+
+// ProviderProxyFrame carries a request body chunk, response header, response
+// body chunk, end-of-stream marker, or error over the "provider.proxy" channel.
+message ProviderProxyFrame {
+  oneof kind {
+    ProviderProxyResponseHead head = 1;
+    bytes chunk = 2;
+    bool done = 3;
+    string error = 4;
+  }
+}

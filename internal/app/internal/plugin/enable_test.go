@@ -110,3 +110,20 @@ func TestAutoCompactPreservesDisableOnRename(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExclusiveProviderPlaneRejectsSecondEnabledInstance(t *testing.T) {
+	w := newWorld(t)
+	w.commitInstance(Instance{ID: "provider-a", Generation: NewGeneration(), ContributionKind: KindProviderPlane})
+	w.commitInstance(Instance{ID: "provider-b", Generation: NewGeneration(), ContributionKind: KindProviderPlane, Disabled: true})
+
+	if _, err := w.grants.Enable(w.ctx, "provider-b", dev(w.cli)); !errors.Is(err, ErrExclusiveConflict) {
+		t.Fatalf("Enable(provider-b) while provider-a active = %v, want ErrExclusiveConflict", err)
+	}
+	// Disabling provider-a frees the exclusive slot so provider-b can be enabled.
+	if _, _, err := w.grants.Disable(w.ctx, "provider-a", dev(w.cli)); err != nil {
+		t.Fatalf("Disable(provider-a): %v", err)
+	}
+	if _, err := w.grants.Enable(w.ctx, "provider-b", dev(w.cli)); err != nil {
+		t.Fatalf("Enable(provider-b) after provider-a disabled: %v", err)
+	}
+}

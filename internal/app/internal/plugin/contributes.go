@@ -21,6 +21,7 @@ const (
 	KindViews         Kind = "views"
 	KindEvents        Kind = "events"
 	KindConsensus     Kind = "consensus"
+	KindProviderPlane Kind = "provider_plane"
 )
 
 // Bounds on what one manifest contributes.
@@ -57,13 +58,24 @@ var listKinds = map[Kind]struct {
 // singleKinds are the kinds declared as one object.
 var singleKinds = map[Kind]bool{
 	KindCompactPolicy: true, KindAgent: true, KindRouter: true, KindAdmission: true,
-	KindApprovals: true, KindNoticePolicy: true, KindConsensus: true,
+	KindApprovals: true, KindNoticePolicy: true, KindConsensus: true, KindProviderPlane: true,
 }
+
+// exclusiveKinds are singleton slots: at most one instance contributing that
+// kind may be enabled at a time.
+var exclusiveKinds = map[Kind]bool{
+	KindProviderPlane: true,
+}
+
+// IsExclusiveKind reports whether at most one plugin of kind k may be enabled
+// simultaneously.
+func IsExclusiveKind(k Kind) bool { return exclusiveKinds[k] }
 
 // legacyKind is the one kind each legacy driver contributes.
 var legacyKind = map[Driver]Kind{
 	DriverAgent: KindAgent, DriverACP: KindAgent,
 	DriverRouter: KindRouter, DriverAdmission: KindAdmission,
+	DriverProvider: KindProviderPlane,
 }
 
 func checkContributes(c Contributes, driver Driver, id string) error {

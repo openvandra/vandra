@@ -472,6 +472,9 @@ func runNode(args []string) error {
 			return err
 		}
 		cfg.RouterPlugins, cfg.AdmissionPlugins = o.routerPlugins, o.admissionPlugins
+		if !witness {
+			cfg.ProviderPlugin = o.providerPlugin
+		}
 		return updatedExit(ctx, node.Run(ctx, cfg))
 	})
 }

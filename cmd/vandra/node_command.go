@@ -22,6 +22,7 @@ type nodeCommand struct {
 	relayURLs        *[]string
 	routerPlugins    []node.RouterPlugin
 	admissionPlugins []node.AdmissionPlugin
+	providerPlugin   *app.ProviderPluginConfig
 }
 
 // parseNode reads and checks the options of `vandra node`, and does
@@ -41,12 +42,35 @@ func parseNode(args []string, handling flag.ErrorHandling) (*nodeCommand, error)
 	fl.Var(admissions, "admission-plugin", "an admission plugin command, as id=command (repeatable)")
 	fl.Var(o.plugins, "plugin", "an external agent plugin to offer, as id=command (repeatable)")
 	fl.Var(o.acps, "acp", "an agent speaking the Agent Client Protocol to offer, as id=command (repeatable)")
+	providerPlugins := new(stringFlags)
+	fl.Var(providerPlugins, "provider-plugin", "an exclusive provider/1 plugin command, as id=command (at most one)")
+	providerProxyAddr := fl.String("provider-proxy-addr", "", "optional loopback host:port override for the local provider proxy")
 	o.invite = fl.Bool("invite", true, "print a pairing link at startup")
 	o.witness = fl.Bool("witness", false, "run only for the Network's consensus group: no sessions, agents, Exit or plugins")
 	o.log = fl.String("log", "", "write the log to this file, kept to a bounded size, instead of stderr")
 	o.tethered = fl.Bool("stdin-tether", false, "stop when standard input closes, as when the app that started the Node exits, or says \"stop\"")
 	if err := fl.Parse(args); err != nil {
 		return nil, err
+	}
+	if addr := strings.TrimSpace(*providerProxyAddr); addr != "" {
+		if err := app.ValidateProviderProxyAddr(addr); err != nil {
+			return nil, err
+		}
+	}
+	if len(*providerPlugins) > 1 {
+		return nil, fmt.Errorf("at most one --provider-plugin may be configured (exclusive provider_plane slot)")
+	}
+	if len(*providerPlugins) == 1 {
+		id, command, ok := strings.Cut((*providerPlugins)[0], "=")
+		argv := strings.Fields(command)
+		if !ok || id == "" || len(argv) == 0 {
+			return nil, fmt.Errorf("invalid provider plugin %q", (*providerPlugins)[0])
+		}
+		o.providerPlugin = &app.ProviderPluginConfig{
+			ID:        id,
+			Argv:      argv,
+			ProxyAddr: strings.TrimSpace(*providerProxyAddr),
+		}
 	}
 	if *o.witness {
 		if err := witnessOnly(fl); err != nil {

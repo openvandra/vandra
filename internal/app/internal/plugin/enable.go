@@ -20,6 +20,10 @@ var ErrDisableUnkept = errors.New("plugin: disabled in memory only; the disable 
 // ErrDisabled reports a disabled instance.
 var ErrDisabled = errors.New("plugin: instance disabled")
 
+// ErrExclusiveConflict reports that enabling an instance would conflict with
+// another already-enabled instance occupying the same exclusive slot.
+var ErrExclusiveConflict = errors.New("plugin: another enabled instance already holds this exclusive slot")
+
 // Instances answers the instances the document holds, removed ones
 // included, in id order.
 func Instances(ctx context.Context, r registrar.Registrar) ([]Instance, error) {
@@ -148,6 +152,23 @@ func (g *Grants) Enable(ctx context.Context, id string, by Caller) ([]Record, er
 	rec.Generation = in.Generation
 	if err != nil {
 		return refuse(err)
+	}
+	if kind := in.Kind(); IsExclusiveKind(kind) {
+		all, err := Instances(ctx, g.Registrar)
+		if err != nil {
+			return refuse(err)
+		}
+		for _, other := range all {
+			if other.ID == id || other.Removed || other.Disabled || other.Kind() != kind {
+				continue
+			}
+			g.mu.Lock()
+			otherDisabledHere := g.disabledHere(other)
+			g.mu.Unlock()
+			if !otherDisabledHere {
+				return refuse(ErrExclusiveConflict)
+			}
+		}
 	}
 	if g.Authority != nil {
 		in.EnabledAfter, err = g.Authority.DisableCoverage(id, in.Generation.String(), in.revision)
@@ -280,9 +301,12 @@ func (g *Grants) setDisabled(ctx context.Context, id string, disabled bool) (Ins
 	return Instance{}, err
 }
 
-// Kind answers what an instance contributes, by its shipped manifest;
-// "" if it is not shipped.
+// Kind answers what an instance contributes, by its recorded kind or shipped
+// manifest; "" if neither is set.
 func (in Instance) Kind() Kind {
+	if in.ContributionKind != "" {
+		return in.ContributionKind
+	}
 	return in.Manifest().Kind()
 }
 
@@ -290,7 +314,7 @@ func (m *Manifest) Kind() Kind {
 	if m == nil {
 		return ""
 	}
-	for _, k := range []Kind{KindAgent, KindRouter, KindCompactPolicy, KindAdmission, KindApprovals, KindNoticePolicy, KindConsensus} {
+	for _, k := range []Kind{KindAgent, KindRouter, KindCompactPolicy, KindAdmission, KindApprovals, KindNoticePolicy, KindConsensus, KindProviderPlane} {
 		if _, ok := m.Contributes[k]; ok {
 			return k
 		}

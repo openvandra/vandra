@@ -362,6 +362,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 		dirsQuery, worktreesQuery, branchQuery,
 		enginesQuery, providerModelsQuery, providerCatalogQuery, providerResolveQuery,
 		"provider.cleanup", stampsQuery, pullQuery, changedQuery,
+		providerPluginCatalogQuery, providerPluginChangedQuery, providerDirectoryQuery,
 		sharedRelaysQuery, relaysChangedQuery, sharedVoiceQuery, voiceChangedQuery,
 		sharedDefaultsQuery, defaultsChangedQuery, sharedRouterQuery, routerChangedQuery,
 		sharedAntigravityQuery, antigravityChangedQuery,
@@ -376,7 +377,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 	}
 
 	// 6. EVERY channel is refused to MANAGE guest!
-	for _, name := range []string{browserViewChannel, "terminal.view", commandOutputChannel, voiceDictateChannel, "agent.signIn", "provider.signIn", bridgeChannel, resumeChannel} {
+	for _, name := range []string{browserViewChannel, "terminal.view", commandOutputChannel, voiceDictateChannel, "agent.signIn", "provider.signIn", bridgeChannel, resumeChannel, providerProxyChannel} {
 		ch, err := manageCl.OpenChannel(ctx, name, nil)
 		if err == nil {
 			_, err = ch.Recv(ctx)

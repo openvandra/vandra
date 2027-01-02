@@ -16,6 +16,7 @@ import "vandra/app/v1/exit.proto";
 import "vandra/app/v1/limits.proto";
 import "vandra/app/v1/plugin.proto";
 import "vandra/app/v1/prompts.proto";
+import "vandra/app/v1/provider_plugin.proto";
 import "vandra/app/v1/provider_sync.proto";
 import "vandra/app/v1/relay_sync.proto";
 import "vandra/app/v1/router.proto";
@@ -3134,6 +3135,51 @@ service Vandra {
       callers: CALLER_KIND_NODE
       description:
         "Has this Node delete a provider that moved to the asking Node."
+    };
+  }
+
+  rpc ProviderPluginCatalog(.vandra.app.v1.ListProviderPluginCatalog) returns (.vandra.app.v1.ProviderPluginCatalog) {
+    option (method) = {
+      name: "provider.pluginCatalog"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node this Node's sanitized provider plugin directory, "
+        "without secrets or credentials."
+    };
+  }
+
+  rpc ProviderPluginChanged(.vandra.app.v1.ProviderPluginChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "provider.pluginChanged"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node that the asking Node's provider plugin directory changed."
+    };
+  }
+
+  rpc ProviderDirectory(.vandra.app.v1.ListProviderDirectory) returns (.vandra.app.v1.ProviderDirectory) {
+    option (method) = {
+      name: "provider.directory"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_NODE
+      description:
+        "Lists the Network-wide sanitized provider directory across local and "
+        "remote egress Nodes, including online state and access availability."
+    };
+  }
+
+  rpc ProviderProxy(.vandra.app.v1.ProviderProxyOpen) returns (stream .vandra.app.v1.ProviderProxyFrame) {
+    option (method) = {
+      name: "provider.proxy"
+      kind: METHOD_KIND_CHANNEL
+      callers: CALLER_KIND_NODE
+      frames: "vandra.app.v1.ProviderProxyFrame"
+      description:
+        "Tunnels one HTTP model request to a pinned-egress provider hosted on "
+        "this Node over an end-to-end encrypted Keywire channel."
     };
   }
 
