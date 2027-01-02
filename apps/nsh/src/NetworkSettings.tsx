@@ -18,6 +18,7 @@ export function NetworkSettings(props: {
   state: Snapshot;
   page: NetworkPage;
   offeredRelay?: string;
+  inlinePairings?: boolean;
   onOfferRead?: () => void;
   onBack?: () => void;
 }) {
@@ -138,7 +139,7 @@ export function NetworkSettings(props: {
           now={now()}
           error={held().error}
           arrivals={props.state.devices.filter((device) => !arrived.has(device.key))}
-          pairings={held().pairings}
+          pairings={props.inlinePairings === false ? [] : held().pairings}
           pairingStates={
             new Map(
               [...held().commands].map(([id, command]) => [

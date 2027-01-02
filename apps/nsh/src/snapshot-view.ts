@@ -56,6 +56,8 @@ const fields: Record<keyof Snapshot, true> = {
   relays: true,
   topology: true,
   connections: true,
+  pairings: true,
+  pairingCommands: true,
   installations: true,
   networkName: true,
   ownKey: true,

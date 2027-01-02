@@ -179,6 +179,7 @@ import type {
   TranscriptImageDownload,
 } from "./views/OpenTranscriptImage.ts";
 import { OwnConfigurations } from "./views/OwnConfigurations.tsx";
+import { PairingApproval } from "./views/PairingApproval.tsx";
 import type { ProjectRestoreFailure } from "./views/PastList.tsx";
 import { projectDetail } from "./views/ProjectDetail.tsx";
 import { ProviderEditor } from "./views/ProviderEditor.tsx";
@@ -2808,6 +2809,15 @@ export function NativeApp(props: {
                 onClose={() => sharingConversation.set(false)}
               />
             </If>
+            <PairingApproval
+              pairings={state().pairings}
+              commands={state().pairingCommands}
+              multi={state().topology.length > 1}
+              onAnswer={(nodeId, id, allow) => props.client.answerPairing(nodeId, id, allow)}
+              onStop={(nodeId, id) => props.client.stopPairing(nodeId, id)}
+              onCheck={(nodeId, id) => props.client.checkPairing(nodeId, id)}
+              onDismiss={(nodeId, id) => props.client.abandonPairing(nodeId, id)}
+            />
             <FieldDialog
               open={!!renaming()}
               onOpenChange={({ open }) => {
@@ -3289,6 +3299,7 @@ export function NativeApp(props: {
                 <If when={page() === "network-settings" || page() === "pair-device"}>
                   <NetworkSettings
                     offeredRelay={offeredRelay()}
+                    inlinePairings={false}
                     onOfferRead={() => offeredRelay.set(undefined)}
                     onBack={() => showPage("network")}
                     client={props.client}

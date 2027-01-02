@@ -31,9 +31,13 @@ import {
   listDirectories,
   listProviderCatalog,
   listProviderModels,
+  mergeRows,
+  type NodeRow,
+  type NodeRows,
   openDictation,
   openTerminal,
   type openWorkspaceTerminal,
+  type Pairing,
   PRICES,
   type Prices,
   type Project,
@@ -56,6 +60,7 @@ import {
   type SessionUsage,
   saveChildDefaults,
   saveVoice,
+  scopedId,
   setProjectChildDefaults,
   setRouter,
   signInProvider,
@@ -85,6 +90,7 @@ import { type DecodedRows, Decoding } from "./decoding.ts";
 import {
   type CommandActionMap,
   CommandTracker,
+  DecisionCommands,
   type DeviceCommand,
   type DeviceOperation,
   type TrackedCommand,
@@ -261,6 +267,8 @@ export interface Snapshot {
   relays: string[];
   topology: TopologyMachine[];
   connections: ReadonlyMap<string, readonly Connection[]>;
+  pairings: NodeRow<Pairing>[];
+  pairingCommands: ReadonlyMap<string, TrackedCommand<"allow" | "deny">>;
   installations: ReadonlyMap<string, AgentInstallations>;
   networkName: string;
   ownKey: string;
@@ -466,6 +474,8 @@ export class NativeClient {
     relays: [],
     topology: [],
     connections: new Map(),
+    pairings: [],
+    pairingCommands: new Map(),
     installations: new Map(),
     networkName: "",
     ownKey: "",
@@ -494,6 +504,7 @@ export class NativeClient {
   #left?: NetworkStore;
   #device?: KeptDevice;
   #commandsByNode = new Map<string, ReturnType<typeof nodeCommands>>();
+  #pairingCommands = new DecisionCommands(() => this.#publishPairingCommands());
   #commands(node: string) {
     let current = this.#commandsByNode.get(node);
     if (!current) {
@@ -531,6 +542,7 @@ export class NativeClient {
     this.accountSwitches.prune(() => false);
     for (const commands of this.#commandsByNode.values()) commands.clearRecoveries();
     this.#commandsByNode.clear();
+    this.#pairingCommands.clear();
     this.projectSettings.forgetNode();
   }
   #hours?: DecodedRows<HourUsage>;
@@ -1552,6 +1564,48 @@ export class NativeClient {
     return out;
   }
 
+  #projectPairings(): NodeRow<Pairing>[] {
+    const network = this.#network;
+    if (!network) return [];
+    const sources: NodeRows<Pairing>[] = [];
+    for (const key of network.nodeKeys) {
+      const node = network.node(key);
+      if (!node || node.closed || !node.pairings.list.length) continue;
+      sources.push({
+        node: {
+          key: node.key,
+          name: node.connection.name || node.key.slice(0, 12),
+          os: node.connection.os,
+        },
+        rows: node.pairings.list,
+      });
+    }
+    return mergeRows(sources).sort((a, b) =>
+      a.row.startedMs < b.row.startedMs
+        ? -1
+        : a.row.startedMs > b.row.startedMs
+          ? 1
+          : a.id.localeCompare(b.id),
+    );
+  }
+
+  #projectPairingCommands(): ReadonlyMap<string, TrackedCommand<"allow" | "deny">> {
+    const network = this.#network;
+    const out = new Map<string, TrackedCommand<"allow" | "deny">>();
+    if (!network) return out;
+    for (const key of network.nodeKeys) {
+      for (const [id, command] of this.#pairingCommands.snapshot(key)) {
+        out.set(scopedId(key, id), command);
+      }
+    }
+    return out;
+  }
+
+  #publishPairingCommands() {
+    if (!this.#network) return;
+    this.#update({ pairingCommands: this.#projectPairingCommands() });
+  }
+
   #projectActiveCollection(node: NodeStore, kind: string): Partial<Snapshot> {
     const col = node.activeCollections;
     if (!col) return {};
@@ -1644,6 +1698,8 @@ export class NativeClient {
         sidebarNodes: this.#projectSidebarNodes(),
         topology: this.#projectTopology(),
         connections: this.#projectConnections(),
+        pairings: this.#projectPairings(),
+        pairingCommands: this.#projectPairingCommands(),
       };
     }
     const col = node.activeCollections;
@@ -1706,6 +1762,8 @@ export class NativeClient {
       sidebarNodes: this.#projectSidebarNodes(),
       topology: this.#projectTopology(),
       connections: this.#projectConnections(),
+      pairings: this.#projectPairings(),
+      pairingCommands: this.#projectPairingCommands(),
     };
   }
 
@@ -1789,6 +1847,10 @@ export class NativeClient {
         const activeId = network.activeNodeId;
         if (kind === "connections") {
           this.#update({ connections: this.#projectConnections() });
+          return;
+        }
+        if (kind === "pairings") {
+          this.#update({ pairings: this.#projectPairings() });
           return;
         }
         if (node[kind].closed) {
@@ -2010,6 +2072,7 @@ export class NativeClient {
         if (!initialFallback) {
           this.sidebarSeen.pruneNodes(networkId, presentKeys);
           this.networkSettings.pruneNodes(presentKeys);
+          this.#pairingCommands.pruneNodes(presentKeys);
           this.exits.pruneNodes(presentKeys);
           this.sharing.pruneNodes(presentKeys);
         }
@@ -2091,6 +2154,8 @@ export class NativeClient {
           sidebarNodes: this.#projectSidebarNodes(),
           topology: this.#projectTopology(),
           connections: this.#projectConnections(),
+          pairings: this.#projectPairings(),
+          pairingCommands: this.#projectPairingCommands(),
         });
       });
       if (moved && this.#wantsUsage) this.watchUsage(true);
@@ -2170,6 +2235,43 @@ export class NativeClient {
     const entry = this.#network?.node(nodeId);
     if (!entry || entry.closed) return undefined;
     return entry.remote;
+  }
+
+  #pairingRemote(nodeId: string): Remote {
+    const network = this.#network;
+    const node = network && !network.closed ? network.node(nodeId) : undefined;
+    if (!node || node.closed || !node.inRoster) {
+      throw new Error("This Node is no longer in the Network.");
+    }
+    if (node.remote.state !== "connected") {
+      throw new Error("The Node is disconnected.");
+    }
+    return node.remote;
+  }
+
+  async answerPairing(nodeId: string, id: string, allow: boolean): Promise<void> {
+    const remote = this.#pairingRemote(nodeId);
+    return this.#pairingCommands.decide(
+      nodeId,
+      id,
+      allow,
+      (signal) => new AppCommands(withSignal(remote, signal)).answerPairing(id, allow),
+      remote,
+      () => this.answerPairing(nodeId, id, allow),
+    );
+  }
+
+  stopPairing(nodeId: string, id: string): void {
+    this.#pairingCommands.stopWaiting(nodeId, id, "allow");
+    this.#pairingCommands.stopWaiting(nodeId, id, "deny");
+  }
+
+  async checkPairing(nodeId: string, id: string): Promise<void> {
+    return this.#pairingCommands.check(nodeId, id, this.#pairingRemote(nodeId));
+  }
+
+  abandonPairing(nodeId: string, id: string): void {
+    this.#pairingCommands.abandon(nodeId, id);
   }
 
   async selectNode(key: string, sessionId?: string): Promise<void> {
@@ -2438,6 +2540,8 @@ export class NativeClient {
       relays: [],
       topology: [],
       connections: new Map(),
+      pairings: [],
+      pairingCommands: new Map(),
       installations: new Map(),
       networkName: "",
       ownKey: "",
