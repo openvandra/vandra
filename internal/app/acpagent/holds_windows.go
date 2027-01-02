@@ -37,6 +37,8 @@ func (a *Agent) prepareTurn(*proc, string, turnInfo) {}
 
 func (a *Agent) setTurnPromptID(*proc, string, int64) {}
 
+func (a *Agent) setTurnStartOffset(*proc, string, int64) {}
+
 func (a *Agent) updateTurnLevel(*proc, string, string) {}
 
 func (a *Agent) finishTurn(*proc, string) {}

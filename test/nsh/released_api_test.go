@@ -113,6 +113,11 @@ func TestNshSendsOnlyWhatReleasedNodesServe(t *testing.T) {
 		const file = "packages/app/src/plugins.ts"
 		sources[file] = strings.Replace(sources[file], "return command(client, API.pluginConfigure, req);", "", 1)
 	}
+	if methods["sessionDismissTurn"] == (sent{kind: "command", name: "session.dismissTurn"}) &&
+		guardedDismissTurn(sources, string(guard)) {
+		const file = "packages/app/src/index.ts"
+		sources[file] = strings.Replace(sources[file], "return this.#send(API.sessionDismissTurn, { sessionId, turn, expectedLastTurn });", "", 1)
+	}
 	accountSignIn := sent{file: "packages/app/src/agents.ts", kind: "channel", name: "provider.signIn"}
 	guardedSignIn := guardedProviderSignIn(sources, string(guard))
 	all, unread := names(sources, methods)
@@ -196,6 +201,27 @@ func guardedPluginConfigure(sources map[string]string, guard string) bool {
 		strings.Count(settings, ".plugins.configure(") == 1 &&
 		strings.Contains(settings, `pluginConfigureWritesStatus(writes("configure")) === "needs-update"`) &&
 		strings.Contains(settings, "configureNeedsUpdate={configureNeedsUpdate()}")
+}
+
+// Older Nodes lack session.dismissTurn. Only the guarded conversation flow may use it.
+func guardedDismissTurn(sources map[string]string, guard string) bool {
+	const wrapper = "packages/app/src/index.ts"
+	const client = "apps/nsh/src/client/client.ts"
+	const view = "apps/nsh/src/Conversation.tsx"
+	for file, src := range sources {
+		if strings.HasPrefix(file, "apps/nsh/") && file != client && file != view && strings.Contains(withoutComments(src), "dismissTurn") {
+			return false
+		}
+	}
+	guard = withoutComments(guard)
+	clientSrc := withoutComments(sources[client])
+	viewSrc := withoutComments(sources[view])
+	return strings.Count(sources[wrapper], "API.sessionDismissTurn") == 1 &&
+		strings.Count(guard, "API.sessionDismissTurn") == 1 && strings.Contains(guard, "op(API.sessionDismissTurn, {") &&
+		strings.Contains(clientSrc, "guardWrites(remote);") &&
+		strings.Contains(clientSrc, "new AppCommands(withSignal(locked.remote, sig)).dismissTurn(") &&
+		strings.Contains(viewSrc, `props.client.wantWrites("failed-turn", rawFailedActions().size > 0)`) &&
+		strings.Contains(viewSrc, `props.client.writesFor(["session.dismissTurn"]) === "allowed"`)
 }
 
 // A scan that misses a sender would pass whatever it sends.

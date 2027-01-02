@@ -561,6 +561,34 @@ func TestFakeChildEnvSetsFastRaceExitWithoutDuplicates(t *testing.T) {
 	}
 }
 
+func TestZeroOutputPromptFailureLeavesTranscriptUnwritten(t *testing.T) {
+	a := fake(t, fakeacp.Options{})
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+
+	// First turn fails in session/prompt before producing any update: nothing
+	// is written to the transcript so the Node keeps the turn unrecorded.
+	out := &output{}
+	err := a.Turn(ctx(t), s, app.Prompt{Text: "fail model unavailable"}, out)
+	if err == nil || !strings.Contains(err.Error(), "model unavailable") {
+		t.Fatalf("expected model unavailable error, got %v", err)
+	}
+	s.Native = out.bound
+	if _, statErr := os.Stat(a.Transcript(s).Path); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected no transcript file on zero-output failure, got stat err %v", statErr)
+	}
+
+	// A failure after the agent already emitted output still records both the
+	// user prompt and the partial output.
+	err = a.Turn(ctx(t), s, app.Prompt{Text: "fail-after upstream reset"}, &output{})
+	if err == nil || !strings.Contains(err.Error(), "upstream reset") {
+		t.Fatalf("expected upstream reset error, got %v", err)
+	}
+	got := summary(items(t, a, s))
+	if !strings.Contains(got, "user:fail-after upstream reset") || !strings.Contains(got, "agent:Partial") {
+		t.Fatalf("expected user and partial agent output in transcript, got %q", got)
+	}
+}
+
 func TestAllowProviderAndSharedTranscriptDir(t *testing.T) {
 	// Default config rejects sessions carrying a provider.
 	plain := fake(t, fakeacp.Options{})

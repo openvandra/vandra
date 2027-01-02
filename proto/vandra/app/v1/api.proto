@@ -1182,6 +1182,17 @@ service Vandra {
     };
   }
 
+  rpc SessionDismissTurn(.vandra.app.v1.DismissTurn) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.dismissTurn"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Removes a failed, unrecorded turn from an idle session without "
+        "modifying the agent's transcript."
+    };
+  }
+
   rpc SessionRetry(.vandra.app.v1.RetrySession) returns (.google.protobuf.Empty) {
     option (method) = {
       name: "session.retry"

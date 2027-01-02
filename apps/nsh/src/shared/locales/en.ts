@@ -366,6 +366,8 @@ export const en = {
   "messages.messageFrom": "Message from",
   "messages.replyFrom": "Reply from",
   "message.edit": "Edit from here",
+  "message.retry": "Retry",
+  "message.delete": "Delete",
   "plan.title": "Plan",
   "project.add": "Add project",
   "project.addIn": "Add project in {group}",

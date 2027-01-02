@@ -162,7 +162,7 @@ func failureNotice(tx state.Tx, id string, failed int64, head state.LogPage) (st
 	if err != nil {
 		return "", err
 	}
-	if !t.GetUnrecorded() || t.GetCompaction() || t.GetRewound() || t.End == nil ||
+	if !t.GetUnrecorded() || t.GetCompaction() || t.GetRewound() || t.GetDismissed() || t.End == nil ||
 		t.GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED || t.Start != t.GetEnd() {
 		return "", nil
 	}
@@ -191,7 +191,7 @@ func failureNotice(tx state.Tx, id string, failed int64, head state.LogPage) (st
 				return "", err
 			}
 		}
-		if anchor == nil || anchor.Rewound || anchor.End == nil || len(anchor.Epoch) == 0 {
+		if anchor == nil || anchor.Rewound || anchor.Dismissed || anchor.End == nil || len(anchor.Epoch) == 0 {
 			return "This Node's last dispatch failed. Its order relative to the transcript is unknown.", nil
 		}
 	}

@@ -249,6 +249,7 @@ export const SETTING_OPS: ReadonlyMap<string, SettingDependency> = new Map([
   op(API.pluginRestart, { overwrite: false, surfaces: [], queries: [] }),
   op(API.pluginRetry, { overwrite: false, surfaces: [], queries: [] }),
   op(API.pluginOp, { overwrite: false, surfaces: [], queries: [] }),
+  op(API.sessionDismissTurn, { overwrite: false, surfaces: [], queries: [] }),
 ]);
 
 // Explicit read-direction allowlist: fields missing on older published Nodes

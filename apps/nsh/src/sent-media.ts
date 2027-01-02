@@ -33,6 +33,7 @@ function followUps(state: Snapshot, receipts: readonly SentMessage[]) {
     if (
       !targets.has(turn.id) ||
       turn.rewound ||
+      turn.dismissed ||
       turn.start < state.transcriptBase ||
       turn.epoch.length !== state.transcriptEpoch.length ||
       turn.epoch.some((byte, i) => byte !== state.transcriptEpoch[i])
@@ -120,7 +121,7 @@ export function sentMedia(queue: LocalSendQueue, snapshot: () => Snapshot) {
     const rewound = new Set<string>();
     for (const turn of state.turnRecords) {
       if (!turn.sentId || turn.sender !== state.ownKey) continue;
-      if (turn.rewound) {
+      if (turn.rewound || turn.dismissed) {
         rewound.add(turn.sentId);
         continue;
       }
@@ -152,6 +153,7 @@ export function sentMedia(queue: LocalSendQueue, snapshot: () => Snapshot) {
       if (
         turn &&
         (turn.rewound ||
+          turn.dismissed ||
           (!state.catchingUp &&
             turn.startedMs !== 0n &&
             (turn.start < state.transcriptBase ||

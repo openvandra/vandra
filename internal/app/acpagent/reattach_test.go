@@ -462,6 +462,197 @@ func TestATurnThinkingWhileDetachingIsNotStopped(t *testing.T) {
 	}
 }
 
+func TestPlanFirstTurnAcrossDetachDoesNotDuplicatePlan(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	agentDir := t.TempDir()
+	gate := filepath.Join(t.TempDir(), "go")
+	opts := fakeacp.Options{Dir: agentDir}
+
+	a1 := heldAgent(t, pluginDir, holdsDir, opts)
+	out1 := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "plan-gate " + gate}, out1) }()
+
+	waitUntil(t, func() bool {
+		return strings.Contains(summary(liveOf(out1)), "agent:Before")
+	}, "initial plan and streamed output")
+
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("first turn ended with %v, want ErrDetached", err)
+	}
+	a1.Detach()
+	s.Native = out1.bound
+
+	a2 := heldAgent(t, pluginDir, holdsDir, opts)
+	defer a2.Close()
+	reattachErr := make(chan error, 1)
+	go func() { reattachErr <- a2.Reattach(ctx(t), s, &output{}) }()
+
+	waitUntil(t, func() bool {
+		a2.mu.Lock()
+		defer a2.mu.Unlock()
+		return a2.proc != nil
+	}, "reattach to adopt holder")
+
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reattachErr; err != nil {
+		t.Fatalf("reattach: %v", err)
+	}
+	gotItems := items(t, a2, s)
+	plans := 0
+	for _, it := range gotItems {
+		if _, ok := it.Kind.(*apppb.Item_Plan); ok {
+			plans++
+		}
+	}
+	if plans != 1 {
+		t.Fatalf("plan items in transcript = %d, want 1 (summary=%q)", plans, summary(gotItems))
+	}
+	want := "user:plan-gate " + gate + " | agent:Before After | usage"
+	if got := summary(gotItems); got != want {
+		t.Fatalf("transcript = %q, want %q", got, want)
+	}
+}
+
+func TestPluginLossBeforeFirstUpdatePreservesUserPromptOnReattach(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		dropFlushedWrite bool
+	}{
+		{name: "before user write", dropFlushedWrite: true},
+		{name: "after user write before tag sync", dropFlushedWrite: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pluginDir := t.TempDir()
+			holdsDir := shortTempDir(t)
+			agentDir := t.TempDir()
+			gate := filepath.Join(t.TempDir(), "go")
+			opts := fakeacp.Options{Dir: agentDir}
+
+			a1 := heldAgent(t, pluginDir, holdsDir, opts)
+			out1 := &output{}
+			s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+			errc := make(chan error, 1)
+			go func() { errc <- a1.Turn(ctx(t), s, app.Prompt{Text: "before-gate " + gate}, out1) }()
+
+			var p *proc
+			var native string
+			waitUntil(t, func() bool {
+				a1.mu.Lock()
+				defer a1.mu.Unlock()
+				kt, ok := a1.held.active["v1"]
+				if ok && kt.PromptID > 0 && kt.Native != "" && a1.proc != nil {
+					p = a1.proc
+					native = kt.Native
+					return true
+				}
+				return false
+			}, "session/prompt sent before first update")
+
+			if _, err := os.Stat(a1.transcriptPath(native)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("transcript should not exist before first update, err=%v", err)
+			}
+
+			// Detach the underlying holder connection directly so syncTag cannot
+			// record UserWritten/StartOffset, modeling sudden plugin exit.
+			p.p.Detach()
+			if err := <-errc; !errors.Is(err, app.ErrDetached) {
+				t.Fatalf("turn ended with %v, want ErrDetached", err)
+			}
+			if tc.dropFlushedWrite {
+				_ = os.Remove(a1.transcriptPath(native))
+			}
+			s.Native = native
+
+			// Let the held agent emit its reply and finish while no plugin is attached.
+			if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			waitUntil(t, func() bool {
+				b, err := os.ReadFile(filepath.Join(agentDir, "sessions.json"))
+				return err == nil && strings.Contains(string(b), "After")
+			}, "agent finishing while detached")
+
+			a2 := heldAgent(t, pluginDir, holdsDir, opts)
+			defer a2.Close()
+			if err := a2.Reattach(ctx(t), s, &output{}); err != nil {
+				t.Fatalf("reattach: %v", err)
+			}
+			want := "user:before-gate " + gate + " | agent:After | usage"
+			if got := summary(items(t, a2, s)); got != want {
+				t.Fatalf("transcript = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestZeroOutputErrorAfterDetachRemainsUnrecorded(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	agentDir := t.TempDir()
+	gate := filepath.Join(t.TempDir(), "go")
+	opts := fakeacp.Options{Dir: agentDir}
+
+	a1 := heldAgent(t, pluginDir, holdsDir, opts)
+	out1 := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "fail-gate " + gate}, out1) }()
+
+	var native string
+	waitUntil(t, func() bool {
+		a1.mu.Lock()
+		defer a1.mu.Unlock()
+		kt, ok := a1.held.active["v1"]
+		if ok && kt.PromptID > 0 && kt.Native != "" {
+			native = kt.Native
+			return true
+		}
+		return false
+	}, "session/prompt sent before zero-output failure")
+
+	// Graceful detach while waiting for the agent response must not flush the
+	// pending user prompt to the transcript prematurely.
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("first turn ended with %v, want ErrDetached", err)
+	}
+	a1.Detach()
+	if _, err := os.Stat(a1.transcriptPath(native)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("transcript should remain absent after detach before agent output, err=%v", err)
+	}
+	s.Native = native
+
+	// Reattach and release the gate so the agent fails with zero output.
+	a2 := heldAgent(t, pluginDir, holdsDir, opts)
+	defer a2.Close()
+	reattachErr := make(chan error, 1)
+	go func() { reattachErr <- a2.Reattach(ctx(t), s, &output{}) }()
+
+	waitUntil(t, func() bool {
+		a2.mu.Lock()
+		defer a2.mu.Unlock()
+		return a2.proc != nil
+	}, "reattach to adopt holder")
+
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reattachErr; err == nil {
+		t.Fatal("expected zero-output failure after reattach, got nil")
+	}
+	if _, err := os.Stat(a2.transcriptPath(native)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("transcript must remain unrecorded after zero-output failure across detach, err=%v", err)
+	}
+}
+
 func heldAccountAgent(t *testing.T, pluginDir, holdsDir, holdKey, accountID string, o fakeacp.Options) *Agent {
 	t.Helper()
 	t.Setenv("GORACE", withFastRaceExit(os.Getenv("GORACE")))
@@ -1013,4 +1204,23 @@ func TestClaimingATurnWaitsForAnEndingProgram(t *testing.T) {
 	a.closing = nil
 	a.mu.Unlock()
 	close(stopped)
+}
+
+type errWriter struct{ err error }
+
+func (w errWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func TestRecorderPendingUserWriteErrorSkipsCallback(t *testing.T) {
+	rec := newRecorder(nil, errWriter{err: errors.New("disk full")}, nil)
+	called := false
+	rec.setPendingUser(line{Kind: "user", ID: "u1", Text: "hello"}, func() int64 { return 42 }, func(int64) {
+		called = true
+	})
+	rec.flushPendingUser()
+	if called {
+		t.Fatal("onUserWritten must not fire when writing the pending user line fails")
+	}
+	if rec.err == nil {
+		t.Fatal("expected recorder write error recorded")
+	}
 }

@@ -28,7 +28,13 @@ import { cardQueue, cardWrites, hasCardReceipt, sendCardReply } from "./a2ui/sen
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { compactControls } from "./client/device-os.ts";
 import type { PcmCapture } from "./client/dictation.ts";
-import { type EditPoint, editablePoints, editRewound } from "./client/edit.ts";
+import {
+  type EditPoint,
+  editablePoints,
+  editRewound,
+  type FailedMessageAction,
+  failedMessageActions,
+} from "./client/edit.ts";
 import { type Attached, MAX_FILES, OWN_FILES } from "./client/files.ts";
 import {
   canSubmitSessionModelChange,
@@ -160,9 +166,19 @@ export function Conversation(props: {
   const value = () => (activeEdit() ? edited() : draft.value());
   const setValue = (next: ComposerPart[]) => (activeEdit() ? edited : draft.value).set(next);
   const editable = computed(() => editablePoints(props.snapshot));
+  const rawFailedActions = computed(() => failedMessageActions(props.snapshot));
+  const failedActions = computed(() =>
+    props.snapshot.writes !== undefined &&
+    props.client.writesFor(["session.dismissTurn"]) === "allowed"
+      ? rawFailedActions()
+      : new Map<string, FailedMessageAction>(),
+  );
+  const editOp = (point: EditPoint): "rewind" | "dismiss" =>
+    point.kind === "dismiss" ? "dismiss" : "rewind";
   const beginEdit = (id: string) => {
-    if (attaching() || editingBusy() || editing()?.phase === "uncertain") return;
-    const point = editable().get(id);
+    if (attaching() || editingBusy() || opBusy("failed-turn") || editing()?.phase === "uncertain")
+      return;
+    const point: EditPoint | undefined = editable().get(id) ?? failedActions().get(id)?.edit;
     if (!point) return;
     if (queuedEdit()) {
       leaveQueuedEdit(
@@ -178,6 +194,132 @@ export function Conversation(props: {
       phase: "ready",
     });
     error.set("");
+    composerActions?.focus();
+  };
+  const retryFailed = async (id: string) => {
+    if (
+      sendDisabled() ||
+      attaching() ||
+      editingBusy() ||
+      opBusy("failed-turn") ||
+      editing()?.phase === "uncertain"
+    )
+      return;
+    const retry = failedActions().get(id)?.retry;
+    if (!retry) return;
+    const originNetwork = props.snapshot.networkId;
+    const originNode = props.snapshot.nodeId;
+    const originSession = props.snapshot.selected;
+    const originKey = `${originNetwork}/${originNode}/${originSession}`;
+    const owns = localSends.ownership(originNetwork, originNode);
+    const opKey = JSON.stringify([originKey, "failed-turn"]);
+    pendingOps.set(new Set(pendingOps()).add(opKey));
+    editingBusy.set(true);
+    error.set("");
+    unattached.set("");
+    switches.dismiss(originKey);
+    try {
+      await props.client.deleteFailedTurn(retry.target, originNode, originSession);
+    } catch (cause) {
+      if (cause instanceof Uncertain && owns()) {
+        recoverDraft(props.client.drafts, originKey, [{ text: retry.text }]);
+      }
+      if (!disposed && owns() && sameScope(originNetwork, originNode, originSession)) {
+        error.set(
+          cause instanceof Uncertain
+            ? `${t("devices.uncertain")}. ${cause.message}`
+            : String(cause),
+        );
+      }
+      return;
+    } finally {
+      if (!disposed) {
+        const after = new Set(pendingOps());
+        after.delete(opKey);
+        pendingOps.set(after);
+        editingBusy.set(false);
+      }
+    }
+    if (!owns()) return;
+    if (disposed || !sameScope(originNetwork, originNode, originSession)) {
+      recoverDraft(props.client.drafts, originKey, [{ text: retry.text }]);
+      return;
+    }
+    if (editing()?.point.turn === retry.target.turn) leaveEdit("discard");
+    else if (editing()) leaveEdit("keep");
+    localSends.enqueue({
+      network: originNetwork,
+      node: originNode,
+      session: originSession,
+      parts: [{ text: retry.text }],
+      text: retry.text,
+      files: [],
+      attachments: new Map(),
+      steer: false,
+      talk: false,
+      send: (entry: LocalSend, entryOwns: () => boolean) => {
+        const { upload, done } = uploading.start(entry.files, originKey);
+        return props.client
+          .sendTo(
+            entry.session,
+            entry.text,
+            entry.files,
+            entry.steer,
+            entry.node,
+            upload,
+            entry.id,
+            entryOwns,
+          )
+          .finally(done);
+      },
+      onSent: () => askForNotices(),
+    });
+  };
+  const deleteFailed = async (id: string) => {
+    if (
+      !props.snapshot.connected ||
+      attaching() ||
+      editingBusy() ||
+      opBusy("failed-turn") ||
+      editing()?.phase === "uncertain"
+    )
+      return;
+    const target = failedActions().get(id)?.remove;
+    if (!target) return;
+    const originNetwork = props.snapshot.networkId;
+    const originNode = props.snapshot.nodeId;
+    const originSession = props.snapshot.selected;
+    const originKey = `${originNetwork}/${originNode}/${originSession}`;
+    const owns = localSends.ownership(originNetwork, originNode);
+    const opKey = JSON.stringify([originKey, "failed-turn"]);
+    pendingOps.set(new Set(pendingOps()).add(opKey));
+    error.set("");
+    unattached.set("");
+    try {
+      await props.client.deleteFailedTurn(target, originNode, originSession);
+      if (
+        !disposed &&
+        owns() &&
+        sameScope(originNetwork, originNode, originSession) &&
+        editing()?.point.turn === target.turn
+      ) {
+        leaveEdit("discard");
+      }
+    } catch (cause) {
+      if (!disposed && owns() && sameScope(originNetwork, originNode, originSession)) {
+        error.set(
+          cause instanceof Uncertain
+            ? `${t("devices.uncertain")}. ${cause.message}`
+            : String(cause),
+        );
+      }
+    } finally {
+      if (!disposed) {
+        const after = new Set(pendingOps());
+        after.delete(opKey);
+        pendingOps.set(after);
+      }
+    }
   };
   const beginQueuedEdit = (
     id: string,
@@ -230,7 +372,11 @@ export function Conversation(props: {
     const held = editing();
     if (held?.phase === "uncertain" && editRewound(held.point, props.snapshot.turnRecords)) {
       editing.set({ ...held, phase: "rewound" });
-      error.set("The Node confirmed the rewind. Send your edited message when ready.");
+      error.set(
+        held.point.kind === "dismiss"
+          ? "The Node removed the failed message. Send your edited message when ready."
+          : "The Node confirmed the rewind. Send your edited message when ready.",
+      );
     }
   });
   let disposed = false;
@@ -296,10 +442,14 @@ export function Conversation(props: {
   effect(() => {
     props.client.wantWrites("router", routerOpen());
   });
+  effect(() => {
+    props.client.wantWrites("failed-turn", rawFailedActions().size > 0);
+  });
   cleanup(() => {
     disposed = true;
     leaveEdit();
     props.client.wantWrites("router", false);
+    props.client.wantWrites("failed-turn", false);
     files.clear();
   });
   const attaching = signal(false);
@@ -678,12 +828,22 @@ export function Conversation(props: {
     editingBusy.set(true);
     if (held.phase === "ready" || held.phase === "refused") {
       try {
-        await props.client.rewindForEdit(
-          held.point.item,
-          originNode,
-          originSession,
-          attempt.controller.signal,
-        );
+        if (held.point.kind === "dismiss") {
+          await props.client.dismissTurn(
+            held.point.turn,
+            originNode,
+            originSession,
+            attempt.controller.signal,
+            held.point.turn,
+          );
+        } else {
+          await props.client.rewindForEdit(
+            held.point.item,
+            originNode,
+            originSession,
+            attempt.controller.signal,
+          );
+        }
       } catch (cause) {
         if (current()) {
           editing.set({ ...held, phase: cause instanceof Uncertain ? "uncertain" : "refused" });
@@ -863,7 +1023,9 @@ export function Conversation(props: {
     );
   const compact = () =>
     session() ? compactAction(session()!, agent()) : { visible: false, enabled: false };
-  const actionPhase = (op: "compact" | "unqueue" | "edit-queued" | "reorder" | "rewind") => {
+  const actionPhase = (
+    op: "compact" | "unqueue" | "edit-queued" | "reorder" | "rewind" | "dismiss",
+  ) => {
     const byOp = props.snapshot.sessionCommandActions?.get(props.snapshot.selected)?.get(op);
     if (byOp) return byOp.phase;
     const collapsed = props.snapshot.sessionCommands.get(props.snapshot.selected);
@@ -1085,7 +1247,18 @@ export function Conversation(props: {
         loadingHistory={props.snapshot.loadingHistory}
         historyLimited={props.snapshot.historyLimited}
         onLoadEarlier={older}
-        editableIds={[...editable().keys()]}
+        editableIds={[
+          ...new Set([
+            ...editable().keys(),
+            ...[...failedActions().entries()].filter(([, action]) => action.edit).map(([id]) => id),
+          ]),
+        ]}
+        retryableIds={[...failedActions().entries()]
+          .filter(([, action]) => action.retry)
+          .map(([id]) => id)}
+        deletableIds={[...failedActions().entries()]
+          .filter(([, action]) => action.remove)
+          .map(([id]) => id)}
         turnRecords={props.snapshot.turnRecords}
         turnsReady={props.snapshot.turnsReady}
         itemOffsets={props.snapshot.itemOffsets}
@@ -1110,6 +1283,8 @@ export function Conversation(props: {
           );
         }}
         onEdit={beginEdit}
+        onRetry={(id) => void retryFailed(id)}
+        onDelete={(id) => void deleteFailed(id)}
         replyHistoryReady={props.snapshot.replyHistoryReady}
         a2uiQueue={cardQueue(props.snapshot)}
         a2uiReceipts={props.snapshot.sent}
@@ -1148,7 +1323,9 @@ export function Conversation(props: {
               <View class="flex-row items-center gap-2 pb-2">
                 <Text size="sm" tone="muted">
                   {editing()?.phase === "uncertain"
-                    ? "Rewind outcome unconfirmed. Check again or cancel edit."
+                    ? editing()?.point.kind === "dismiss"
+                      ? "Failed message removal unconfirmed. Check again or cancel edit."
+                      : "Rewind outcome unconfirmed. Check again or cancel edit."
                     : "Editing a sent message"}
                 </Text>
                 <If when={editing()?.phase === "uncertain"}>
@@ -1158,16 +1335,20 @@ export function Conversation(props: {
                     disabled={!props.snapshot.connected}
                     onPress={() => {
                       const original = editing();
+                      if (!original) return;
+                      const op = editOp(original.point);
                       void props.client
-                        .checkSessionCommand(props.snapshot.selected, "rewind")
+                        .checkSessionCommand(props.snapshot.selected, op)
                         .then(() => {
                           if (disposed || original !== editing()) return;
-                          const phase = actionPhase("rewind");
+                          const phase = actionPhase(op);
                           const held = editing();
                           if (held && phase === "accepted") {
                             editing.set({ ...held, phase: "rewound" });
                             error.set(
-                              "The Node confirmed the rewind. Send your edited message when ready.",
+                              op === "dismiss"
+                                ? "The Node removed the failed message. Send your edited message when ready."
+                                : "The Node confirmed the rewind. Send your edited message when ready.",
                             );
                           } else if (held && phase === "rejected") {
                             editing.set({ ...held, phase: "refused" });
@@ -1185,8 +1366,12 @@ export function Conversation(props: {
                   testID="edit-cancel"
                   variant="ghost"
                   onPress={() => {
-                    if (editing()?.phase === "uncertain") {
-                      props.client.abandonSessionCommand(props.snapshot.selected, "rewind");
+                    const held = editing();
+                    if (held?.phase === "uncertain") {
+                      props.client.abandonSessionCommand(
+                        props.snapshot.selected,
+                        editOp(held.point),
+                      );
                     }
                     const waiting = editingBusy();
                     leaveEdit(!waiting && editing()?.phase === "ready" ? "discard" : "keep");

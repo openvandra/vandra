@@ -226,6 +226,7 @@ export class Transcript {
         !turn.attachments.length ||
         turn.start < this.#base ||
         turn.rewound ||
+        turn.dismissed ||
         turn.epoch.length !== this.#epoch.length ||
         turn.epoch.some((b, i) => b !== this.#epoch[i])
       )

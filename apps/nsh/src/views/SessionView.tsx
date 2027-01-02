@@ -20,6 +20,8 @@ import {
   type MessageScrollerState,
   Text,
   UserMessage,
+  UserMessageAction,
+  UserMessageFooter,
   UserMessageText,
 } from "agentui/native";
 import { cleanup, computed, effect, signal, View, type ViewRef } from "nsh";
@@ -134,10 +136,14 @@ export function SessionView(props: {
   forkableIds?: readonly string[];
   forkBusy?: (id: string) => boolean;
   onEdit?: (id: string) => void;
+  onRetry?: (id: string) => void;
+  onDelete?: (id: string) => void;
   canOpenMessageParty?: (uri: string) => boolean;
   onOpenMessageParty?: (uri: string) => void;
   onShowLocalPath?: (path: string) => void;
   editableIds?: readonly string[];
+  retryableIds?: readonly string[];
+  deletableIds?: readonly string[];
   turnRecords?: readonly Turn[];
   turnsReady?: boolean;
   itemOffsets?: ReadonlyMap<string, bigint>;
@@ -961,6 +967,16 @@ export function SessionView(props: {
                           ? props.onEdit
                           : undefined
                       }
+                      onRetry={
+                        props.retryableIds?.includes(row().projected!.row.id)
+                          ? props.onRetry
+                          : undefined
+                      }
+                      onDelete={
+                        props.deletableIds?.includes(row().projected!.row.id)
+                          ? props.onDelete
+                          : undefined
+                      }
                       canOpenMessageParty={props.canOpenMessageParty}
                       onOpenMessageParty={props.onOpenMessageParty}
                       onShowLocalPath={props.onShowLocalPath}
@@ -987,6 +1003,37 @@ export function SessionView(props: {
                           />
                           <If when={row().prompt?.prompt.trim()}>
                             <UserMessageText>{row().prompt?.prompt ?? ""}</UserMessageText>
+                          </If>
+                          <If
+                            when={
+                              (props.onRetry && props.retryableIds?.includes(key)) ||
+                              (props.onEdit && props.editableIds?.includes(key)) ||
+                              (props.onDelete && props.deletableIds?.includes(key))
+                            }
+                          >
+                            <UserMessageFooter>
+                              <If when={props.onRetry && props.retryableIds?.includes(key)}>
+                                <UserMessageAction
+                                  label={t("message.retry")}
+                                  icon="Refresh"
+                                  onPress={() => props.onRetry?.(key)}
+                                />
+                              </If>
+                              <If when={props.onEdit && props.editableIds?.includes(key)}>
+                                <UserMessageAction
+                                  label={t("message.edit")}
+                                  icon="PencilEdit01"
+                                  onPress={() => props.onEdit?.(key)}
+                                />
+                              </If>
+                              <If when={props.onDelete && props.deletableIds?.includes(key)}>
+                                <UserMessageAction
+                                  label={t("message.delete")}
+                                  icon="Cancel01"
+                                  onPress={() => props.onDelete?.(key)}
+                                />
+                              </If>
+                            </UserMessageFooter>
                           </If>
                         </UserMessage>
                       }

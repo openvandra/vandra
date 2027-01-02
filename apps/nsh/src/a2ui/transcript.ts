@@ -266,12 +266,12 @@ export function collectA2uiTranscript(
   for (const [index, item] of items.entries()) {
     if (item.kind.case !== "user" || item.kind.value.attachedTo || item.kind.value.steer) continue;
     const turn = options.byItem?.get(item.id) ?? options.liveMatches?.get(item.id);
-    if (turn?.external || turn?.rewound) continue;
+    if (turn?.external || turn?.rewound || turn?.dismissed) continue;
     if (turn) paired.add(turn.id);
     assign(turn?.sentId, item.kind.value.text, index);
   }
   for (const turn of turnRecords) {
-    if (turn.external || turn.rewound || paired.has(turn.id)) continue;
+    if (turn.external || turn.rewound || turn.dismissed || paired.has(turn.id)) continue;
     if (isCardReceipt(turn.sentId)) {
       assign(turn.sentId, turn.prompt, items.length);
       continue;

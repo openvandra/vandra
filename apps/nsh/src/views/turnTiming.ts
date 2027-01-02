@@ -19,6 +19,7 @@ export function turnRecordsForItems(
     .filter(
       (record) =>
         !record.rewound &&
+        !record.dismissed &&
         record.epoch.length === epoch.length &&
         record.epoch.every((byte, index) => byte === epoch[index]),
     )

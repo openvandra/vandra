@@ -1178,6 +1178,9 @@ message Turn {
   // can occupy no projected items at all.
   optional int64 compact_start_byte = 49;
   optional int64 compact_end_byte = 50;
+  // dismissed marks an unrecorded failed turn removed from history without
+  // rewinding the agent's transcript.
+  bool dismissed = 51;
 }
 
 // TokenSender is the token a message was sent with, as it was named when
@@ -2233,6 +2236,23 @@ message RewindSession {
   string at = 2;
   // turn is the id of the turn record the message started, if it has one.
   string turn = 3;
+  // expected_last_turn, when set, guards a delete-via-rewind: the Node
+  // rejects with "conflict" unless expected_last_turn is still the
+  // session's latest active turn, turn is a failed active turn, and no
+  // later active turn is non-failed.
+  string expected_last_turn = 4;
+}
+
+// Command "session.dismissTurn" removes a failed, unrecorded turn from an
+// idle session's history without modifying the agent's native transcript.
+message DismissTurn {
+  string session_id = 1;
+  string turn = 2;
+  // When set (for retrying or editing the latest unrecorded failed turn), the
+  // Node rejects with "conflict" unless turn is still the session's latest
+  // active turn (matching expected_last_turn), no queued or background work is
+  // running, and no external transcript work followed it.
+  string expected_last_turn = 3;
 }
 
 // Command "turn.cancel" ends the running turn.
