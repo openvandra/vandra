@@ -553,9 +553,13 @@ func (a *App) startProviderLoopbackProxy(ctx context.Context, listenAddr, localS
 		switch scope {
 		case "local":
 			// r.URL.Path is already decoded by net/http; never double-unescape.
-			providerID, _, ok := strings.Cut(afterScope, "/")
+			providerID, tail, ok := strings.Cut(afterScope, "/")
 			if !ok || providerID == "" || strings.Contains(providerID, "/") || strings.Contains(providerID, "..") {
 				http.NotFound(w, r)
+				return
+			}
+			if !allowedProxyMethod(r.Method) || !allowedProxyPath("/"+tail) {
+				http.Error(w, "method or path not allowed", http.StatusBadRequest)
 				return
 			}
 			if !a.verifyProviderProxyToken(r, "local", providerID) {
@@ -576,6 +580,10 @@ func (a *App) startProviderLoopbackProxy(ctx context.Context, listenAddr, localS
 			providerID, tail, ok := strings.Cut(afterNode, "/")
 			if !ok || providerID == "" || strings.Contains(providerID, "/") || strings.Contains(providerID, "..") {
 				http.NotFound(w, r)
+				return
+			}
+			if !allowedProxyMethod(r.Method) || !allowedProxyPath("/"+tail) {
+				http.Error(w, "method or path not allowed", http.StatusBadRequest)
 				return
 			}
 			if !a.verifyProviderProxyToken(r, egressNodeID, providerID) {

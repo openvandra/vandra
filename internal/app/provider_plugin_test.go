@@ -204,17 +204,18 @@ func TestProviderPluginMultiNodePinnedEgressAndExposures(t *testing.T) {
 	})
 
 	// Node one runs the provider/1 plugin; Node two has NO provider plugin installed!
+	nodeIdx := 0
 	one, two, oneNodes, _ := newNodeFixtures(t, func(a *App) {
 		a.Secrets = t.TempDir()
 		withBridges(t)(a)
 		c := a.agent("gate").(*caller)
 		a.gens.register(Offered{ID: "claude", Name: "Claude", Agent: dialectOnlyAgent{caller: c, dialects: []string{lMessages}}}, "")
 		a.gens.register(Offered{ID: "codex", Name: "Codex", Agent: dialectOnlyAgent{caller: c, dialects: []string{lResponses}}}, "")
+		if nodeIdx == 0 {
+			a.ProviderPlugin = &ProviderPluginConfig{ID: "egress-plug", Socket: fp.sock}
+		}
+		nodeIdx++
 	})
-	one.app.ProviderPlugin = &ProviderPluginConfig{ID: "egress-plug", Socket: fp.sock}
-	one.app.turns.Go(func() { one.app.runProviderPlane(one.ctx) })
-	// Node two has NO ProviderPlugin, only peer Nodes; its loopback proxy tunnels over Keywire E2E.
-	two.app.turns.Go(func() { two.app.runProviderPlane(two.ctx) })
 
 	// Wait until Node one has loaded its local catalog and Node two has pulled the sanitized directory.
 	one.eventually("node one plugin active", func() bool { return one.app.providerPluginServes("p-net") })
@@ -668,20 +669,22 @@ func TestProviderPluginRealBinaryE2E(t *testing.T) {
 	sockPath := filepath.Join(sockDir, "plugin.sock")
 	dataDir := filepath.Join(sockDir, "data")
 
+	nodeIdx := 0
 	one, two, oneNodes, _ := newNodeFixtures(t, func(a *App) {
 		a.Secrets = t.TempDir()
 		withBridges(t)(a)
 		c := a.agent("gate").(*caller)
 		a.gens.register(Offered{ID: "claude", Name: "Claude", Agent: dialectOnlyAgent{caller: c, dialects: []string{lMessages}}}, "")
+		if nodeIdx == 0 {
+			a.ProviderPlugin = &ProviderPluginConfig{
+				ID:      "real-plugin",
+				Argv:    []string{bin},
+				Socket:  sockPath,
+				DataDir: dataDir,
+			}
+		}
+		nodeIdx++
 	})
-	one.app.ProviderPlugin = &ProviderPluginConfig{
-		ID:      "real-plugin",
-		Argv:    []string{bin},
-		Socket:  sockPath,
-		DataDir: dataDir,
-	}
-	one.app.turns.Go(func() { one.app.runProviderPlane(one.ctx) })
-	two.app.turns.Go(func() { two.app.runProviderPlane(two.ctx) })
 
 	// Save a provider on Node one; Node one reconciles it into the REAL vandra-magpie-plugin binary.
 	const realKey = "sk-e2e-pinned-000000000000"

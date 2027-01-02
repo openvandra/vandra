@@ -378,6 +378,8 @@ func (a *App) serveProviderProxy(ctx context.Context, peer keywire.Peer, head []
 
 	reqCtx, cancelReq := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancelReq()
+	recvCtx, cancelRecv := context.WithCancel(reqCtx)
+	defer cancelRecv()
 
 	// Stream request body frames from Keywire channel into the UDS HTTP request.
 	pr, pw := io.Pipe()
@@ -386,7 +388,7 @@ func (a *App) serveProviderProxy(ctx context.Context, peer keywire.Peer, head []
 		defer close(reqDone)
 		var total int64
 		for {
-			raw, err := ch.Recv(reqCtx)
+			raw, err := ch.Recv(recvCtx)
 			if errors.Is(err, io.EOF) {
 				_ = pw.Close()
 				return
@@ -423,6 +425,7 @@ func (a *App) serveProviderProxy(ctx context.Context, peer keywire.Peer, head []
 	}
 	req, err := http.NewRequestWithContext(reqCtx, open.GetMethod(), targetURL, pr)
 	if err != nil {
+		cancelRecv()
 		_ = pr.Close()
 		<-reqDone
 		return err
@@ -438,11 +441,13 @@ func (a *App) serveProviderProxy(ctx context.Context, peer keywire.Peer, head []
 
 	res, err := client.Do(req)
 	if err != nil {
+		cancelRecv()
 		_ = pr.Close()
 		<-reqDone
 		return providerPluginUnavailable()
 	}
 	defer func() {
+		cancelRecv()
 		_ = res.Body.Close()
 		_ = pr.Close()
 		<-reqDone
