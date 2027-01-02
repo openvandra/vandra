@@ -3,7 +3,6 @@ package app
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
@@ -26,10 +26,16 @@ const (
 	changesQuery = "git.changes"
 	// maxChangedFiles bounds the files a listing of changes names.
 	maxChangedFiles = 1000
+	// tokenChangesReserve leaves room for ForwardedAnswer when a token query
+	// is forwarded between Nodes under keywire's MaxQueryResult ceiling.
+	tokenChangesReserve = 128
 	// emptyTree is git's tree of nothing, what a repository without a
 	// commit is compared with.
 	emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 )
+
+// probeGitRepository is gitRepository; tests wrap it to inject probe errors.
+var probeGitRepository = gitRepository
 
 type changeLister struct{ a *App }
 
@@ -37,10 +43,201 @@ func (c changeLister) Query(ctx context.Context, peer keywire.Peer, args []byte)
 	if peer.Role == keywire.RoleGuest {
 		return (manageQuery{c.a, changesQuery}).Query(ctx, peer, args)
 	}
+	if t, ok := tokenFrom(ctx, peer); ok {
+		return c.queryToken(ctx, t, args)
+	}
 	return c.queryMember(ctx, args)
 }
 
+func (c changeLister) queryToken(ctx context.Context, t *apppb.Token, args []byte) ([]byte, error) {
+	budget := state.DefaultLimits().MaxQueryResult - tokenChangesReserve
+	scope := t.GetScope()
+	switch scope.GetKind().(type) {
+	case *apppb.TokenScope_Network, *apppb.TokenScope_Node:
+		out, err := c.memberChanges(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		fitTokenChanges(out, budget)
+		return proto.Marshal(out)
+	}
+	var q apppb.ListChanges
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed changes query")
+	}
+	if !validID(q.GetSessionId()) {
+		return nil, invalid("malformed session id")
+	}
+	changeScope := q.GetScope()
+	if changeScope != apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED && changeScope != apppb.ChangeScope_CHANGE_SCOPE_BRANCH {
+		return nil, invalid("unknown scope")
+	}
+	if p := q.GetPath(); p != "" && (filepath.IsAbs(p) || !filepath.IsLocal(p) || len(p) > 4096) {
+		return nil, invalid("path must be relative to the repository and within it")
+	}
+	s, _, ok, err := c.a.lookup(ctx, q.GetSessionId())
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, &state.Rejection{Code: "not_found", Message: "no such session"}
+	}
+	st, err := os.Stat(s.Cwd)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return proto.Marshal(&apppb.Changes{})
+		}
+		return nil, err
+	}
+	if !st.IsDir() {
+		return proto.Marshal(&apppb.Changes{})
+	}
+	isRepo, err := probeGitRepository(ctx, s.Cwd)
+	if err != nil {
+		return nil, err
+	}
+	if !isRepo {
+		return proto.Marshal(&apppb.Changes{})
+	}
+	top, err := gitLine(ctx, s.Cwd, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, err
+	}
+	realTop := resolvedPath(top)
+	if c.a.repoRootAuthorized(ctx, scope, realTop, true) {
+		out, err := c.changes(ctx, s.Cwd, changeScope, q.GetPath())
+		if err != nil {
+			return nil, err
+		}
+		fitTokenChanges(out, budget)
+		return proto.Marshal(out)
+	}
+	var root string
+	switch k := scope.GetKind().(type) {
+	case *apppb.TokenScope_Project:
+		root = k.Project.GetDir()
+	case *apppb.TokenScope_Session:
+		root = s.Cwd
+	default:
+		return nil, forbidden()
+	}
+	if strings.HasPrefix(q.GetPath(), ":") {
+		return nil, forbidden()
+	}
+	if err := localSharePath(q.GetPath()); err != nil {
+		return nil, err
+	}
+	confined, err := repositoryPath(root, realTop, q.GetPath())
+	if err != nil {
+		return nil, err
+	}
+	if confined != "" && (filepath.IsAbs(confined) || !filepath.IsLocal(confined) || len(confined) > 4096) {
+		return nil, invalid("path must be relative to the repository and within it")
+	}
+	result, err := c.changes(ctx, s.Cwd, changeScope, confined)
+	if err != nil {
+		return nil, err
+	}
+	// The repository root is outside this token's scope (e.g. a monorepo
+	// subdirectory), so redact repository-wide branch/base/commit metadata.
+	result.Branch = ""
+	result.Base = ""
+	result.Ahead = 0
+	result.Behind = 0
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range result.GetFiles() {
+		for _, p := range []string{file.GetPath(), file.GetOldPath()} {
+			if p == "" {
+				continue
+			}
+			rel, err := filepath.Rel(realRoot, filepath.Join(realTop, filepath.FromSlash(p)))
+			if err != nil {
+				return nil, err
+			}
+			if err := confinedPath(root, rel); err != nil {
+				return nil, err
+			}
+		}
+	}
+	fitTokenChanges(result, budget)
+	return proto.Marshal(result)
+}
+
+// trimInvalidUTF8Suffix drops any incomplete trailing UTF-8 rune bytes (at
+// most three bytes) from a sliced string prefix without scanning backward past
+// valid multibyte characters.
+func trimInvalidUTF8Suffix(s string) string {
+	if len(s) == 0 {
+		return s
+	}
+	i := len(s)
+	for i > 0 && !utf8.RuneStart(s[i-1]) {
+		i--
+	}
+	if i == 0 {
+		return ""
+	}
+	if utf8.FullRuneInString(s[i-1:]) {
+		return s
+	}
+	return s[:i-1]
+}
+
+// fitTokenChanges bounds the encoded Changes message to budget bytes (leaving
+// room for token forwarding) and marks Partial whenever diff text or file
+// entries must be truncated.
+func fitTokenChanges(out *apppb.Changes, budget int) {
+	if proto.Size(out) <= budget {
+		return
+	}
+	out.Partial = true
+	if out.Diff != "" {
+		saved := out.Diff
+		out.Diff = ""
+		base := proto.Size(out)
+		avail := budget - base - 8
+		if avail > 0 {
+			if len(saved) > avail {
+				saved = saved[:avail]
+				if i := strings.LastIndex(saved, "\ndiff --git "); i >= 0 {
+					saved = saved[:i+1]
+				} else if nl := strings.LastIndexByte(saved, '\n'); nl >= 0 {
+					saved = saved[:nl+1]
+				} else {
+					saved = trimInvalidUTF8Suffix(saved)
+				}
+			}
+			out.Diff = saved
+			for proto.Size(out) > budget && len(out.Diff) > 0 {
+				if nl := strings.LastIndexByte(out.Diff[:len(out.Diff)-1], '\n'); nl >= 0 {
+					out.Diff = out.Diff[:nl+1]
+					continue
+				}
+				cut := max(0, len(out.Diff)-max(1, proto.Size(out)-budget))
+				out.Diff = trimInvalidUTF8Suffix(out.Diff[:cut])
+			}
+		}
+	}
+	if proto.Size(out) > budget {
+		out.Diff = ""
+		for len(out.Files) > 0 && proto.Size(out) > budget {
+			out.Files = out.Files[:len(out.Files)-1]
+		}
+	}
+}
+
 func (c changeLister) queryMember(ctx context.Context, args []byte) ([]byte, error) {
+	out, err := c.memberChanges(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(out)
+}
+
+func (c changeLister) memberChanges(ctx context.Context, args []byte) (*apppb.Changes, error) {
 	var q apppb.ListChanges
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed changes query")
@@ -63,11 +260,7 @@ func (c changeLister) queryMember(ctx context.Context, args []byte) ([]byte, err
 	if !ok {
 		return nil, &state.Rejection{Code: "not_found", Message: "no such session"}
 	}
-	out, err := c.changes(ctx, s.Cwd, scope, path)
-	if err != nil {
-		return nil, err
-	}
-	return proto.Marshal(out)
+	return c.changes(ctx, s.Cwd, scope, path)
 }
 
 // changes lists what dir's repository changed in scope, but for what is
@@ -120,7 +313,11 @@ func (c changeLister) changes(ctx context.Context, dir string, scope apppb.Chang
 	// Never into submodules: their configuration is theirs, and git
 	// passes them none of the overrides.
 	diff := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "-M", from}
-	diff = append(diff, "--", cmp.Or(path, "."))
+	if path != "" {
+		diff = append(diff, "--", ":(literal)"+path)
+	} else {
+		diff = append(diff, "--", ".")
+	}
 	diff = append(diff, filter.pathspecs(checked.real)...)
 	diff, files, partial, cut, err := readableDiff(ctx, r, diff, newFoundPaths(filter, checked.real))
 	if err != nil {

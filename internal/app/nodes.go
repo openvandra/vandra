@@ -31,6 +31,7 @@ type Nodes interface {
 
 // NodeInfo is another owner Node of the Network.
 type NodeInfo struct {
-	ID   keywire.NodeID
-	Name string
+	ID     keywire.NodeID
+	Name   string
+	Online bool
 }

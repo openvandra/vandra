@@ -15,6 +15,7 @@ import (
 	"github.com/openvandra/vandra/internal/app/internal/uri"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 // listTimeout bounds asking another Node for its sessions.
@@ -34,6 +35,7 @@ type listed struct {
 	Model            string          `json:"model,omitempty"`
 	Node             string          `json:"node"`
 	State            string          `json:"state"`
+	Archived         bool            `json:"archived,omitempty"`
 	Self             bool            `json:"self,omitempty"`
 	// Ref is how to refer to it in what an agent writes.
 	Ref string `json:"ref"`
@@ -77,8 +79,12 @@ func (a *App) sessionsTool(ctx context.Context, session string, args json.RawMes
 		return cl.Query(ctx, listSessionsQuery, args)
 	}
 	owner := "session:" + session
-	filter := sha256.Sum256([]byte(in.Scope + "\x00" + in.Query))
-	saved := sessionCursor{token: owner, filter: filter}
+	archivedFlag := "0"
+	if req.GetArchived() {
+		archivedFlag = "1"
+	}
+	filter := sha256.Sum256([]byte(in.Scope + "\x00" + in.Query + "\x00" + archivedFlag))
+	saved := sessionCursor{token: owner, filter: filter, archived: req.GetArchived()}
 	if req.GetCursor() != "" {
 		var err error
 		saved, err = a.mergedLists.resume(req.GetCursor(), owner)
@@ -95,7 +101,15 @@ func (a *App) sessionsTool(ctx context.Context, session string, args json.RawMes
 				nodes = append(nodes, n.ID)
 			}
 		}
-		for _, ans := range queryNodes(ctx, nodes, nil, fetch) {
+		var initial []byte
+		if req.GetArchived() {
+			var err error
+			initial, err = proto.Marshal(&apppb.ListSessions{Archived: true})
+			if err != nil {
+				return "", err
+			}
+		}
+		for _, ans := range queryNodes(ctx, nodes, initial, fetch) {
 			if ans.err != nil {
 				if ans.node == self {
 					return "", ans.err
@@ -141,7 +155,7 @@ func (a *App) sessionsTool(ctx context.Context, session string, args json.RawMes
 			continue
 		}
 		r := listed{Parent: s.Parent, Depth: s.Depth, URI: uri.URI{Kind: uri.KindSession, Network: uri.Network(network), Node: uri.ID(node), Session: id}.String(),
-			Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), ClaudeAutoMemory: s.GetClaudeAutoMemory(), Node: name, State: "idle"}
+			Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), ClaudeAutoMemory: s.GetClaudeAutoMemory(), Node: name, State: "idle", Archived: s.GetArchived()}
 		if s.Compactions != nil {
 			r.Compactions, err = protojson.Marshal(s.Compactions)
 			if err != nil {

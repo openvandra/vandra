@@ -224,31 +224,40 @@ func inProject(s *apppb.Session, dir string) bool {
 // and prompt.list list only what the token's scope reaches); agent.list
 // says only what any session of the Node may run with.
 var tokenScoped = map[string]bool{
-	"node.compactPolicy": true,
-	updateCheckQuery:     true,
-	updateInstallQuery:   true,
-	updateAllCommand:     true,
-	"api.catalogue":      true,
-	tokenSelfQuery:       true,
-	"session.list":       true,
-	"agent.list":         true,
-	agentOperationsQuery: true,
-	processListQuery:     true,
-	limitsListQuery:      true,
-	"request.list":       true,
-	promptListQuery:      true,
-	"session.search":     true,
-	"session.create":     true,
-	"request.answer":     true,
-	pluginConfigure:      true,
-	pluginOpQuery:        true,
-	pluginListQuery:      true,
-	pluginInfoQuery:      true,
-	pluginStatsQuery:     true,
-	pluginDisable:        true,
-	pluginRevoke:         true,
-	pluginRestart:        true,
-	pluginRetry:          true,
+	"node.compactPolicy":     true,
+	updateCheckQuery:         true,
+	updateInstallQuery:       true,
+	updateAllCommand:         true,
+	"api.catalogue":          true,
+	tokenSelfQuery:           true,
+	nodeListQuery:            true,
+	projectListQuery:         true,
+	historyListQuery:         true,
+	"project.add":            true,
+	"project.remove":         true,
+	"project.refreshHistory": true,
+	"session.list":           true,
+	"agent.list":             true,
+	branchQuery:              true,
+	worktreesQuery:           true,
+	addWorktreeQuery:         true,
+	agentOperationsQuery:     true,
+	processListQuery:         true,
+	limitsListQuery:          true,
+	"request.list":           true,
+	promptListQuery:          true,
+	"session.search":         true,
+	"session.create":         true,
+	"request.answer":         true,
+	pluginConfigure:          true,
+	pluginOpQuery:            true,
+	pluginListQuery:          true,
+	pluginInfoQuery:          true,
+	pluginStatsQuery:         true,
+	pluginDisable:            true,
+	pluginRevoke:             true,
+	pluginRestart:            true,
+	pluginRetry:              true,
 }
 
 // authorizeUnnamed scopes the request of a method in tokenScoped.
@@ -265,8 +274,46 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 			return errTokenScope
 		}
 		return a.scopeHere(scope)
-	case limitsListQuery, agentListQuery:
+	case limitsListQuery, agentListQuery, projectListQuery, historyListQuery:
 		return a.scopeHere(scope)
+	case "project.refreshHistory":
+		if t.GetLevel() < m.TokenLevel {
+			return errTokenLevel
+		}
+		if _, ok := scope.GetKind().(*apppb.TokenScope_Session); ok {
+			return errTokenScope
+		}
+		return a.scopeHere(scope)
+	case "project.add", "project.remove":
+		if t.GetLevel() < m.TokenLevel {
+			return errTokenLevel
+		}
+		if err := a.scopeHere(scope); err != nil {
+			return err
+		}
+		path := req.Get(m.Input.Fields().ByName("path")).String()
+		if !cleanAbs(path) {
+			return invalid("path must be an absolute, clean path")
+		}
+		if a.wholeNode(scope) {
+			return nil
+		}
+		if k, ok := scope.GetKind().(*apppb.TokenScope_Project); ok && k.Project.GetNode() == a.selfID() && within(realDir(k.Project.GetDir()), resolvedPath(path)) {
+			return nil
+		}
+		return errTokenScope
+	case branchQuery:
+		if t.GetLevel() < m.TokenLevel {
+			return errTokenLevel
+		}
+		path := req.Get(m.Input.Fields().ByName("path")).String()
+		return a.authorizeWorktreePath(ctx, scope, path, true)
+	case worktreesQuery, addWorktreeQuery:
+		if t.GetLevel() < m.TokenLevel {
+			return errTokenLevel
+		}
+		path := req.Get(m.Input.Fields().ByName("path")).String()
+		return a.authorizeWorktreePath(ctx, scope, path, m.Name != addWorktreeQuery)
 	case pluginListQuery, pluginInfoQuery, pluginConfigure:
 		if req.Get(m.Input.Fields().ByName("scope")).String() == "session" {
 			id := req.Get(m.Input.Fields().ByName("session_id")).String()
@@ -296,6 +343,9 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 			return errTokenScope
 		}
 	case "session.create":
+		if t.GetLevel() < m.TokenLevel {
+			return errTokenLevel
+		}
 		var c apppb.CreateSession
 		if err := remarshal(req, &c); err != nil {
 			return err
@@ -313,10 +363,36 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 			return err
 		}
 		// A copy takes the directory of the session it copies, which
-		// must be in scope; any other session is made in the directory
-		// cwd names, as a past one it continues must match.
+		// must be in scope; a past entry takes its agent and directory,
+		// which must be in scope; any other session is made in the
+		// directory cwd names.
 		if c.GetCopy() != "" {
 			return a.sessionInScope(ctx, scope, c.GetCopy())
+		}
+		if c.GetFrom() != "" {
+			row, ok, err := a.srv.Get(ctx, history, c.GetFrom())
+			if err != nil {
+				return err
+			}
+			if !ok {
+				if inProject {
+					return errTokenScope
+				}
+				return tokenRefusal("not_found", "no past session "+c.GetFrom())
+			}
+			p := &apppb.PastSession{}
+			if proto.Unmarshal(row.Data, p) != nil {
+				return invalid("malformed past session")
+			}
+			if inProject {
+				if !pastInProject(project.Project.GetDir(), p) {
+					return errTokenScope
+				}
+				if c.GetCwd() != "" && c.GetCwd() != p.GetCwd() {
+					return invalid("agent and cwd must match the past session")
+				}
+			}
+			return nil
 		}
 		if inProject && (c.GetCwd() == "" || !within(project.Project.GetDir(), realDir(c.GetCwd()))) {
 			return errTokenScope

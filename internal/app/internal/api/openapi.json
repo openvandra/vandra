@@ -1114,6 +1114,281 @@
         "x-vandra-level": "read"
       }
     },
+    "/api/git.branch": {
+      "post": {
+        "description": "Says which git branch a directory is on.",
+        "operationId": "git_branch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node to query, by its name, id or URI: default the Node the token's scope names, else the one it calls.",
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Says which git branch a directory is on.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/git.changes": {
+      "post": {
+        "description": "Lists the git changes in a session's directory, uncommitted or on its branch, or one file's diff.",
+        "operationId": "git_changes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "path, when set, asks for that file's diff alone, relative to the repository's top.",
+                    "type": "string"
+                  },
+                  "scope": {
+                    "enum": [
+                      "CHANGE_SCOPE_UNCOMMITTED",
+                      "CHANGE_SCOPE_BRANCH"
+                    ],
+                    "type": "string"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "scope"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ahead": {
+                      "type": "integer"
+                    },
+                    "base": {
+                      "description": "base is what the branch is compared with, such as \"origin/main\"; empty when there is none. ahead and behind count the commits each has that the other lacks.",
+                      "type": "string"
+                    },
+                    "behind": {
+                      "type": "integer"
+                    },
+                    "branch": {
+                      "description": "branch is the branch checked out; empty for a detached HEAD.",
+                      "type": "string"
+                    },
+                    "diff": {
+                      "description": "diff is the unified diff of the files, or of path alone, up to 1 MiB.",
+                      "type": "string"
+                    },
+                    "files": {
+                      "description": "files are at most 1000, by path.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "added": {
+                            "type": "integer"
+                          },
+                          "binary": {
+                            "description": "binary marks a file whose lines are not counted.",
+                            "type": "boolean"
+                          },
+                          "oldPath": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "description": "path is relative to the repository's top; old_path is where a renamed file was.",
+                            "type": "string"
+                          },
+                          "removed": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "partial": {
+                      "description": "partial says files or diff were cut short.",
+                      "type": "boolean"
+                    },
+                    "repository": {
+                      "description": "repository says the directory is in a git repository; without one there is nothing else.",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists the git changes in a session's directory, uncommitted or on its branch, or one file's diff.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/history.list": {
+      "post": {
+        "description": "Lists past sessions left by agents on the target Node, or across every Node the token's scope reaches when node is omitted, filtered by the token's scope, newest first. Includes any bound Vandra session id/uri and whether it is archived; pass id as from to session.create to open, view, or fork an entry.",
+        "operationId": "history_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node whose past sessions to list, by its name, id or URI; omitted lists across every Node the token's scope reaches.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "partial": {
+                      "description": "partial says the size or row bound left some entries out.",
+                      "type": "boolean"
+                    },
+                    "sessions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent": {
+                            "type": "string"
+                          },
+                          "archived": {
+                            "description": "archived is true when session names an archived (unlisted) Vandra session.",
+                            "type": "boolean"
+                          },
+                          "branch": {
+                            "type": "string"
+                          },
+                          "checkout": {
+                            "type": "string"
+                          },
+                          "cwd": {
+                            "type": "string"
+                          },
+                          "gone": {
+                            "type": "boolean"
+                          },
+                          "home": {
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "description": "id is the history entry id (\"\u003cagent\u003e:\u003cnative\u003e\") passed to session.create as from.",
+                            "type": "string"
+                          },
+                          "native": {
+                            "type": "string"
+                          },
+                          "node": {
+                            "description": "node is the vandra: URI of the Node holding this past session.",
+                            "type": "string"
+                          },
+                          "removed": {
+                            "type": "boolean"
+                          },
+                          "session": {
+                            "description": "session and session_uri name the Vandra session continuing this entry, if one exists on its Node.",
+                            "type": "string"
+                          },
+                          "sessionUri": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "updatedMs": {
+                            "format": "int64",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unreachable": {
+                      "description": "unreachable names the Nodes the token's scope reaches that did not answer: their past sessions are not listed.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists past sessions left by agents on the target Node, or across every Node the token's scope reaches when node is omitted, filtered by the token's scope, newest first.",
+        "x-vandra-level": "read"
+      }
+    },
     "/api/limits.list": {
       "post": {
         "description": "Lists observed plan windows by local provider id, name and isExit. loginStatus is valid for ten minutes after a successful model call, expired or revoked on explicit OAuth failures, or unknown without evidence (including Exits). Only valid indicates a usable login. Availability is available, offline (Exit unreachable), unsupported (older Exit without limit reporting) or unknown (no observation). Window freshness is fresh or stale. Observations over one hour old, missing a valid time or past reset are stale. Times are Unix millisecond strings. usedFraction can exceed 1 and is absent when unknown. lastRefreshError and lastAttemptAtMs appear together only after a failed collection (collection_failed, cached windows) or Exit listing (exit_unreachable), until success. Skipped reads are not attempts. eventAtMs is when the plan's agent last reported a limits event, with or without windows; droppedAtMs is when one last had a window that could not be read or kept. Windows older than droppedAtMs were reported but dropped; no recent eventAtMs means the agent reported none. observedAtMs is the source Node observation time. group is display text (a stable key on Exits). groupId identifies agy families gemini and 3p (Claude/GPT). Both are empty if ungrouped. Use kind for the period. Window status describes observed usage, not request admission: LIMIT_STATUS_OK (normal), LIMIT_STATUS_WARNING (near limit), LIMIT_STATUS_REACHED (limit reached or exceeded), LIMIT_STATUS_UNSPECIFIED (usage state unknown).",
@@ -1694,6 +1969,73 @@
         },
         "summary": "Start a signed update on one Node.",
         "x-vandra-level": "manage"
+      }
+    },
+    "/api/node.list": {
+      "post": {
+        "description": "Lists the Nodes the calling token's scope reaches: each Node's id, name, uri, whether it is the answering Node (self), and whether it is currently reachable (online).",
+        "operationId": "node_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "nodes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "description": "id is the Node's id, as its URI carries it.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "name is the Node's roster name.",
+                            "type": "string"
+                          },
+                          "online": {
+                            "description": "online says whether this Node currently reaches that Node.",
+                            "type": "boolean"
+                          },
+                          "self": {
+                            "description": "self says whether this is the Node answering the request.",
+                            "type": "boolean"
+                          },
+                          "uri": {
+                            "description": "uri is the Node's vandra: URI.",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists the Nodes the calling token's scope reaches: each Node's id, name, uri, whether it is the answering Node (self), and whether it is currently reachable (online).",
+        "x-vandra-level": "read"
       }
     },
     "/api/node.updateAll": {
@@ -3028,6 +3370,221 @@
         "x-vandra-level": "control"
       }
     },
+    "/api/project.add": {
+      "post": {
+        "description": "Adds a directory of this Node as a project (or restores a removed project).",
+        "operationId": "project_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node to add the project on, by its name, id or URI; omitted uses the token's Node, else this one.",
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Adds a directory of this Node as a project (or restores a removed project).",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/project.list": {
+      "post": {
+        "description": "Lists registered projects (name, cwd, node, hidden) on the target Node, or across every Node the token's scope reaches when node is omitted, filtered by the token's scope. Set includeHidden to true to include removed (hidden) projects.",
+        "operationId": "project_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "includeHidden": {
+                    "description": "include_hidden, when true, also includes removed (hidden) projects.",
+                    "type": "boolean"
+                  },
+                  "node": {
+                    "description": "node, for a token, is the Node whose projects to list, by its name, id or URI; omitted lists across every Node the token's scope reaches.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "partial": {
+                      "description": "partial says the size of an answer left some out.",
+                      "type": "boolean"
+                    },
+                    "projects": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cwd": {
+                            "description": "cwd is the project's absolute, clean path on its Node.",
+                            "type": "string"
+                          },
+                          "hidden": {
+                            "description": "hidden is true when the project has been removed from active lists.",
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "description": "name is the project directory's base name.",
+                            "type": "string"
+                          },
+                          "node": {
+                            "description": "node is the vandra: URI of the Node holding the project.",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unreachable": {
+                      "description": "unreachable names the Nodes the token's scope reaches that did not answer: their projects are not listed.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists registered projects (name, cwd, node, hidden) on the target Node, or across every Node the token's scope reaches when node is omitted, filtered by the token's scope.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/project.refreshHistory": {
+      "post": {
+        "description": "Has the Node read its agents' past sessions again.",
+        "operationId": "project_refreshHistory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node whose agent history to refresh, by its name, id or URI; omitted refreshes the token's Node, else this one.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Has the Node read its agents' past sessions again.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/project.remove": {
+      "post": {
+        "description": "Removes a project; its directory and sessions are kept.",
+        "operationId": "project_remove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node to remove the project on, by its name, id or URI; omitted uses the token's Node, else this one.",
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Removes a project; its directory and sessions are kept.",
+        "x-vandra-level": "control"
+      }
+    },
     "/api/prompt.list": {
       "post": {
         "description": "Lists the prompts of the sessions you reach, pending and recently closed, oldest first: each prompt's id, kind, session, expiry and outcome, without what it says or links to. A prompt.opened event says when one opens.",
@@ -3876,7 +4433,7 @@
     },
     "/api/session.create": {
       "post": {
-        "description": "Starts a new session of one of a Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer. node names the Node (by name, id or URI) for a token of the Network; else it is the token's Node.",
+        "description": "Starts a new session of one of a Node's agents in a directory (or opens, views, or forks a past session from history.list with from, view, or fork; or forks an existing session with copy) and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer. node names the Node (by name, id or URI) for a token of the Network; else it is the token's Node.",
         "operationId": "session_create",
         "requestBody": {
           "content": {
@@ -3902,6 +4459,13 @@
                   },
                   "effort": {
                     "description": "effort is the model's id of how hard to think; empty means its default.",
+                    "type": "string"
+                  },
+                  "fork": {
+                    "type": "boolean"
+                  },
+                  "from": {
+                    "description": "from is the id of a \"history\" entry the session continues: in place, or as a copy when fork is set. The entry's agent and cwd are used; agent and cwd must be empty or match them. Only one session continues an entry in place.",
                     "type": "string"
                   },
                   "model": {
@@ -3931,6 +4495,10 @@
                   "title": {
                     "description": "title is what the session is called in the lists, at most 200 bytes.",
                     "type": "string"
+                  },
+                  "view": {
+                    "description": "view, with from and not fork, opens the entry to read: the session is unlisted until a turn is asked of it.",
+                    "type": "boolean"
                   }
                 },
                 "type": "object"
@@ -3963,7 +4531,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Starts a new session of one of a Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer.",
+        "summary": "Starts a new session of one of a Node's agents in a directory (or opens, views, or forks a past session from history.list with from, view, or fork; or forks an existing session with copy) and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer.",
         "x-vandra-level": "control"
       }
     },
@@ -4100,7 +4668,7 @@
     },
     "/api/session.list": {
       "post": {
-        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. limit is at most 500; 0 means 500. Pass nextCursor as cursor on the same Node with the same token until absent. The first page fixes membership and order; start over if the cursor expires. Truncated means a Node reached its 100000-session ceiling. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
+        "description": "Lists the sessions of every Node the token reaches, the most recently active first (set archived to true to list archived sessions instead of active ones), each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), archived flag, directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. limit is at most 500; 0 means 500. Pass nextCursor as cursor on the same Node with the same token until absent. The first page fixes membership and order; start over if the cursor expires. Truncated means a Node reached its 100000-session ceiling. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -4108,6 +4676,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "archived": {
+                    "description": "archived, when true, lists archived (unlisted) sessions instead of active listed sessions.",
+                    "type": "boolean"
+                  },
                   "cursor": {
                     "description": "cursor resumes the first page's snapshot. Pass nextCursor unchanged to the same Node with the same token; omit it to start a new list.",
                     "type": "string"
@@ -4153,6 +4725,10 @@
                           },
                           "agent": {
                             "type": "string"
+                          },
+                          "archived": {
+                            "description": "archived is true when the session is archived (unlisted).",
+                            "type": "boolean"
                           },
                           "claude_auto_memory": {
                             "description": "claude_auto_memory controls automatic reading and writing of Claude Code memory from the next turn. Only claude accepts \"default\" (inherit), \"on\" or \"off\".",
@@ -4338,7 +4914,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent.",
+        "summary": "Lists the sessions of every Node the token reaches, the most recently active first (set archived to true to list archived sessions instead of active ones), each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), archived flag, directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent.",
         "x-vandra-level": "read"
       }
     },
@@ -4891,6 +5467,161 @@
         },
         "summary": "Cancels only the running turn.",
         "x-vandra-level": "message"
+      }
+    },
+    "/api/worktree.add": {
+      "post": {
+        "description": "Adds a git worktree to a repository, on a new or existing branch.",
+        "operationId": "worktree_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "branch": {
+                    "description": "branch is the new branch's name; without one, the Node names it.",
+                    "type": "string"
+                  },
+                  "from": {
+                    "description": "from is the branch the new one starts at; empty is path's HEAD. It fails as \"invalid\" for no branch of the repository.",
+                    "type": "string"
+                  },
+                  "node": {
+                    "description": "node, for a token, is the Node to add the worktree on, by its name, id or URI: default the Node the token's scope names, else the one it calls.",
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "branch": {
+                      "description": "branch is the branch checked out; empty for a detached HEAD.",
+                      "type": "string"
+                    },
+                    "gone": {
+                      "description": "gone marks a worktree git lists whose directory is missing.",
+                      "type": "boolean"
+                    },
+                    "path": {
+                      "description": "path is absolute and clean, on the Node's machine. The checkout the queried path is in keeps that path's spelling, even through a symbolic link.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Adds a git worktree to a repository, on a new or existing branch.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/worktree.list": {
+      "post": {
+        "description": "Lists a repository's git worktrees.",
+        "operationId": "worktree_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node to query, by its name, id or URI: default the Node the token's scope names, else the one it calls.",
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "branches": {
+                      "description": "branches are the repository's branches no checkout holds, the latest committed to first; at most 500.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "checkouts": {
+                      "description": "checkouts are at most 500.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "branch": {
+                            "description": "branch is the branch checked out; empty for a detached HEAD.",
+                            "type": "string"
+                          },
+                          "gone": {
+                            "description": "gone marks a worktree git lists whose directory is missing.",
+                            "type": "boolean"
+                          },
+                          "path": {
+                            "description": "path is absolute and clean, on the Node's machine. The checkout the queried path is in keeps that path's spelling, even through a symbolic link.",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "main": {
+                      "description": "main is the branch new work starts at: the one origin's HEAD names, or else main or master, where the repository has it; empty for none.",
+                      "type": "string"
+                    },
+                    "partial": {
+                      "description": "partial says a limit cut the listing short.",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists a repository's git worktrees.",
+        "x-vandra-level": "read"
       }
     }
   },

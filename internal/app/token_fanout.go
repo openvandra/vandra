@@ -17,7 +17,15 @@ import (
 
 // fanned are the token methods asked of every Node a token's scope
 // reaches, their answers merged.
-var fanned = map[string]bool{processListQuery: true, "session.list": true, "session.search": true, "request.list": true, promptListQuery: true}
+var fanned = map[string]bool{
+	processListQuery: true,
+	projectListQuery: true,
+	historyListQuery: true,
+	"session.list":   true,
+	"session.search": true,
+	"request.list":   true,
+	promptListQuery:  true,
+}
 
 // The bounds of asking several Nodes: how many at once, and how long each.
 const (
@@ -96,6 +104,9 @@ func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Metho
 			if !proto.Equal(saved.scope, t.GetScope()) {
 				return nil, invalid("session scope changed; start over")
 			}
+			if saved.archived != list.GetArchived() {
+				return nil, invalid("session archive filter changed; start over")
+			}
 			return a.mergeListed(ctx, t, m, saved, list.GetLimit())
 		}
 	}
@@ -122,12 +133,16 @@ func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Metho
 	switch m.Name {
 	case processListQuery:
 		return proto.Marshal(mergeProcesses(got, unreachable))
+	case projectListQuery:
+		return proto.Marshal(mergeProjects(got, unreachable))
+	case historyListQuery:
+		return proto.Marshal(mergeHistory(got, unreachable))
 	case requestListQuery:
 		return proto.Marshal(a.mergeRequests(answers, unreachable))
 	case promptListQuery:
 		return proto.Marshal(mergePrompts(answers, unreachable))
 	case listSessionsQuery:
-		saved := sessionCursor{token: t.GetId(), scope: proto.CloneOf(t.GetScope()), unreachable: unreachable}
+		saved := sessionCursor{token: t.GetId(), scope: proto.CloneOf(t.GetScope()), archived: list.GetArchived(), unreachable: unreachable}
 		for _, ans := range answers {
 			if ans.err != nil {
 				continue

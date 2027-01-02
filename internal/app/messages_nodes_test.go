@@ -38,7 +38,13 @@ func (n *testNodes) SelfName() string {
 	}
 	return ""
 }
-func (n *testNodes) Others() []NodeInfo  { return []NodeInfo{n.other} }
+func (n *testNodes) Others() []NodeInfo {
+	n.mu.Lock()
+	other := n.other
+	other.Online = !n.down && n.net != nil && n.net.Connected(n.key)
+	n.mu.Unlock()
+	return []NodeInfo{other}
+}
 func (*testNodes) Alone() bool           { return false }
 func (*testNodes) RosterVersion() uint64 { return 0 }
 

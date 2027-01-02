@@ -57,7 +57,7 @@ func (a *App) mergeSessions(ctx context.Context, saved sessionCursor, limit uint
 		for i := range saved.nodes {
 			src := &saved.nodes[i]
 			if len(src.rows) == 0 && src.cursor != "" {
-				args, err := proto.Marshal(&apppb.ListSessions{Limit: batch, Cursor: src.cursor})
+				args, err := proto.Marshal(&apppb.ListSessions{Limit: batch, Cursor: src.cursor, Archived: saved.archived})
 				if err != nil {
 					return nil, err
 				}
