@@ -76,12 +76,12 @@ func TestATokensSchemaLeavesOutWhatTokensCannotSet(t *testing.T) {
 	}
 	create, _ := Node.Method("session.create")
 	token, session := props(TokenSchema(create.Input)), props(Schema(create.Input))
-	for _, f := range []string{"child", "via", "waitSeconds", "nativeTerminal", "from"} {
+	for _, f := range []string{"child", "via", "waitSeconds", "nativeTerminal", "forkAt"} {
 		if _, ok := token[f]; ok {
 			t.Errorf("a token is offered session.create's %s", f)
 		}
 	}
-	for _, f := range []string{"agent", "cwd", "prompt", "title", "node"} {
+	for _, f := range []string{"agent", "cwd", "prompt", "title", "node", "from", "fork", "view"} {
 		if _, ok := token[f]; !ok {
 			t.Errorf("a token is not offered session.create's %s", f)
 		}
