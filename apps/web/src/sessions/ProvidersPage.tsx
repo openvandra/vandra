@@ -91,6 +91,21 @@ export function ProvidersPage({
       })
       .catch(() => setConsoleFailed(true));
   };
+  const openConsoleTab = () => {
+    if (!adminUI?.available) return;
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    void adminUI
+      .claimEntryPath()
+      .then((src) => {
+        const target = src || adminUI.basePath;
+        if (tab && !tab.closed) tab.location.assign(target);
+        else window.open(target, "_blank", "noopener,noreferrer");
+      })
+      .catch(() => {
+        if (tab && !tab.closed) tab.close();
+      });
+  };
   const provider =
     asked && "id" in asked ? listed.find((p) => p.provider?.id === asked.id)?.provider : undefined;
   const preset = provider
@@ -125,12 +140,7 @@ export function ProvidersPage({
         <AgentAppHeader
           title={t("providers.console")}
           actions={
-            <Button
-              variant="ghost"
-              size="sm"
-              nativeButton={false}
-              render={<a href={adminUI.basePath} target="_blank" rel="noreferrer" />}
-            >
+            <Button variant="ghost" size="sm" onClick={openConsoleTab}>
               <HugeiconsIcon icon={LinkSquare02Icon} strokeWidth={2} aria-hidden />
               {t("providers.consoleOpen")}
             </Button>

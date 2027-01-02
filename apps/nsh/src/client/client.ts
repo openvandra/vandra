@@ -3358,6 +3358,8 @@ export class NativeClient {
     signal?: AbortSignal,
   ): Promise<{ available: boolean; pluginId: string; url: string; canOpen: boolean }> {
     const locked = this.#lockNode();
+    const origin = this.#nodeOrigin;
+    const nodeKey = locked.node.key;
     if (this.writesFor(["provider.adminUI"]) !== "allowed") {
       return { available: false, pluginId: "", url: "", canOpen: false };
     }
@@ -3365,10 +3367,13 @@ export class NativeClient {
       ms: READ_TIMEOUT_MS,
       signal,
     });
+    if (this.#network?.activeNodeId !== nodeKey || this.#closed || this.#forgetting) {
+      throw new Error("The Node changed.");
+    }
     if (!res.available || !res.entryPath) {
       return { available: false, pluginId: "", url: "", canOpen: false };
     }
-    const url = this.#nodeOrigin ? new URL(res.entryPath, this.#nodeOrigin).toString() : "";
+    const url = origin ? new URL(res.entryPath, origin).toString() : "";
     return { available: true, pluginId: res.pluginId, url, canOpen: url !== "" };
   }
   providerModels(ask: Parameters<typeof listProviderModels>[1], signal?: AbortSignal) {
