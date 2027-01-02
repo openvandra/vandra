@@ -94,7 +94,7 @@ func (a *App) projectVisible(scope *apppb.TokenScope, session *apppb.Session, pa
 	case *apppb.TokenScope_Node:
 		return k.Node.GetNode() == a.selfID()
 	case *apppb.TokenScope_Project:
-		return k.Project.GetNode() == a.selfID() && within(k.Project.GetDir(), realDir(path))
+		return k.Project.GetNode() == a.selfID() && within(realDir(k.Project.GetDir()), realDir(path))
 	case *apppb.TokenScope_Session:
 		return session != nil && inProject(session, path)
 	}

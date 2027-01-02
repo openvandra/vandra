@@ -385,7 +385,7 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 				return invalid("malformed past session")
 			}
 			if inProject {
-				if !pastInProject(project.Project.GetDir(), p) {
+				if !a.pastInProject(project.Project.GetDir(), p) {
 					return errTokenScope
 				}
 				if c.GetCwd() != "" && c.GetCwd() != p.GetCwd() {

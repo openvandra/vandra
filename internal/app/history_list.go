@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"os"
 	"slices"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -131,14 +132,21 @@ func oldestPastIndex(items []*apppb.ListedPastSession) int {
 }
 
 // pastInProject reports whether past session p belongs to projectDir:
-// non-home, with either its cwd or its git checkout inside projectDir.
-func pastInProject(projectDir string, p *apppb.PastSession) bool {
+// non-home, with an existing cwd resolving within projectDir (or a verified
+// linked worktree of it), or a removed cwd whose recorded checkout is inside
+// projectDir.
+func (a *App) pastInProject(projectDir string, p *apppb.PastSession) bool {
 	if p.GetHome() {
 		return false
 	}
 	dir := realDir(projectDir)
-	if p.GetCwd() != "" && within(dir, resolvedPath(p.GetCwd())) {
-		return true
+	if cwd := p.GetCwd(); cwd != "" {
+		if _, err := os.Lstat(cwd); err == nil {
+			return a.pathInProject(projectDir, resolvedPath(cwd))
+		}
+		if within(dir, resolvedPath(cwd)) {
+			return true
+		}
 	}
 	return p.GetCheckout() != "" && within(dir, resolvedPath(p.GetCheckout()))
 }
@@ -150,7 +158,7 @@ func (a *App) pastVisible(scope *apppb.TokenScope, session *apppb.Session, p *ap
 	case *apppb.TokenScope_Node:
 		return k.Node.GetNode() == a.selfID()
 	case *apppb.TokenScope_Project:
-		if k.Project.GetNode() != a.selfID() || !pastInProject(k.Project.GetDir(), p) {
+		if k.Project.GetNode() != a.selfID() || !a.pastInProject(k.Project.GetDir(), p) {
 			return false
 		}
 		return bound == nil || inProject(bound, k.Project.GetDir())

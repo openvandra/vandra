@@ -450,9 +450,19 @@ func TestAPIWorktreeListAndAdd(t *testing.T) {
 		}
 	}
 
-	// Session token can still list worktrees in its own session directory.
+	// Session token can still list worktrees in its own session directory,
+	// but a session inside a linked worktree cannot list sibling worktrees
+	// from the external main repository.
 	if code, out := one.api(loopback, sessCtrl, "worktree.list", fmt.Sprintf(`{"path":%q}`, repoA)); code != http.StatusOK {
 		t.Fatalf("session token worktree.list own repo: %d %v", code, out)
+	}
+	wtSess := uri.NewID().String()
+	one.must("session.create", &apppb.CreateSession{Id: wtSess, Cwd: wtPath, Agent: "gate"})
+	wtSessTok, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{
+		Kind: &apppb.TokenScope_Session{Session: one.app.sessionURI(wtSess)},
+	})
+	if code, out := one.api(loopback, wtSessTok, "worktree.list", fmt.Sprintf(`{"path":%q}`, wtPath)); code != http.StatusForbidden {
+		t.Fatalf("linked-worktree session token listed sibling worktrees: %d %v, want 403", code, out)
 	}
 }
 
@@ -1241,6 +1251,21 @@ func TestAPIHistoryListAndOpenPastSessions(t *testing.T) {
 	}
 	if one.session(openedID).GetUnlisted() {
 		t.Fatalf("expected unarchived session %s to be listed", openedID)
+	}
+
+	// A past session whose cwd was replaced by a symlink pointing outside the
+	// project must be refused even if its recorded checkout is inside the project.
+	outside := realDir(t.TempDir())
+	escapedCwd := filepath.Join(projA, "escaped-past-cwd")
+	if err := os.Symlink(outside, escapedCwd); err != nil {
+		t.Fatal(err)
+	}
+	putPast(one, &apppb.PastSession{
+		Id: "gate:past-escaped", Agent: "gate", Native: "past-escaped",
+		Cwd: escapedCwd, Title: "Escaped Past", UpdatedMs: 7000, Checkout: projA, Branch: "main",
+	})
+	if code, bad := one.api(loopback, projACtrl, "session.create", `{"from":"gate:past-escaped"}`); code != http.StatusForbidden {
+		t.Fatalf("project A resumed symlink-escaped past session: %d %v, want 403", code, bad)
 	}
 
 	// Network CONTROL token can open a remote Node's past session.

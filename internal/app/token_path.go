@@ -91,12 +91,28 @@ func (a *App) authorizeWorktreePath(ctx context.Context, scope *apppb.TokenScope
 }
 
 // repoRootAuthorized says whether scope reaches the git repository rooted at
-// realTop, including its shared git common directory for project scopes.
+// realTop, including its shared git common directory for project and session
+// scopes.
 func (a *App) repoRootAuthorized(ctx context.Context, scope *apppb.TokenScope, realTop string, allowSession bool) bool {
 	if err := a.authorizePath(ctx, scope, realTop, allowSession); err != nil {
 		return false
 	}
-	if k, ok := scope.GetKind().(*apppb.TokenScope_Project); ok {
+	var boundary string
+	switch k := scope.GetKind().(type) {
+	case *apppb.TokenScope_Project:
+		boundary = realDir(k.Project.GetDir())
+	case *apppb.TokenScope_Session:
+		p, local, err := a.sessionOn(k.Session)
+		if err != nil || !local {
+			return false
+		}
+		s, ok := a.storedSession(ctx, p.Session.String())
+		if !ok || s.GetCwd() == "" {
+			return false
+		}
+		boundary = realDir(s.GetCwd())
+	}
+	if boundary != "" {
 		common, err := gitLine(ctx, realTop, "rev-parse", "--git-common-dir")
 		if err != nil {
 			return false
@@ -104,7 +120,7 @@ func (a *App) repoRootAuthorized(ctx context.Context, scope *apppb.TokenScope, r
 		if !filepath.IsAbs(common) {
 			common = filepath.Join(realTop, common)
 		}
-		if !within(realDir(k.Project.GetDir()), resolvedPath(common)) {
+		if !within(boundary, resolvedPath(common)) {
 			return false
 		}
 	}

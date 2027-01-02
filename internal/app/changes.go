@@ -202,9 +202,9 @@ func fitTokenChanges(out *apppb.Changes, budget int) {
 		if avail > 0 {
 			if len(saved) > avail {
 				saved = saved[:avail]
-				if i := strings.LastIndex(saved, "\ndiff --git "); i >= 0 {
+				if i := strings.LastIndex(saved, "\ndiff --git "); i >= avail/2 {
 					saved = saved[:i+1]
-				} else if nl := strings.LastIndexByte(saved, '\n'); nl >= 0 {
+				} else if nl := strings.LastIndexByte(saved, '\n'); nl >= avail/2 {
 					saved = saved[:nl+1]
 				} else {
 					saved = trimInvalidUTF8Suffix(saved)
@@ -212,7 +212,7 @@ func fitTokenChanges(out *apppb.Changes, budget int) {
 			}
 			out.Diff = saved
 			for proto.Size(out) > budget && len(out.Diff) > 0 {
-				if nl := strings.LastIndexByte(out.Diff[:len(out.Diff)-1], '\n'); nl >= 0 {
+				if nl := strings.LastIndexByte(out.Diff[:len(out.Diff)-1], '\n'); nl >= len(out.Diff)/2 {
 					out.Diff = out.Diff[:nl+1]
 					continue
 				}
