@@ -8,8 +8,8 @@
   "dependencies": {
     "agentui-nsh": {
       "github": "openvandra/agentui-nsh",
-      "tag": "0.1.44",
-      "version": "=0.1.44"
+      "tag": "0.1.45",
+      "version": "=0.1.45"
     },
     "vandra-keychain": {
       "path": "ext/vandra-keychain"

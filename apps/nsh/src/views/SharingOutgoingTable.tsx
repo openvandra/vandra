@@ -87,7 +87,7 @@ export function SharingOutgoingTable(props: {
                       tone={entry().row.guests > 0 ? "success" : "neutral"}
                       label={sharedText(entry().row.guests > 0 ? "share.active" : "share.lastSeen")}
                     />
-                    <Text size="sm" class="shrink line-clamp-1">
+                    <Text size="sm" class="min-w-0 shrink line-clamp-1">
                       {entry().row.granteeName ||
                         (entry().row.grantee.length
                           ? shareHex(entry().row.grantee).slice(0, 12)

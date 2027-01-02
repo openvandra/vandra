@@ -517,7 +517,7 @@ export function ProjectComposer(props: {
       <>
         <ComposerTools>{props.tools}</ComposerTools>
         <ComposerPinned>
-          <Model class="min-w-0" open={modelOpen()} onOpen={modelOpen.set} />
+          <Model class="min-w-0 shrink" open={modelOpen()} onOpen={modelOpen.set} />
         </ComposerPinned>
         <ComposerTools>
           <If when={agent()?.permissions.length}>
@@ -579,7 +579,7 @@ export function ProjectComposer(props: {
             phone
               ? () => (
                   // Without a class it is as wide as its words, under what is after it.
-                  <Model class="min-w-0" open={pinnedOpen()} onOpen={pinnedOpen.set} />
+                  <Model class="min-w-0 shrink" open={pinnedOpen()} onOpen={pinnedOpen.set} />
                 )
               : undefined
           }
