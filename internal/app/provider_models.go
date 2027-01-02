@@ -68,11 +68,33 @@ func (q providerModelLister) Query(ctx context.Context, _ keywire.Peer, args []b
 	ctx, cancel := context.WithTimeout(ctx, modelsTimeout)
 	defer cancel()
 	out := &apppb.ProviderModelList{Listed: map[string]*apppb.ModelIds{}, Errors: map[string]string{}}
+	if m.GetId() != "" {
+		if ids, ok := q.a.providerPluginModels(ctx, m.GetId(), true); ok {
+			for _, d := range dialects {
+				out.Listed[d] = &apppb.ModelIds{Ids: ids}
+			}
+			return proto.Marshal(out)
+		}
+	}
 	listed, failed := listDialects(ctx, u, dialects, secret)
 	for d, ids := range listed {
 		out.Listed[d] = &apppb.ModelIds{Ids: ids}
 	}
+	// When a dialect-translating provider plugin is active (or another dialect
+	// on the same provider already listed models cleanly), backfill dialects
+	// whose vendor endpoint lacks /v1/models instead of surfacing spurious 404s.
+	var fallback []string
+	for _, d := range dialects {
+		if ids := listed[d]; len(ids) > 0 {
+			fallback = ids
+			break
+		}
+	}
 	for d, err := range failed {
+		if len(fallback) > 0 && q.a.providerPluginConfigured() {
+			out.Listed[d] = &apppb.ModelIds{Ids: fallback}
+			continue
+		}
 		out.Errors[d] = err.Error()
 	}
 	return proto.Marshal(out)

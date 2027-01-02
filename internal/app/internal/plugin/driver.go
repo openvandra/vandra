@@ -43,6 +43,10 @@ var localDrivers = map[Driver]localDriver{
 		caps:     [][]string{{"knock"}, {"knock", "http"}},
 		capGrant: map[string]string{"http": "admission.http"},
 	},
+	DriverProvider: {
+		kind:   KindProviderPlane,
+		within: []string{"dialects", "presets", "models", "catalog", "proxy", "admin_ui"},
+	},
 }
 
 // LocalPlan is a local plugin as its driver implies it, before it runs.

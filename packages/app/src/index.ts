@@ -98,6 +98,7 @@ import {
 } from "./gen/vandra/app/v1/app_pb.ts";
 import type { Engine } from "./gen/vandra/app/v1/bridge_pb.ts";
 import { type Prompt, PromptSchema } from "./gen/vandra/app/v1/prompts_pb.ts";
+import type { ProviderAdminUI } from "./gen/vandra/app/v1/provider_plugin_pb.ts";
 import { newId } from "./uri.ts";
 
 export * from "./agents.ts";
@@ -268,6 +269,13 @@ export async function listProviderCatalog(
   dialects: string[],
 ): Promise<ProviderCatalog> {
   return query(client, API.providerCatalog, { dialects });
+}
+
+// getProviderAdminUI asks whether the Node's active provider plugin serves
+// a native configuration UI and, when available, returns a one-time entry
+// path for opening it through the Node's authenticated reverse proxy.
+export async function getProviderAdminUI(client: Pick<Remote, "query">): Promise<ProviderAdminUI> {
+  return query(client, API.providerAdminUI, {});
 }
 
 // resolveProvider resolves a target for dialects as saving it would: where
@@ -903,6 +911,7 @@ export async function configureAdmission(
 
 export * from "./antigravity.ts";
 export * from "./exits.ts";
+export type { ProviderAdminUI } from "./gen/vandra/app/v1/provider_plugin_pb.ts";
 export type { WatchView, WatchWake } from "./gen/vandra/app/v1/watch_pb.ts";
 export * from "./messages.ts";
 export * from "./plugins.ts";

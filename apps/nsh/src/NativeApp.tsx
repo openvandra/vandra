@@ -145,7 +145,7 @@ import {
   themePreference,
   updatePreferences,
 } from "./preferences.ts";
-import { providerNavigation } from "./provider-navigation.ts";
+import { type ProviderAdminUIState, providerNavigation } from "./provider-navigation.ts";
 import { RelayPairing } from "./RelayPairing.tsx";
 import { ShareConversation, Sharing } from "./Sharing.tsx";
 import { barMenu } from "./shared/barMessage.ts";
@@ -182,6 +182,7 @@ import { OwnConfigurations } from "./views/OwnConfigurations.tsx";
 import { PairingApproval } from "./views/PairingApproval.tsx";
 import type { ProjectRestoreFailure } from "./views/PastList.tsx";
 import { projectDetail } from "./views/ProjectDetail.tsx";
+import { ProviderConsolePage } from "./views/ProviderConsolePage.tsx";
 import { ProviderEditor } from "./views/ProviderEditor.tsx";
 import { pt } from "./views/pluginMessages.ts";
 import { SettingsPage } from "./views/SettingsPage.tsx";
@@ -260,6 +261,7 @@ const settingPages = new Set<Page>([
   "usage",
   "sharing",
   "providers",
+  "provider-console",
   "plugins",
   "own-configuration",
   "devices",
@@ -713,12 +715,21 @@ export function NativeApp(props: {
     providerPreset.set(undefined);
     providerAgent.set(undefined);
   });
+  const providerAdminUI = signal<ProviderAdminUIState | undefined>(undefined);
   const providerPlaces = providerNavigation({
     client: props.client,
     snapshot: state,
-    active: () => page() === "providers" || page() === "own-configuration",
+    active: () =>
+      page() === "providers" || page() === "own-configuration" || page() === "provider-console",
     own: () => page() === "own-configuration",
+    console: () => page() === "provider-console",
     selected: providerId,
+    onConsole: () => {
+      providerId.set(undefined);
+      providerPreset.set(undefined);
+      providerAgent.set(undefined);
+      showPage("provider-console");
+    },
     onOwn: () => showPage("own-configuration"),
     onProvider: (id) => {
       providerPreset.set(undefined);
@@ -732,6 +743,7 @@ export function NativeApp(props: {
       providerId.set(newId());
       showPage("providers");
     },
+    onAdminUI: (info) => providerAdminUI.set(info),
     onError: (cause) => error.set(cause),
   });
   const areaSidebar = ():
@@ -740,7 +752,7 @@ export function NativeApp(props: {
         sections: AreaSection[];
       }
     | undefined => {
-    if (page() === "providers" || page() === "own-configuration")
+    if (page() === "providers" || page() === "own-configuration" || page() === "provider-console")
       return {
         title: "Providers",
         sections: providerPlaces(),
@@ -2516,7 +2528,11 @@ export function NativeApp(props: {
                   testID="providers-page"
                   icon="CloudServer"
                   label="Providers"
-                  current={page() === "providers" || page() === "own-configuration"}
+                  current={
+                    page() === "providers" ||
+                    page() === "own-configuration" ||
+                    page() === "provider-console"
+                  }
                   onPress={() => showPage("providers")}
                 />
                 <AgentAppRailItem
@@ -3205,6 +3221,7 @@ export function NativeApp(props: {
                   "devices",
                   "defaults",
                   "providers",
+                  "provider-console",
                   "plugins",
                   "own-configuration",
                   "sharing",
@@ -3402,6 +3419,13 @@ export function NativeApp(props: {
                           }
                         : undefined
                     }
+                  />
+                </If>
+                <If when={page() === "provider-console" && providerAdminUI()?.available}>
+                  <ProviderConsolePage
+                    pluginId={providerAdminUI()?.pluginId ?? ""}
+                    canOpen={providerAdminUI()?.canOpen ?? false}
+                    onOpen={async () => (await props.client.providerAdminUI()).url}
                   />
                 </If>
                 <If when={page() === "providers"}>

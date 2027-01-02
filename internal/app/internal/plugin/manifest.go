@@ -22,6 +22,7 @@ const (
 	DriverACP       Driver = "acp/1"
 	DriverRouter    Driver = "router/1"
 	DriverAdmission Driver = "admission/1"
+	DriverProvider  Driver = "provider/1"
 	DriverEnvelope  Driver = "envelope/1"
 	// DriverInproc is a shipped plugin's function called in the Node.
 	DriverInproc Driver = "inproc/1"
@@ -29,7 +30,7 @@ const (
 
 var drivers = map[Driver]bool{
 	DriverAgent: true, DriverACP: true, DriverRouter: true,
-	DriverAdmission: true, DriverEnvelope: true, DriverInproc: true,
+	DriverAdmission: true, DriverProvider: true, DriverEnvelope: true, DriverInproc: true,
 }
 
 // Manifest is a plugin's vandra-plugin.json.

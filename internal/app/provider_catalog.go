@@ -42,7 +42,9 @@ func (q providerCatalogLister) Query(_ context.Context, _ keywire.Peer, args []b
 	if err != nil {
 		return nil, err
 	}
-	return proto.Marshal(catalogFor(cat, wanted))
+	out := catalogFor(cat, wanted)
+	q.a.mergeProviderPluginPresets(out, wanted)
+	return proto.Marshal(out)
 }
 
 // catalogFor lists the catalog's providers with the sites and endpoints

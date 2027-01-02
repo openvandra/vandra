@@ -457,6 +457,16 @@ type App struct {
 	exitPool        exitPool
 	afterExitRedeem func() error
 	ExitHost        ExitHost
+	// ProviderPlugin configures the exclusive external provider/1 plugin on
+	// this Node.
+	ProviderPlugin             *ProviderPluginConfig
+	providerPlugin             providerPluginState
+	providerAdminUI            providerAdminUIAuth
+	providerPluginSync         chan struct{}
+	providerPluginReset        chan struct{}
+	providerDirectoryPull      chan struct{}
+	providerCatalogRefresh     chan struct{}
+	providerPluginPollInterval time.Duration
 
 	routerMu        sync.RWMutex
 	routerPreparing atomic.Int32
@@ -813,76 +823,80 @@ func New(offered ...Offered) *App {
 		VerifyShareToken: func(b []byte, network keywire.NetworkID, now time.Time) (keywire.Token, error) {
 			return keywire.VerifyToken(b, network, now, Domain)
 		},
-		guestNotice:          guestNotice,
-		shareAccept:          make(chan struct{}, 8),
-		gens:                 newGenerations(),
-		accountsPoke:         make(chan struct{}, 1),
-		accountProbesPending: map[string]chan struct{}{},
-		gated:                map[string]map[string]struct{}{},
-		replacing:            map[string]bool{},
-		dirty:                map[string]struct{}{},
-		wake:                 make(chan struct{}, 1),
-		active:               map[string]*turn{},
-		toolFuncs:            map[string]askingFunc{},
-		toolSchemas:          map[string]json.RawMessage{},
-		waiters:              map[*waiter]struct{}{},
-		outbox:               map[string]int64{},
-		delivering:           map[string]struct{}{},
-		outboxPoke:           make(chan struct{}, 1),
-		providersChanged:     make(chan struct{}, 1),
-		providersPull:        make(chan struct{}, 1),
-		providerCleanup:      make(chan struct{}, 1),
-		accountCleanups:      make(chan struct{}, 1),
-		accountOps:           map[string]*accountOpState{},
-		routerChanged:        make(chan struct{}, 1),
-		routerPull:           make(chan struct{}, 1),
-		childDefaultsChanged: make(chan struct{}, 1),
-		childDefaultsPull:    make(chan struct{}, 1),
-		antigravityChanged:   make(chan struct{}, 1),
-		antigravityPull:      make(chan struct{}, 1),
-		providersListed:      make(chan struct{}, 1),
-		keysChanged:          make(chan struct{}, 1),
-		retracks:             map[string]int{},
-		retries:              map[string]time.Time{},
-		retryPoke:            make(chan struct{}, 1),
-		watchPoke:            make(chan struct{}, 1),
-		prompts:              promptClock{poke: make(chan struct{}, 1)},
-		retryDelays:          defaultRetryDelays,
-		limitSlack:           defaultLimitSlack,
-		relaysChanged:        make(chan struct{}, 1),
-		relaysPull:           make(chan struct{}, 1),
-		pendingAsks:          map[string]map[string]struct{}{},
-		sends:                map[string]*rate.Limiter{},
-		refresh:              make(chan struct{}, 1),
-		takeOvers:            make(chan takeOverAsk, 16),
-		elsewherePoke:        make(chan struct{}, 1),
-		stopAsks:             map[string]stopAsk{},
-		stopping:             map[string]stopAsk{},
-		archiving:            map[string]bool{},
-		switching:            map[string]bool{},
-		switchedAccount:      map[string]bool{},
-		processesPoke:        make(chan struct{}, 1),
-		backgroundPoke:       make(chan struct{}, 1),
-		backgroundCheck:      make(chan chan error),
-		loadPoke:             make(chan struct{}, 1),
-		taskReads:            make(chan string, 16),
-		ledgerPoke:           make(chan struct{}, 1),
-		searchPoke:           make(chan struct{}, 1),
-		scanPoke:             make(chan struct{}, 1),
-		listed:               map[string]map[string]struct{}{},
-		models:               map[string][]*apppb.Model{},
-		ownProviders:         map[string][]*apppb.AgentOwnProvider{},
-		agentCommands:        map[string][]*apppb.Command{},
-		sessionAccounts:      map[string]uint64{},
-		stall:                stallAfter,
-		pendingRevokes:       map[string]*apppb.EventActor{},
-		pendingAnswers:       map[string]pairingAnswer{},
-		pendingKeeps:         map[string]struct{}{},
-		pendingRenames:       map[string]deviceRename{},
-		activeRevokes:        map[string]*apppb.EventActor{},
-		activeAnswers:        map[string]pairingAnswer{},
-		activeRenames:        map[string]*apppb.EventActor{},
-		devicesWake:          make(chan struct{}, 1),
+		guestNotice:            guestNotice,
+		shareAccept:            make(chan struct{}, 8),
+		gens:                   newGenerations(),
+		accountsPoke:           make(chan struct{}, 1),
+		accountProbesPending:   map[string]chan struct{}{},
+		gated:                  map[string]map[string]struct{}{},
+		replacing:              map[string]bool{},
+		dirty:                  map[string]struct{}{},
+		wake:                   make(chan struct{}, 1),
+		active:                 map[string]*turn{},
+		toolFuncs:              map[string]askingFunc{},
+		toolSchemas:            map[string]json.RawMessage{},
+		waiters:                map[*waiter]struct{}{},
+		outbox:                 map[string]int64{},
+		delivering:             map[string]struct{}{},
+		outboxPoke:             make(chan struct{}, 1),
+		providersChanged:       make(chan struct{}, 1),
+		providersPull:          make(chan struct{}, 1),
+		providerCleanup:        make(chan struct{}, 1),
+		accountCleanups:        make(chan struct{}, 1),
+		accountOps:             map[string]*accountOpState{},
+		routerChanged:          make(chan struct{}, 1),
+		routerPull:             make(chan struct{}, 1),
+		childDefaultsChanged:   make(chan struct{}, 1),
+		childDefaultsPull:      make(chan struct{}, 1),
+		antigravityChanged:     make(chan struct{}, 1),
+		antigravityPull:        make(chan struct{}, 1),
+		providersListed:        make(chan struct{}, 1),
+		providerPluginSync:     make(chan struct{}, 1),
+		providerPluginReset:    make(chan struct{}, 1),
+		providerDirectoryPull:  make(chan struct{}, 1),
+		providerCatalogRefresh: make(chan struct{}, 1),
+		keysChanged:            make(chan struct{}, 1),
+		retracks:               map[string]int{},
+		retries:                map[string]time.Time{},
+		retryPoke:              make(chan struct{}, 1),
+		watchPoke:              make(chan struct{}, 1),
+		prompts:                promptClock{poke: make(chan struct{}, 1)},
+		retryDelays:            defaultRetryDelays,
+		limitSlack:             defaultLimitSlack,
+		relaysChanged:          make(chan struct{}, 1),
+		relaysPull:             make(chan struct{}, 1),
+		pendingAsks:            map[string]map[string]struct{}{},
+		sends:                  map[string]*rate.Limiter{},
+		refresh:                make(chan struct{}, 1),
+		takeOvers:              make(chan takeOverAsk, 16),
+		elsewherePoke:          make(chan struct{}, 1),
+		stopAsks:               map[string]stopAsk{},
+		stopping:               map[string]stopAsk{},
+		archiving:              map[string]bool{},
+		switching:              map[string]bool{},
+		switchedAccount:        map[string]bool{},
+		processesPoke:          make(chan struct{}, 1),
+		backgroundPoke:         make(chan struct{}, 1),
+		backgroundCheck:        make(chan chan error),
+		loadPoke:               make(chan struct{}, 1),
+		taskReads:              make(chan string, 16),
+		ledgerPoke:             make(chan struct{}, 1),
+		searchPoke:             make(chan struct{}, 1),
+		scanPoke:               make(chan struct{}, 1),
+		listed:                 map[string]map[string]struct{}{},
+		models:                 map[string][]*apppb.Model{},
+		ownProviders:           map[string][]*apppb.AgentOwnProvider{},
+		agentCommands:          map[string][]*apppb.Command{},
+		sessionAccounts:        map[string]uint64{},
+		stall:                  stallAfter,
+		pendingRevokes:         map[string]*apppb.EventActor{},
+		pendingAnswers:         map[string]pairingAnswer{},
+		pendingKeeps:           map[string]struct{}{},
+		pendingRenames:         map[string]deviceRename{},
+		activeRevokes:          map[string]*apppb.EventActor{},
+		activeAnswers:          map[string]pairingAnswer{},
+		activeRenames:          map[string]*apppb.EventActor{},
+		devicesWake:            make(chan struct{}, 1),
 	}
 	a.inproc, a.routerInitErr = shippedRouters()
 	a.refresh <- struct{}{}
@@ -1037,6 +1051,11 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(stampsQuery, providerStamper{a})
 	r.HandleQuery(pullQuery, providerPuller{a})
 	r.HandleQuery(changedQuery, providersTold{a})
+	r.HandleQuery(providerPluginCatalogQuery, providerPluginCatalogSharer{a})
+	r.HandleQuery(providerPluginChangedQuery, providerPluginCatalogTold{a})
+	r.HandleQuery(providerDirectoryQuery, providerDirectoryLister{a})
+	r.HandleQuery(providerAdminUIQuery, providerAdminUIQuerier{a})
+	r.HandleChannel(providerProxyChannel, a.serveProviderProxy)
 	r.HandleQuery(sharedRelaysQuery, relaysSharer{a})
 	r.HandleQuery(relaysChangedQuery, relaysTold{a})
 	r.HandleChannel(voiceDictateChannel, a.dictateVoice)
@@ -1210,6 +1229,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.exitsLoop(ctx) })
 	a.turns.Go(func() { a.exitDiscoveryLoop(ctx) })
 	a.turns.Go(func() { a.exitHostLoop(ctx) })
+	a.turns.Go(func() { a.runProviderPlane(ctx) })
 	for _, collection := range []string{providers, agents, ownsOff} {
 		a.turns.Go(func() { a.exitLendingLoop(ctx, collection) })
 	}

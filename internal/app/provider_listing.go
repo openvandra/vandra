@@ -118,7 +118,22 @@ func (a *App) listEndpoint(ctx context.Context, p *apppb.Provider) bool {
 	}
 	c, cancel := context.WithTimeout(ctx, modelsTimeout)
 	defer cancel()
-	got, failed := listDialects(c, u, p.GetDialects(), secret)
+	var got map[string][]string
+	var failed map[string]error
+	listDialectsSet := p.GetDialects()
+	if ids, okPlugin := a.providerPluginModels(c, p.GetId(), true); okPlugin {
+		if ds := a.providerPluginDialectsFor(p.GetId()); len(ds) > 0 {
+			listDialectsSet = ds
+		}
+		got = make(map[string][]string, len(listDialectsSet))
+		for _, d := range listDialectsSet {
+			got[d] = ids
+		}
+	} else if a.providerPluginConfigured() {
+		return false
+	} else {
+		got, failed = listDialects(c, u, p.GetDialects(), secret)
+	}
 	for d, err := range failed {
 		slog.Info("listing a provider's models failed", "provider", p.GetName(), "dialect", d, "err", err)
 	}
@@ -132,7 +147,7 @@ func (a *App) listEndpoint(ctx context.Context, p *apppb.Provider) bool {
 			return err
 		}
 		listed := map[string]*apppb.ModelIds{}
-		for _, d := range p.GetDialects() {
+		for _, d := range listDialectsSet {
 			if ids, ok := got[d]; ok {
 				listed[d] = &apppb.ModelIds{Ids: ids}
 			} else if was, ok := now.GetListed()[d]; ok {

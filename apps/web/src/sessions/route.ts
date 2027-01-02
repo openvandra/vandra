@@ -5,7 +5,8 @@ import { type SettingsSubpage, settingsSubpages } from "./settingsPages.ts";
 // Route is what the main area shows. It lives in the address's fragment,
 // as a link's https twin does, so that any server can serve the app.
 // own is the Node's agents' own configurations.
-export type ProviderSelection = { id: string } | { preset: string } | { own: true };
+export type ProviderSelection =
+  { id: string } | { preset: string } | { own: true } | { console: true };
 
 // SharingView is a part of the sharing page; a person's key, hex or
 // "share:…", is never one of their names.
@@ -186,6 +187,7 @@ function parsePageRoute(hash: string): PageRoute {
     }
     case "providers": {
       if (!rest) return { kind: "providers" };
+      if (rest === "console") return { kind: "providers", selection: { console: true } };
       if (rest === "own") return { kind: "providers", selection: { own: true } };
       if (rest.startsWith("new/")) {
         const preset = decodeURIComponent(rest.slice(4));
@@ -247,9 +249,11 @@ function pageHref(r: PageRoute): string {
         ? "#/providers"
         : "id" in r.selection
           ? `#/providers/${encodeURIComponent(r.selection.id)}`
-          : "own" in r.selection
-            ? "#/providers/own"
-            : `#/providers/new/${encodeURIComponent(r.selection.preset)}`;
+          : "console" in r.selection
+            ? "#/providers/console"
+            : "own" in r.selection
+              ? "#/providers/own"
+              : `#/providers/new/${encodeURIComponent(r.selection.preset)}`;
     case "search":
       return r.text === "" ? "#/search" : `#/search/${encodeURIComponent(r.text)}`;
   }
