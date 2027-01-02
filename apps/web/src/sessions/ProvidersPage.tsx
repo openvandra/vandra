@@ -1,8 +1,12 @@
+import { LinkSquare02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import type { Remote } from "@openvandra/keywire/state";
 import type { Agent, AppCommands } from "@vandra/app";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AgentAppHeader, useAgentAppLayout } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { t } from "../shared/messages.ts";
 import { OwnConfigurations } from "./OwnConfiguration.tsx";
 import { ProviderForm, type ProviderMachine } from "./ProviderForm.tsx";
@@ -13,6 +17,7 @@ import { homeOf, type NetworkProviders, ownerName } from "./providerHome.ts";
 import { type OwnNode, ownAgents, providerPlaces } from "./providerPlaces.ts";
 import { agentNames, spokenDialects, usesProviders } from "./providers.ts";
 import { navigate, type Route, routeHref } from "./route.ts";
+import { useProviderAdminUI } from "./useProviderAdminUI.ts";
 import { useProviderCatalog } from "./useProviderCatalog.ts";
 
 export function ProvidersPage({
@@ -44,11 +49,27 @@ export function ProvidersPage({
   // they are a page too, before a provider's.
   const phone = useAgentAppLayout().phone;
   const catalog = useProviderCatalog(client, spokenDialects(agents));
+  const adminUI = useProviderAdminUI(!node.route ? client : undefined);
   const { providers, owners } = network;
   const presets = catalogPresets(catalog, agents, providers);
   const places = providerPlaces(providers, presets, ownNodes);
   const listed = [...places.services, ...places.compatible, ...places.accounts];
   const asked = route.selection;
+  const consoleOpen = !!(asked && "console" in asked && adminUI?.available);
+  const [iframeSrc, setIframeSrc] = useState("");
+  useEffect(() => {
+    if (!consoleOpen || !adminUI?.available) {
+      setIframeSrc("");
+      return;
+    }
+    let live = true;
+    void adminUI.claimEntryPath().then((src) => {
+      if (live && src) setIframeSrc(src);
+    });
+    return () => {
+      live = false;
+    };
+  }, [consoleOpen, adminUI]);
   const provider =
     asked && "id" in asked ? listed.find((p) => p.provider?.id === asked.id)?.provider : undefined;
   const preset = provider
@@ -60,17 +81,55 @@ export function ProvidersPage({
   // saved or one deleted, shows no detail, without choosing another for it.
   const own = asked && "own" in asked && ownAgents(node.agents).length > 0;
   const selection =
-    provider || preset || own || (asked && "preset" in asked && asked.preset === "endpoint")
+    consoleOpen ||
+    provider ||
+    preset ||
+    own ||
+    (asked && "preset" in asked && asked.preset === "endpoint")
       ? asked
       : undefined;
-  const firstSelection = (listed[0] ?? places.add[0])?.selection;
+  const firstSelection = adminUI?.available
+    ? ({ console: true } as const)
+    : (listed[0] ?? places.add[0])?.selection;
   useEffect(() => {
-    if (!phone && !asked && firstSelection) {
+    if (!phone && !asked && firstSelection && (node.route || adminUI !== undefined)) {
       navigate({ ...route, selection: firstSelection }, true);
     }
-  }, [phone, asked, route, firstSelection]);
+  }, [phone, asked, route, firstSelection, node.route, adminUI]);
   const able = agents.filter(usesProviders);
   const back = { kind: "providers" as const, ...(route.node ? { node: route.node } : {}) };
+  if (consoleOpen && adminUI)
+    return (
+      <>
+        <AgentAppHeader
+          title={t("providers.console")}
+          actions={
+            <Button
+              variant="ghost"
+              size="sm"
+              nativeButton={false}
+              render={<a href={adminUI.basePath} target="_blank" rel="noreferrer" />}
+            >
+              <HugeiconsIcon icon={LinkSquare02Icon} strokeWidth={2} aria-hidden />
+              {t("providers.consoleOpen")}
+            </Button>
+          }
+        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          {iframeSrc ? (
+            <iframe
+              src={iframeSrc}
+              title={t("providers.console")}
+              className="min-h-0 w-full flex-1 border-0"
+            />
+          ) : (
+            <div className="flex flex-1 items-center justify-center">
+              <Spinner />
+            </div>
+          )}
+        </div>
+      </>
+    );
   if (selection)
     return (
       <>
@@ -122,6 +181,7 @@ export function ProvidersPage({
             route={route}
             limits={limits}
             ownerName={(id) => ownerName(machines, owners, id)}
+            {...(adminUI?.available ? { consolePluginId: adminUI.pluginId } : {})}
           />
         )}
       </AgentAppPage>

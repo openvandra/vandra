@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/provider_plugin.proto.
  */
 export const file_vandra_app_v1_provider_plugin: GenFile = /*@__PURE__*/
-  fileDesc("CiN2YW5kcmEvYXBwL3YxL3Byb3ZpZGVyX3BsdWdpbi5wcm90bxINdmFuZHJhLmFwcC52MSKxAgoTUmVtb3RlUHJvdmlkZXJFbnRyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2VncmVzc19ub2RlGAMgASgJEhEKCXBsdWdpbl9pZBgEIAEoCRIQCghkaWFsZWN0cxgFIAMoCRIOCgZtb2RlbHMYBiADKAkSMQoIZXhwb3N1cmUYByABKA4yHy52YW5kcmEuYXBwLnYxLlByb3ZpZGVyRXhwb3N1cmUSFQoNYWxsb3dlZF9ub2RlcxgIIAMoCRIUCgxwaW5uZWRfYWdlbnQYCSABKAkSDgoGb25saW5lGAogASgIEhYKDmF2YWlsYWJsZV9oZXJlGAsgASgIEhoKEnVuYXZhaWxhYmxlX3JlYXNvbhgMIAEoCRISCgp1cGRhdGVkX21zGA0gASgDIhsKGUxpc3RQcm92aWRlclBsdWdpbkNhdGFsb2cihgEKFVByb3ZpZGVyUGx1Z2luQ2F0YWxvZxIPCgdub2RlX2lkGAEgASgJEhEKCXBsdWdpbl9pZBgCIAEoCRI1Cglwcm92aWRlcnMYAyADKAsyIi52YW5kcmEuYXBwLnYxLlJlbW90ZVByb3ZpZGVyRW50cnkSEgoKdXBkYXRlZF9tcxgEIAEoAyIXChVQcm92aWRlclBsdWdpbkNoYW5nZWQiFwoVTGlzdFByb3ZpZGVyRGlyZWN0b3J5IkoKEVByb3ZpZGVyRGlyZWN0b3J5EjUKCXByb3ZpZGVycxgBIAMoCzIiLnZhbmRyYS5hcHAudjEuUmVtb3RlUHJvdmlkZXJFbnRyeSLFAQoRUHJvdmlkZXJQcm94eU9wZW4SEwoLcHJvdmlkZXJfaWQYASABKAkSDgoGbWV0aG9kGAIgASgJEgwKBHBhdGgYAyABKAkSDQoFcXVlcnkYBCABKAkSPgoHaGVhZGVycxgFIAMoCzItLnZhbmRyYS5hcHAudjEuUHJvdmlkZXJQcm94eU9wZW4uSGVhZGVyc0VudHJ5Gi4KDEhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIqMBChlQcm92aWRlclByb3h5UmVzcG9uc2VIZWFkEg4KBnN0YXR1cxgBIAEoBRJGCgdoZWFkZXJzGAIgAygLMjUudmFuZHJhLmFwcC52MS5Qcm92aWRlclByb3h5UmVzcG9uc2VIZWFkLkhlYWRlcnNFbnRyeRouCgxIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKIAQoSUHJvdmlkZXJQcm94eUZyYW1lEjgKBGhlYWQYASABKAsyKC52YW5kcmEuYXBwLnYxLlByb3ZpZGVyUHJveHlSZXNwb25zZUhlYWRIABIPCgVjaHVuaxgCIAEoDEgAEg4KBGRvbmUYAyABKAhIABIPCgVlcnJvchgEIAEoCUgAQgYKBGtpbmQqygEKEFByb3ZpZGVyRXhwb3N1cmUSIQodUFJPVklERVJfRVhQT1NVUkVfVU5TUEVDSUZJRUQQABIgChxQUk9WSURFUl9FWFBPU1VSRV9MT0NBTF9PTkxZEAESJgoiUFJPVklERVJfRVhQT1NVUkVfTkVUV09SS19WSUFfRVhJVBACEiAKHFBST1ZJREVSX0VYUE9TVVJFX1JFU1RSSUNURUQQAxInCiNQUk9WSURFUl9FWFBPU1VSRV9BR0VOVF9QSU5ORURfRVhJVBAEQi1aK2dpdGh1Yi5jb20vb3BlbnZhbmRyYS92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
+  fileDesc("CiN2YW5kcmEvYXBwL3YxL3Byb3ZpZGVyX3BsdWdpbi5wcm90bxINdmFuZHJhLmFwcC52MSKxAgoTUmVtb3RlUHJvdmlkZXJFbnRyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2VncmVzc19ub2RlGAMgASgJEhEKCXBsdWdpbl9pZBgEIAEoCRIQCghkaWFsZWN0cxgFIAMoCRIOCgZtb2RlbHMYBiADKAkSMQoIZXhwb3N1cmUYByABKA4yHy52YW5kcmEuYXBwLnYxLlByb3ZpZGVyRXhwb3N1cmUSFQoNYWxsb3dlZF9ub2RlcxgIIAMoCRIUCgxwaW5uZWRfYWdlbnQYCSABKAkSDgoGb25saW5lGAogASgIEhYKDmF2YWlsYWJsZV9oZXJlGAsgASgIEhoKEnVuYXZhaWxhYmxlX3JlYXNvbhgMIAEoCRISCgp1cGRhdGVkX21zGA0gASgDIhsKGUxpc3RQcm92aWRlclBsdWdpbkNhdGFsb2cihgEKFVByb3ZpZGVyUGx1Z2luQ2F0YWxvZxIPCgdub2RlX2lkGAEgASgJEhEKCXBsdWdpbl9pZBgCIAEoCRI1Cglwcm92aWRlcnMYAyADKAsyIi52YW5kcmEuYXBwLnYxLlJlbW90ZVByb3ZpZGVyRW50cnkSEgoKdXBkYXRlZF9tcxgEIAEoAyIXChVQcm92aWRlclBsdWdpbkNoYW5nZWQiFwoVTGlzdFByb3ZpZGVyRGlyZWN0b3J5IkoKEVByb3ZpZGVyRGlyZWN0b3J5EjUKCXByb3ZpZGVycxgBIAMoCzIiLnZhbmRyYS5hcHAudjEuUmVtb3RlUHJvdmlkZXJFbnRyeSLFAQoRUHJvdmlkZXJQcm94eU9wZW4SEwoLcHJvdmlkZXJfaWQYASABKAkSDgoGbWV0aG9kGAIgASgJEgwKBHBhdGgYAyABKAkSDQoFcXVlcnkYBCABKAkSPgoHaGVhZGVycxgFIAMoCzItLnZhbmRyYS5hcHAudjEuUHJvdmlkZXJQcm94eU9wZW4uSGVhZGVyc0VudHJ5Gi4KDEhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIqMBChlQcm92aWRlclByb3h5UmVzcG9uc2VIZWFkEg4KBnN0YXR1cxgBIAEoBRJGCgdoZWFkZXJzGAIgAygLMjUudmFuZHJhLmFwcC52MS5Qcm92aWRlclByb3h5UmVzcG9uc2VIZWFkLkhlYWRlcnNFbnRyeRouCgxIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKIAQoSUHJvdmlkZXJQcm94eUZyYW1lEjgKBGhlYWQYASABKAsyKC52YW5kcmEuYXBwLnYxLlByb3ZpZGVyUHJveHlSZXNwb25zZUhlYWRIABIPCgVjaHVuaxgCIAEoDEgAEg4KBGRvbmUYAyABKAhIABIPCgVlcnJvchgEIAEoCUgAQgYKBGtpbmQiFAoSR2V0UHJvdmlkZXJBZG1pblVJInYKD1Byb3ZpZGVyQWRtaW5VSRIRCglhdmFpbGFibGUYASABKAgSEQoJcGx1Z2luX2lkGAIgASgJEhMKC3BsdWdpbl9uYW1lGAMgASgJEhIKCmVudHJ5X3BhdGgYBCABKAkSFAoMY2FwYWJpbGl0aWVzGAUgAygJKsoBChBQcm92aWRlckV4cG9zdXJlEiEKHVBST1ZJREVSX0VYUE9TVVJFX1VOU1BFQ0lGSUVEEAASIAocUFJPVklERVJfRVhQT1NVUkVfTE9DQUxfT05MWRABEiYKIlBST1ZJREVSX0VYUE9TVVJFX05FVFdPUktfVklBX0VYSVQQAhIgChxQUk9WSURFUl9FWFBPU1VSRV9SRVNUUklDVEVEEAMSJwojUFJPVklERVJfRVhQT1NVUkVfQUdFTlRfUElOTkVEX0VYSVQQBEItWitnaXRodWIuY29tL29wZW52YW5kcmEvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
 
 /**
  * RemoteProviderEntry is a sanitized, secret-free directory entry for a
@@ -307,6 +307,61 @@ export type ProviderProxyFrame = Message<"vandra.app.v1.ProviderProxyFrame"> & {
  */
 export const ProviderProxyFrameSchema: GenMessage<ProviderProxyFrame> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_provider_plugin, 8);
+
+/**
+ * GetProviderAdminUI requests a one-time authenticated entry URL for the active
+ * provider/1 plugin's native web configuration UI.
+ *
+ * @generated from message vandra.app.v1.GetProviderAdminUI
+ */
+export type GetProviderAdminUI = Message<"vandra.app.v1.GetProviderAdminUI"> & {
+};
+
+/**
+ * Describes the message vandra.app.v1.GetProviderAdminUI.
+ * Use `create(GetProviderAdminUISchema)` to create a new message.
+ */
+export const GetProviderAdminUISchema: GenMessage<GetProviderAdminUI> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_provider_plugin, 9);
+
+/**
+ * ProviderAdminUI describes the active provider/1 plugin's native web UI.
+ *
+ * @generated from message vandra.app.v1.ProviderAdminUI
+ */
+export type ProviderAdminUI = Message<"vandra.app.v1.ProviderAdminUI"> & {
+  /**
+   * @generated from field: bool available = 1;
+   */
+  available: boolean;
+
+  /**
+   * @generated from field: string plugin_id = 2;
+   */
+  pluginId: string;
+
+  /**
+   * @generated from field: string plugin_name = 3;
+   */
+  pluginName: string;
+
+  /**
+   * @generated from field: string entry_path = 4;
+   */
+  entryPath: string;
+
+  /**
+   * @generated from field: repeated string capabilities = 5;
+   */
+  capabilities: string[];
+};
+
+/**
+ * Describes the message vandra.app.v1.ProviderAdminUI.
+ * Use `create(ProviderAdminUISchema)` to create a new message.
+ */
+export const ProviderAdminUISchema: GenMessage<ProviderAdminUI> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_provider_plugin, 10);
 
 /**
  * ProviderExposure describes how a provider hosted by a provider/1 plugin on

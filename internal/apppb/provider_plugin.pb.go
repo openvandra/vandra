@@ -708,6 +708,121 @@ func (*ProviderProxyFrame_Done) isProviderProxyFrame_Kind() {}
 
 func (*ProviderProxyFrame_Error) isProviderProxyFrame_Kind() {}
 
+// GetProviderAdminUI requests a one-time authenticated entry URL for the active
+// provider/1 plugin's native web configuration UI.
+type GetProviderAdminUI struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetProviderAdminUI) Reset() {
+	*x = GetProviderAdminUI{}
+	mi := &file_vandra_app_v1_provider_plugin_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetProviderAdminUI) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetProviderAdminUI) ProtoMessage() {}
+
+func (x *GetProviderAdminUI) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_provider_plugin_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetProviderAdminUI.ProtoReflect.Descriptor instead.
+func (*GetProviderAdminUI) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_provider_plugin_proto_rawDescGZIP(), []int{9}
+}
+
+// ProviderAdminUI describes the active provider/1 plugin's native web UI.
+type ProviderAdminUI struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Available     bool                   `protobuf:"varint,1,opt,name=available,proto3" json:"available,omitempty"`
+	PluginId      string                 `protobuf:"bytes,2,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
+	PluginName    string                 `protobuf:"bytes,3,opt,name=plugin_name,json=pluginName,proto3" json:"plugin_name,omitempty"`
+	EntryPath     string                 `protobuf:"bytes,4,opt,name=entry_path,json=entryPath,proto3" json:"entry_path,omitempty"`
+	Capabilities  []string               `protobuf:"bytes,5,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProviderAdminUI) Reset() {
+	*x = ProviderAdminUI{}
+	mi := &file_vandra_app_v1_provider_plugin_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProviderAdminUI) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProviderAdminUI) ProtoMessage() {}
+
+func (x *ProviderAdminUI) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_provider_plugin_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProviderAdminUI.ProtoReflect.Descriptor instead.
+func (*ProviderAdminUI) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_provider_plugin_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ProviderAdminUI) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
+}
+
+func (x *ProviderAdminUI) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
+func (x *ProviderAdminUI) GetPluginName() string {
+	if x != nil {
+		return x.PluginName
+	}
+	return ""
+}
+
+func (x *ProviderAdminUI) GetEntryPath() string {
+	if x != nil {
+		return x.EntryPath
+	}
+	return ""
+}
+
+func (x *ProviderAdminUI) GetCapabilities() []string {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
+}
+
 var File_vandra_app_v1_provider_plugin_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_provider_plugin_proto_rawDesc = "" +
@@ -762,7 +877,16 @@ const file_vandra_app_v1_provider_plugin_proto_rawDesc = "" +
 	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunk\x12\x14\n" +
 	"\x04done\x18\x03 \x01(\bH\x00R\x04done\x12\x16\n" +
 	"\x05error\x18\x04 \x01(\tH\x00R\x05errorB\x06\n" +
-	"\x04kind*\xca\x01\n" +
+	"\x04kind\"\x14\n" +
+	"\x12GetProviderAdminUI\"\xb0\x01\n" +
+	"\x0fProviderAdminUI\x12\x1c\n" +
+	"\tavailable\x18\x01 \x01(\bR\tavailable\x12\x1b\n" +
+	"\tplugin_id\x18\x02 \x01(\tR\bpluginId\x12\x1f\n" +
+	"\vplugin_name\x18\x03 \x01(\tR\n" +
+	"pluginName\x12\x1d\n" +
+	"\n" +
+	"entry_path\x18\x04 \x01(\tR\tentryPath\x12\"\n" +
+	"\fcapabilities\x18\x05 \x03(\tR\fcapabilities*\xca\x01\n" +
 	"\x10ProviderExposure\x12!\n" +
 	"\x1dPROVIDER_EXPOSURE_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cPROVIDER_EXPOSURE_LOCAL_ONLY\x10\x01\x12&\n" +
@@ -783,7 +907,7 @@ func file_vandra_app_v1_provider_plugin_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_provider_plugin_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_vandra_app_v1_provider_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_vandra_app_v1_provider_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_vandra_app_v1_provider_plugin_proto_goTypes = []any{
 	(ProviderExposure)(0),             // 0: vandra.app.v1.ProviderExposure
 	(*RemoteProviderEntry)(nil),       // 1: vandra.app.v1.RemoteProviderEntry
@@ -795,15 +919,17 @@ var file_vandra_app_v1_provider_plugin_proto_goTypes = []any{
 	(*ProviderProxyOpen)(nil),         // 7: vandra.app.v1.ProviderProxyOpen
 	(*ProviderProxyResponseHead)(nil), // 8: vandra.app.v1.ProviderProxyResponseHead
 	(*ProviderProxyFrame)(nil),        // 9: vandra.app.v1.ProviderProxyFrame
-	nil,                               // 10: vandra.app.v1.ProviderProxyOpen.HeadersEntry
-	nil,                               // 11: vandra.app.v1.ProviderProxyResponseHead.HeadersEntry
+	(*GetProviderAdminUI)(nil),        // 10: vandra.app.v1.GetProviderAdminUI
+	(*ProviderAdminUI)(nil),           // 11: vandra.app.v1.ProviderAdminUI
+	nil,                               // 12: vandra.app.v1.ProviderProxyOpen.HeadersEntry
+	nil,                               // 13: vandra.app.v1.ProviderProxyResponseHead.HeadersEntry
 }
 var file_vandra_app_v1_provider_plugin_proto_depIdxs = []int32{
 	0,  // 0: vandra.app.v1.RemoteProviderEntry.exposure:type_name -> vandra.app.v1.ProviderExposure
 	1,  // 1: vandra.app.v1.ProviderPluginCatalog.providers:type_name -> vandra.app.v1.RemoteProviderEntry
 	1,  // 2: vandra.app.v1.ProviderDirectory.providers:type_name -> vandra.app.v1.RemoteProviderEntry
-	10, // 3: vandra.app.v1.ProviderProxyOpen.headers:type_name -> vandra.app.v1.ProviderProxyOpen.HeadersEntry
-	11, // 4: vandra.app.v1.ProviderProxyResponseHead.headers:type_name -> vandra.app.v1.ProviderProxyResponseHead.HeadersEntry
+	12, // 3: vandra.app.v1.ProviderProxyOpen.headers:type_name -> vandra.app.v1.ProviderProxyOpen.HeadersEntry
+	13, // 4: vandra.app.v1.ProviderProxyResponseHead.headers:type_name -> vandra.app.v1.ProviderProxyResponseHead.HeadersEntry
 	8,  // 5: vandra.app.v1.ProviderProxyFrame.head:type_name -> vandra.app.v1.ProviderProxyResponseHead
 	6,  // [6:6] is the sub-list for method output_type
 	6,  // [6:6] is the sub-list for method input_type
@@ -829,7 +955,7 @@ func file_vandra_app_v1_provider_plugin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_provider_plugin_proto_rawDesc), len(file_vandra_app_v1_provider_plugin_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

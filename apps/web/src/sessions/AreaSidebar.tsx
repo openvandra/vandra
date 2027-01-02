@@ -44,6 +44,7 @@ import { everyAgent, providerLabel, providerReach, spokenDialects } from "./prov
 import { type Route, routeHref, sharingViews } from "./route.ts";
 import { sharingLabels } from "./SharingPage.tsx";
 import { type SettingsPageId, settingsLabels } from "./settingsPages.ts";
+import { useProviderAdminUI } from "./useProviderAdminUI.ts";
 import { useProviderCatalog } from "./useProviderCatalog.ts";
 import { ProviderIcon } from "./VendorIcon.tsx";
 
@@ -89,6 +90,7 @@ export function AreaSidebar({
   const entry = entryNode(nodes, entryKey)!;
   const everyone = everyAgent([...models.values()].map((m) => m.agents));
   const catalog = useProviderCatalog(entry.client, spokenDialects(everyone));
+  const adminUI = useProviderAdminUI(selected === entryKey ? entry.client : undefined);
   const there = (key: string) => (key === entryKey ? {} : { node: key });
   // Each Node, for an area that is one Node's at a time.
   const byNode = (to: (key: string) => Route): AppAreaSection => ({
@@ -302,11 +304,31 @@ export function AreaSidebar({
         href: href(to),
       };
     };
-    sections = placeSections(places).map((s) => ({
-      id: s.id,
-      label: s.title,
-      items: s.places.map(row),
-    }));
+    const consoleSections: AppAreaSection[] = adminUI?.available
+      ? [
+          {
+            id: "console",
+            items: [
+              {
+                id: "console",
+                label: t("providers.console"),
+                icon: <HugeiconsIcon icon={SlidersHorizontalIcon} strokeWidth={2} aria-hidden />,
+                ...(adminUI.pluginId ? { count: adminUI.pluginId } : {}),
+                current: shown !== undefined && "console" in shown,
+                href: href({ kind: "providers", selection: { console: true } }),
+              },
+            ],
+          },
+        ]
+      : [];
+    sections = [
+      ...consoleSections,
+      ...placeSections(places).map((s) => ({
+        id: s.id,
+        label: s.title,
+        items: s.places.map(row),
+      })),
+    ];
   }
   return (
     <AgentAppAreaSidebar

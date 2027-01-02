@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -57,7 +58,7 @@ func startFakeProviderPlugin(t *testing.T, pluginID, instanceID, helperToken str
 		pluginID:     pluginID,
 		instanceID:   instanceID,
 		helperToken:  helperToken,
-		capabilities: []string{"dialects", "presets", "models", "catalog", "proxy"},
+		capabilities: []string{"dialects", "presets", "models", "catalog", "proxy", "admin_ui"},
 		catalog:      slices.Clone(catalog),
 	}
 	mux := http.NewServeMux()
@@ -136,6 +137,22 @@ func startFakeProviderPlugin(t *testing.T, pluginID, instanceID, helperToken str
 		if flusher != nil {
 			flusher.Flush()
 		}
+	})
+	mux.HandleFunc("/v1/ui/", func(w http.ResponseWriter, r *http.Request) {
+		fp.mu.Lock()
+		wantTok := fp.helperToken
+		fp.mu.Unlock()
+		if wantTok != "" && r.Header.Get("Authorization") != "Bearer "+wantTok {
+			http.Error(w, "bad helper token", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/v1/ui/" || r.URL.Path == "/v1/ui" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, "<!doctype html><title>Fake Plugin UI</title>")
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "ok")
 	})
 
 	fp.srv = &http.Server{Handler: mux}
@@ -767,5 +784,146 @@ func TestProviderPluginRealBinaryE2E(t *testing.T) {
 	upstreamMu.Unlock()
 	if gotKey != "Bearer "+realKey {
 		t.Fatalf("upstream received auth %q, want Bearer %s", gotKey, realKey)
+	}
+}
+
+func TestProviderPluginAdminUIAndMirroredProviders(t *testing.T) {
+	fp := startFakeProviderPlugin(t, "synth", "inst-ui-1", "ui-secret-tok", []providerPluginCatalogEntry{
+		{
+			ID:       "native-oauth-claude",
+			Name:     "Native OAuth Claude",
+			Dialects: []string{lMessages, lChat},
+			Models:   []string{"claude-sonnet-4-6"},
+			Exposure: "local_only",
+		},
+	})
+	nodeIdx := 0
+	one, _, _, _ := newNodeFixtures(t, func(a *App) {
+		a.Secrets = t.TempDir()
+		if nodeIdx == 0 {
+			a.ProviderPlugin = &ProviderPluginConfig{
+				ID:        "synth",
+				Socket:    fp.sock,
+				ProxyAddr: "127.0.0.1:0",
+			}
+		}
+		nodeIdx++
+	})
+	a := one.app
+	ctx := one.ctx
+
+	// Wait until the plugin connects and mirrors its native provider row.
+	wantRowID := pluginMirroredRowID("synth", "native-oauth-claude")
+	var mirrored *apppb.Provider
+	one.eventually("mirrored plugin-native provider row", func() bool {
+		if !a.providerPluginServes("native-oauth-claude") {
+			return false
+		}
+		var found *apppb.Provider
+		_ = a.eachEntity(ctx, providers, func(b []byte) {
+			p := &apppb.Provider{}
+			if proto.Unmarshal(b, p) == nil && p.GetId() == wantRowID {
+				found = p
+			}
+		})
+		if found != nil {
+			mirrored = found
+			return true
+		}
+		return false
+	})
+	if !mirrored.GetLocal() || !mirrored.GetNoKey() {
+		t.Fatalf("mirrored row must be local and secret-free (local=%v noKey=%v)", mirrored.GetLocal(), mirrored.GetNoKey())
+	}
+	if !isPluginMirroredProvider(mirrored) {
+		t.Fatalf("expected isPluginMirroredProvider=true for %v", mirrored.GetTarget())
+	}
+
+	// Reached endpoint for the mirrored row must route through the local UDS proxy
+	// using the plugin's raw provider ID ("native-oauth-claude").
+	reached, err := a.reached(mirrored, lMessages)
+	if err != nil {
+		t.Fatalf("reached(mirrored): %v", err)
+	}
+	if !strings.Contains(reached.BaseURL, "/vandra/p/local/native-oauth-claude") {
+		t.Fatalf("reached mirrored BaseURL = %q, want raw plugin ID route", reached.BaseURL)
+	}
+
+	// provider.models query must route through providerPluginModels without upstream HTTP 404.
+	lister := providerModelLister{a: a}
+	reqBytes, err := proto.Marshal(&apppb.ListProviderModels{
+		Id:       mirrored.GetId(),
+		Target:   mirrored.GetTarget(),
+		Dialects: []string{lMessages, lChat},
+		NoKey:    true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outBytes, err := lister.Query(ctx, keywire.Peer{}, reqBytes)
+	if err != nil {
+		t.Fatalf("provider.models via plugin: %v", err)
+	}
+	var listed apppb.ProviderModelList
+	if err := proto.Unmarshal(outBytes, &listed); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed.GetListed()[lMessages].GetIds(); !slices.Contains(got, "synth-pro") {
+		t.Fatalf("provider.models %s = %v, want synth-pro from plugin", lMessages, got)
+	}
+	if got := listed.GetListed()[lChat].GetIds(); !slices.Contains(got, "synth-fast") {
+		t.Fatalf("provider.models %s = %v, want synth-fast from plugin", lChat, got)
+	}
+
+	// Admin UI handler security checks: unauthenticated request rejected with 401.
+	uiHandler := a.ProviderPluginUIHandler()
+	rec := httptest.NewRecorder()
+	uiHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/_provider-plugin-ui/", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated UI request = %d, want 401", rec.Code)
+	}
+
+	// Mint one-time entry ticket via provider.adminUI query.
+	querier := providerAdminUIQuerier{a: a}
+	adminBytes, err := querier.Query(ctx, keywire.Peer{}, nil)
+	if err != nil {
+		t.Fatalf("provider.adminUI: %v", err)
+	}
+	var adminUI apppb.ProviderAdminUI
+	if err := proto.Unmarshal(adminBytes, &adminUI); err != nil {
+		t.Fatal(err)
+	}
+	if !adminUI.GetAvailable() || adminUI.GetPluginId() != "synth" || !strings.HasPrefix(adminUI.GetEntryPath(), "/_provider-plugin-ui/_enter?ticket=") {
+		t.Fatalf("unexpected provider.adminUI response: %+v", &adminUI)
+	}
+
+	// Exchange one-time ticket -> sets HttpOnly; SameSite=Strict cookie & 303 redirect.
+	enterRec := httptest.NewRecorder()
+	uiHandler.ServeHTTP(enterRec, httptest.NewRequest(http.MethodGet, adminUI.GetEntryPath(), nil))
+	if enterRec.Code != http.StatusSeeOther || enterRec.Header().Get("Location") != "/_provider-plugin-ui/" {
+		t.Fatalf("_enter status=%d location=%q", enterRec.Code, enterRec.Header().Get("Location"))
+	}
+	cookies := enterRec.Result().Cookies()
+	if len(cookies) == 0 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
+		t.Fatalf("expected HttpOnly SameSite=Strict cookie, got %+v", cookies)
+	}
+
+	// Reusing the same ticket without the cookie must be rejected (401).
+	reuseRec := httptest.NewRecorder()
+	uiHandler.ServeHTTP(reuseRec, httptest.NewRequest(http.MethodGet, adminUI.GetEntryPath(), nil))
+	if reuseRec.Code != http.StatusUnauthorized {
+		t.Fatalf("reused ticket status=%d, want 401", reuseRec.Code)
+	}
+
+	// Authenticated request with session cookie proxies plugin UI with framing headers.
+	pageReq := httptest.NewRequest(http.MethodGet, "/_provider-plugin-ui/", nil)
+	pageReq.AddCookie(cookies[0])
+	pageRec := httptest.NewRecorder()
+	uiHandler.ServeHTTP(pageRec, pageReq)
+	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), "<title>Fake Plugin UI</title>") {
+		t.Fatalf("authenticated UI proxy status=%d body=%q", pageRec.Code, pageRec.Body.String())
+	}
+	if pageRec.Header().Get("X-Frame-Options") != "SAMEORIGIN" || !strings.Contains(pageRec.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'") {
+		t.Fatalf("missing framing protection headers: XFO=%q CSP=%q", pageRec.Header().Get("X-Frame-Options"), pageRec.Header().Get("Content-Security-Policy"))
 	}
 }

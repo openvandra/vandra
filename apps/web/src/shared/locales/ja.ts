@@ -1461,6 +1461,13 @@ export const ja = {
   "pairing.notice":
     "ペアリングを許可する前に、新しいデバイスに表示されているコードを確認してください。",
   "providers.title": "プロバイダー",
+  "providers.console": "プロバイダーコンソール",
+  "providers.consoleDescription":
+    "有効なプロバイダープラグインでプロバイダー、OAuth アカウント、モデルを管理します。",
+  "providers.consoleOpen": "新しいタブで開く",
+  "providers.consoleOpenBrowser": "プロバイダーコンソールを開く",
+  "providers.consoleRemoteHint":
+    "プロバイダーコンソールにアクセスするには、このマシンの Vandra Web アドレスを開いてください。",
   "providers.services": "サービス",
   "providers.compatible": "互換性あり",
   "providers.accounts": "アカウント",

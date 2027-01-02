@@ -25,6 +25,7 @@ import {
   decodeQueue,
   decodeTurn,
   findFiles,
+  getProviderAdminUI,
   giveSecret,
   type HourUsage,
   type Item,
@@ -571,6 +572,7 @@ export class NativeClient {
   #mediaGeneration = 0;
   #download?: FileDownload;
   #downloadNodeKey = "";
+  #nodeOrigin = "";
   #dialers?: NodeDialers;
   #stopReconnect?: ReturnType<typeof reconnectEndpoint>;
   #pairing?: AbortController;
@@ -1446,6 +1448,7 @@ export class NativeClient {
     this.creation.attach(remote, nodeKey, this.#commands(nodeKey).creation);
     const endpoint = nodeKey === hex(device.node) ? device.url : undefined;
     const origin = endpoint ? new URL(endpoint.replace(/^ws/, "http")).origin : "";
+    this.#nodeOrigin = origin;
     this.sharing.attach(
       remote,
       nodeKey,
@@ -3350,6 +3353,23 @@ export class NativeClient {
       ms: READ_TIMEOUT_MS,
       signal,
     });
+  }
+  async providerAdminUI(
+    signal?: AbortSignal,
+  ): Promise<{ available: boolean; pluginId: string; url: string; canOpen: boolean }> {
+    const locked = this.#lockNode();
+    if (this.writesFor(["provider.adminUI"]) !== "allowed") {
+      return { available: false, pluginId: "", url: "", canOpen: false };
+    }
+    const res = await readWithin((sig) => getProviderAdminUI(withSignal(locked.remote, sig)), {
+      ms: READ_TIMEOUT_MS,
+      signal,
+    });
+    if (!res.available || !res.entryPath) {
+      return { available: false, pluginId: "", url: "", canOpen: false };
+    }
+    const url = this.#nodeOrigin ? new URL(res.entryPath, this.#nodeOrigin).toString() : "";
+    return { available: true, pluginId: res.pluginId, url, canOpen: url !== "" };
   }
   providerModels(ask: Parameters<typeof listProviderModels>[1], signal?: AbortSignal) {
     const remote = this.#lockNode().remote;

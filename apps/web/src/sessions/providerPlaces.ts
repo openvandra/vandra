@@ -88,7 +88,13 @@ export function providerPlaces(
 
 // placeKey tells places apart.
 export const placeKey = ({ selection: s, node }: ProviderPlace) =>
-  "id" in s ? s.id : "own" in s ? `own/${node?.key}` : `new/${s.preset}`;
+  "id" in s
+    ? s.id
+    : "console" in s
+      ? "console"
+      : "own" in s
+        ? `own/${node?.key}`
+        : `new/${s.preset}`;
 
 // placeRoute is the route that shows place, on the Node at, if another
 // than the entry, unless it is a Node's own.

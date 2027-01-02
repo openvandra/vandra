@@ -118,6 +118,11 @@ func TestNshSendsOnlyWhatReleasedNodesServe(t *testing.T) {
 		const file = "packages/app/src/index.ts"
 		sources[file] = strings.Replace(sources[file], "return this.#send(API.sessionDismissTurn, { sessionId, turn, expectedLastTurn });", "", 1)
 	}
+	if methods["providerAdminUI"] == (sent{kind: "query", name: "provider.adminUI"}) &&
+		guardedProviderAdminUI(sources, string(guard)) {
+		const file = "packages/app/src/index.ts"
+		sources[file] = strings.Replace(sources[file], "return query(client, API.providerAdminUI, {});", "", 1)
+	}
 	accountSignIn := sent{file: "packages/app/src/agents.ts", kind: "channel", name: "provider.signIn"}
 	guardedSignIn := guardedProviderSignIn(sources, string(guard))
 	all, unread := names(sources, methods)
@@ -222,6 +227,38 @@ func guardedDismissTurn(sources map[string]string, guard string) bool {
 		strings.Contains(clientSrc, "new AppCommands(withSignal(locked.remote, sig)).dismissTurn(") &&
 		strings.Contains(viewSrc, `props.client.wantWrites("failed-turn", rawFailedActions().size > 0)`) &&
 		strings.Contains(viewSrc, `props.client.writesFor(["session.dismissTurn"]) === "allowed"`)
+}
+
+// Older Nodes lack provider.adminUI. Only the guarded provider flow may use it.
+func guardedProviderAdminUI(sources map[string]string, guard string) bool {
+	const wrapper = "packages/app/src/index.ts"
+	const client = "apps/nsh/src/client/client.ts"
+	const nav = "apps/nsh/src/provider-navigation.ts"
+	const app = "apps/nsh/src/NativeApp.tsx"
+	for file, src := range sources {
+		if strings.HasPrefix(file, "apps/nsh/") &&
+			file != client &&
+			file != nav &&
+			file != app &&
+			strings.Contains(withoutComments(src), "providerAdminUI") {
+			return false
+		}
+		if strings.HasPrefix(file, "apps/nsh/") &&
+			file != client &&
+			strings.Contains(withoutComments(src), "getProviderAdminUI") {
+			return false
+		}
+	}
+	guard = withoutComments(guard)
+	clientSrc := withoutComments(sources[client])
+	navSrc := withoutComments(sources[nav])
+	return strings.Count(sources[wrapper], "API.providerAdminUI") == 1 &&
+		strings.Count(guard, "API.providerAdminUI") == 2 &&
+		strings.Contains(guard, "op(API.providerAdminUI, {") &&
+		strings.Contains(clientSrc, "guardWrites(remote);") &&
+		strings.Contains(clientSrc, `this.writesFor(["provider.adminUI"]) !== "allowed"`) &&
+		strings.Contains(clientSrc, "getProviderAdminUI(withSignal(locked.remote, sig))") &&
+		strings.Contains(navSrc, `props.client.writesFor(["provider.adminUI"])`)
 }
 
 // A scan that misses a sender would pass whatever it sends.

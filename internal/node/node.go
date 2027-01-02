@@ -602,6 +602,7 @@ func Run(ctx context.Context, cfg Config) error {
 	apiHandler := apiFromPages(application.APIHandler(), names, trustedPairing)
 	mux.Handle("/api/", apiHandler)
 	mux.Handle("/mcp", apiHandler)
+	mux.Handle("/_provider-plugin-ui/", application.ProviderPluginUIHandler())
 	web := webui.Handler(cfg.Web)
 	mux.HandleFunc("GET /join-node", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Frame-Options", "DENY")

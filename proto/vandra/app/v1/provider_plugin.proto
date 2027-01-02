@@ -96,3 +96,16 @@ message ProviderProxyFrame {
     string error = 4;
   }
 }
+
+// GetProviderAdminUI requests a one-time authenticated entry URL for the active
+// provider/1 plugin's native web configuration UI.
+message GetProviderAdminUI {}
+
+// ProviderAdminUI describes the active provider/1 plugin's native web UI.
+message ProviderAdminUI {
+  bool available = 1;
+  string plugin_id = 2;
+  string plugin_name = 3;
+  string entry_path = 4;
+  repeated string capabilities = 5;
+}

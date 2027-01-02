@@ -362,7 +362,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 		dirsQuery, worktreesQuery, branchQuery,
 		enginesQuery, providerModelsQuery, providerCatalogQuery, providerResolveQuery,
 		"provider.cleanup", stampsQuery, pullQuery, changedQuery,
-		providerPluginCatalogQuery, providerPluginChangedQuery, providerDirectoryQuery,
+		providerPluginCatalogQuery, providerPluginChangedQuery, providerDirectoryQuery, providerAdminUIQuery,
 		sharedRelaysQuery, relaysChangedQuery, sharedVoiceQuery, voiceChangedQuery,
 		sharedDefaultsQuery, defaultsChangedQuery, sharedRouterQuery, routerChangedQuery,
 		sharedAntigravityQuery, antigravityChangedQuery,

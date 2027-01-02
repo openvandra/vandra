@@ -1,3 +1,5 @@
+import { SlidersHorizontalIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { type Agent, type Provider, ProviderKind } from "@vandra/app";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import {
@@ -36,15 +38,43 @@ type Props = {
   route: Extract<Route, { kind: "providers" }>;
   // ownerName names the machine a provider is kept on alone.
   ownerName: (id: string) => string | undefined;
+  consolePluginId?: string;
 };
 
 // phoneColumns are a row's on a page of its own, after its name: the
 // agents that use it, its key, and its models.
 const phoneColumns = 4;
 
-export function ProviderNav({ agents, limits, places, route, ownerName }: Props) {
+export function ProviderNav({ agents, limits, places, route, ownerName, consolePluginId }: Props) {
+  const consoleHref = routeHref({ kind: "providers", selection: { console: true } });
+  const consoleSelected = route.selection !== undefined && "console" in route.selection;
   return (
     <nav aria-label={t("providers.title")} className="flex flex-1 shrink-0 flex-col gap-8">
+      {consolePluginId !== undefined && (
+        <AgentAppProjectSection title={t("providers.console")}>
+          <ItemGroup columns={phoneColumns}>
+            <Item role="listitem" size="compact" data-active={consoleSelected || undefined}>
+              <ItemMedia variant="icon">
+                <HugeiconsIcon icon={SlidersHorizontalIcon} strokeWidth={2} aria-hidden />
+              </ItemMedia>
+              <ItemContent className="min-w-0">
+                <ItemTitle>
+                  <ItemLink
+                    href={consoleHref}
+                    aria-label={t("providers.console")}
+                    aria-current={consoleSelected ? "page" : undefined}
+                  >
+                    {t("providers.console")}
+                  </ItemLink>
+                </ItemTitle>
+              </ItemContent>
+              <ItemMeta align="start" className="font-mono">
+                {consolePluginId}
+              </ItemMeta>
+            </Item>
+          </ItemGroup>
+        </AgentAppProjectSection>
+      )}
       {placeSections(places).map((section) => (
         <AgentAppProjectSection key={section.id} title={section.title}>
           <ItemGroup columns={phoneColumns}>

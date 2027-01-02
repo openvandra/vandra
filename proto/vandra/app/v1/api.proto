@@ -3183,6 +3183,18 @@ service Vandra {
     };
   }
 
+  rpc ProviderAdminUI(.vandra.app.v1.GetProviderAdminUI) returns (.vandra.app.v1.ProviderAdminUI) {
+    option (method) = {
+      name: "provider.adminUI"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Returns a one-time entry path to the active provider/1 plugin's "
+        "native web configuration UI when it declares the admin_ui capability."
+    };
+  }
+
   rpc RelayShared(.vandra.app.v1.GetSharedRelays) returns (.vandra.app.v1.SharedRelays) {
     option (method) = {
       name: "relay.shared"

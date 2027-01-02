@@ -89,18 +89,20 @@ type ProviderPluginConfig struct {
 }
 
 type providerPluginState struct {
-	mu           sync.RWMutex
-	active       bool
-	pluginID     string
-	pluginName   string
-	proxyURL     string
-	helperToken  string
-	capabilities map[string]bool
-	synced       map[string]bool
-	localCatalog map[string]*apppb.RemoteProviderEntry
-	presets      []providerPluginPresetSpec
-	client       *http.Client
-	sock         string
+	mu            sync.RWMutex
+	active        bool
+	pluginID      string
+	pluginName    string
+	proxyURL      string
+	helperToken   string
+	capabilities  map[string]bool
+	synced        map[string]bool
+	localCatalog  map[string]*apppb.RemoteProviderEntry
+	mirroredToRaw map[string]string
+	presets       []providerPluginPresetSpec
+	client        *http.Client
+	uiTransport   *http.Transport
+	sock          string
 
 	// Per-provider scoped loopback proxy tokens: an agent granted provider A
 	// cannot reuse its token to call provider B.
@@ -228,8 +230,21 @@ func (a *App) providerPluginServes(providerID string) bool {
 	if a.providerPlugin.synced[providerID] {
 		return true
 	}
-	entry, ok := a.providerPlugin.localCatalog[providerID]
+	rawID := providerID
+	if mapped, ok := a.providerPlugin.mirroredToRaw[providerID]; ok {
+		rawID = mapped
+	}
+	entry, ok := a.providerPlugin.localCatalog[rawID]
 	return ok && entry.GetOnline()
+}
+
+func (a *App) providerPluginRawID(providerID string) string {
+	a.providerPlugin.mu.RLock()
+	defer a.providerPlugin.mu.RUnlock()
+	if mapped, ok := a.providerPlugin.mirroredToRaw[providerID]; ok {
+		return mapped
+	}
+	return providerID
 }
 
 func (a *App) providerPluginDialectsFor(providerID string) []string {
@@ -241,7 +256,11 @@ func (a *App) providerPluginDialectsFor(providerID string) []string {
 	if a.providerPlugin.capabilities["dialects"] {
 		return providerPluginDialects
 	}
-	if entry, ok := a.providerPlugin.localCatalog[providerID]; ok && len(entry.GetDialects()) > 0 {
+	rawID := providerID
+	if mapped, ok := a.providerPlugin.mirroredToRaw[providerID]; ok {
+		rawID = mapped
+	}
+	if entry, ok := a.providerPlugin.localCatalog[rawID]; ok && len(entry.GetDialects()) > 0 {
 		return slices.Clone(entry.GetDialects())
 	}
 	return nil
@@ -258,18 +277,19 @@ func (a *App) providerPluginReached(p *apppb.Provider, d string) (*Provider, err
 	if !a.providerPluginServes(p.GetId()) {
 		return nil, providerPluginUnavailable()
 	}
+	rawID := a.providerPluginRawID(p.GetId())
 	a.providerPlugin.mu.RLock()
 	baseURL := a.providerPlugin.proxyURL
 	a.providerPlugin.mu.RUnlock()
 	if baseURL == "" {
 		return nil, providerPluginUnavailable()
 	}
-	_, tokenFile, err := a.ensureProviderProxyToken("local", p.GetId())
+	_, tokenFile, err := a.ensureProviderProxyToken("local", rawID)
 	if err != nil {
 		return nil, providerPluginUnavailable()
 	}
 
-	base := baseURL + providerProxyPathPrefix + "local/" + url.PathEscape(p.GetId())
+	base := baseURL + providerProxyPathPrefix + "local/" + url.PathEscape(rawID)
 	if d == lResponses || d == lChat {
 		base += "/v1"
 	}
@@ -297,15 +317,16 @@ func (a *App) providerPluginReached(p *apppb.Provider, d string) (*Provider, err
 // providerPluginModels fetches live, catalog-enriched unprefixed model IDs for
 // providerID when the active provider/1 plugin declares the "models" capability.
 func (a *App) providerPluginModels(ctx context.Context, providerID string, refresh bool) ([]string, bool) {
+	rawID := a.providerPluginRawID(providerID)
 	a.providerPlugin.mu.RLock()
 	active := a.providerPlugin.active && a.providerPlugin.capabilities["models"] &&
-		(a.providerPlugin.synced[providerID] || a.providerPlugin.localCatalog[providerID] != nil)
+		(a.providerPlugin.synced[providerID] || a.providerPlugin.localCatalog[rawID] != nil)
 	client := a.providerPlugin.client
 	a.providerPlugin.mu.RUnlock()
 	if !active || client == nil {
 		return nil, false
 	}
-	endpoint := "http://vandra/v1/providers/" + url.PathEscape(providerID) + "/models"
+	endpoint := "http://vandra/v1/providers/" + url.PathEscape(rawID) + "/models"
 	if refresh {
 		endpoint += "?refresh=1"
 	}
@@ -608,6 +629,7 @@ func (a *App) startProviderLoopbackProxy(ctx context.Context, listenAddr, localS
 	a.providerPlugin.mu.Lock()
 	a.providerPlugin.proxyURL = proxyURL
 	a.providerPlugin.sock = localSock
+	a.providerPlugin.uiTransport = localTransport
 	a.providerPlugin.mu.Unlock()
 
 	go func() {
@@ -870,6 +892,7 @@ func (a *App) runProviderPluginSession(ctx context.Context, cfg ProviderPluginCo
 	}
 	if capMap["catalog"] {
 		a.refreshLocalPluginCatalog(ctx, client)
+		a.syncMirroredPluginProviders(ctx)
 	}
 	a.notifyPeersProviderPluginChanged(ctx)
 	signal(a.providersListed)
@@ -887,6 +910,13 @@ func (a *App) runProviderPluginSession(ctx context.Context, cfg ProviderPluginCo
 		case <-a.providerPluginReset:
 			slog.Debug("provider plugin helper exited; reconnecting", "id", cfg.ID)
 			return true
+		case <-a.providerCatalogRefresh:
+			if capMap["catalog"] {
+				if a.refreshLocalPluginCatalog(ctx, client) {
+					a.syncMirroredPluginProviders(ctx)
+					a.notifyPeersProviderPluginChanged(ctx)
+				}
+			}
 		case <-a.providerPluginSync:
 			if err := a.reconcileProviderPlugin(ctx, client); err != nil {
 				slog.Warn("provider plugin reconcile failed; reconnecting", "id", cfg.ID, "err", err)
@@ -894,6 +924,7 @@ func (a *App) runProviderPluginSession(ctx context.Context, cfg ProviderPluginCo
 			}
 			if capMap["catalog"] {
 				a.refreshLocalPluginCatalog(ctx, client)
+				a.syncMirroredPluginProviders(ctx)
 			}
 			a.notifyPeersProviderPluginChanged(ctx)
 			signal(a.providersListed)
@@ -908,6 +939,7 @@ func (a *App) runProviderPluginSession(ctx context.Context, cfg ProviderPluginCo
 				return true
 			}
 			if capMap["catalog"] && a.refreshLocalPluginCatalog(ctx, client) {
+				a.syncMirroredPluginProviders(ctx)
 				a.notifyPeersProviderPluginChanged(ctx)
 			}
 		}
@@ -930,7 +962,7 @@ func (a *App) reconcileProviderPlugin(ctx context.Context, client *http.Client) 
 	var rows []*apppb.Provider
 	if err := a.eachEntity(ctx, providers, func(b []byte) {
 		p := &apppb.Provider{}
-		if proto.Unmarshal(b, p) == nil && p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
+		if proto.Unmarshal(b, p) == nil && p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT && !isPluginMirroredProvider(p) {
 			rows = append(rows, p)
 		}
 	}); err != nil {
@@ -1153,9 +1185,12 @@ func (a *App) clearProviderPluginSession() {
 
 func (a *App) clearProviderPluginAll() {
 	a.clearProviderPluginSession()
+	a.providerAdminUI.clear()
 	a.providerPlugin.mu.Lock()
 	a.providerPlugin.proxyURL = ""
 	a.providerPlugin.sock = ""
+	a.providerPlugin.uiTransport = nil
+	a.providerPlugin.mirroredToRaw = nil
 	a.providerPlugin.remoteCatalogs = nil
 	a.providerPlugin.mu.Unlock()
 	a.removeAllProviderProxyTokens()

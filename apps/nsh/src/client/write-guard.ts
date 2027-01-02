@@ -121,6 +121,7 @@ const WRITE_QUERIES = new Set(
   [
     API.pluginOp,
     API.pluginForwardOp,
+    API.providerAdminUI,
     API.providerCleanup,
     API.sessionAct,
     API.sessionArchiveAct,
@@ -195,6 +196,7 @@ export const SETTING_OPS: ReadonlyMap<string, SettingDependency> = new Map([
     surfaces: [PROVIDERS, AGENTS],
     queries: [nameOf(API.providerCatalog), nameOf(API.providerResolve), nameOf(API.providerModels)],
   }),
+  op(API.providerAdminUI, { overwrite: false, surfaces: [], queries: [] }),
   op(API.providerSignIn, { overwrite: false, surfaces: [PROVIDERS, AGENTS], queries: [] }),
   op(API.providerDelete, { overwrite: false, surfaces: [PROVIDERS, AGENTS], queries: [] }),
   op(API.childDefaultsSave, {

@@ -1442,6 +1442,12 @@ export const ko = {
   "pairing.deny": "거부",
   "pairing.notice": "페어링을 허용하기 전에 새 기기에 표시된 코드와 비교하세요.",
   "providers.title": "제공업체",
+  "providers.console": "제공업체 콘솔",
+  "providers.consoleDescription":
+    "활성 제공업체 플러그인에서 제공업체, OAuth 계정 및 모델을 관리합니다.",
+  "providers.consoleOpen": "새 탭에서 열기",
+  "providers.consoleOpenBrowser": "제공업체 콘솔 열기",
+  "providers.consoleRemoteHint": "제공업체 콘솔에 액세스하려면 이 머신의 Vandra 웹 주소를 여세요.",
   "providers.services": "서비스",
   "providers.compatible": "호환 가능",
   "providers.accounts": "계정",

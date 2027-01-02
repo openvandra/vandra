@@ -38,7 +38,7 @@ connection; unsupported platforms fail closed.
      "instanceId": "<per-run random id>",
      "ready": true,
      "token": "<per-run random token>",
-     "capabilities": ["dialects", "presets", "models", "catalog", "proxy"]
+     "capabilities": ["dialects", "presets", "models", "catalog", "proxy", "admin_ui"]
    }
    ```
 
@@ -64,6 +64,15 @@ connection; unsupported platforms fail closed.
 6. `ANY /v1/proxy/{id}/...` (requires capability `proxy`) — Proxies one model
    HTTP request (including streaming SSE) for provider `{id}`, authenticated
    with `Authorization: Bearer <token>`.
+
+7. `ANY /v1/ui/...` (requires capability `admin_ui`) — Serves the plugin's
+   native web configuration UI over the private Unix domain socket,
+   authenticated with `Authorization: Bearer <token>`. The Node exposes this
+   UI at `/_provider-plugin-ui/` behind one-time ticket exchange (`provider.adminUI`)
+   and an `HttpOnly; SameSite=Strict` cookie, with `X-Frame-Options: SAMEORIGIN`
+   and `Content-Security-Policy: frame-ancestors 'self'`. Providers and OAuth
+   accounts created inside the plugin UI are automatically mirrored as
+   secret-free local rows into Vandra's `providers` collection.
 
 ## Security and multi-Node pinned egress
 

@@ -15,6 +15,7 @@ export type Page =
   | "project"
   | "sharing"
   | "providers"
+  | "provider-console"
   | "plugins"
   | "own-configuration"
   | "usage"

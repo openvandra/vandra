@@ -1443,6 +1443,13 @@ export const en = {
   "pairing.deny": "Deny",
   "pairing.notice": "Compare the code on the new device before allowing it to pair.",
   "providers.title": "Providers",
+  "providers.console": "Provider console",
+  "providers.consoleDescription":
+    "Manage providers, OAuth accounts, and models in the active provider plugin.",
+  "providers.consoleOpen": "Open in new tab",
+  "providers.consoleOpenBrowser": "Open provider console",
+  "providers.consoleRemoteHint":
+    "Open this machine's Vandra web address to access its provider console.",
   "providers.services": "Services",
   "providers.compatible": "Compatible",
   "providers.accounts": "Accounts",
