@@ -212,8 +212,6 @@ export function Conversation(props: {
     const originSession = props.snapshot.selected;
     const originKey = `${originNetwork}/${originNode}/${originSession}`;
     const owns = localSends.ownership(originNetwork, originNode);
-    if (editing()?.point.turn === retry.target.turn) leaveEdit("discard");
-    else if (editing()) leaveEdit("keep");
     const opKey = JSON.stringify([originKey, "failed-turn"]);
     pendingOps.set(new Set(pendingOps()).add(opKey));
     editingBusy.set(true);
@@ -223,6 +221,9 @@ export function Conversation(props: {
     try {
       await props.client.deleteFailedTurn(retry.target, originNode, originSession);
     } catch (cause) {
+      if (cause instanceof Uncertain && owns()) {
+        recoverDraft(props.client.drafts, originKey, [{ text: retry.text }]);
+      }
       if (!disposed && owns() && sameScope(originNetwork, originNode, originSession)) {
         error.set(
           cause instanceof Uncertain
@@ -244,6 +245,8 @@ export function Conversation(props: {
       recoverDraft(props.client.drafts, originKey, [{ text: retry.text }]);
       return;
     }
+    if (editing()?.point.turn === retry.target.turn) leaveEdit("discard");
+    else if (editing()) leaveEdit("keep");
     localSends.enqueue({
       network: originNetwork,
       node: originNode,
