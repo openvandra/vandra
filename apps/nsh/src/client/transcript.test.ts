@@ -202,3 +202,33 @@ test("turn attachments do not migrate to a steer or a later turn", () => {
   const next = create(TurnSchema, { id: "02", epoch, start: 1n, startedMs: 2n });
   expect(history.attachments([earlier, next])).toEqual({});
 });
+
+test("running first turn attaches files before the Node records its transcript epoch", () => {
+  const history = new Transcript();
+  const epoch = new Uint8Array([9]);
+  history.reset(0n, epoch);
+  history.append(0n, [
+    toBinary(
+      ItemSchema,
+      create(ItemSchema, {
+        id: "first-user",
+        kind: {
+          case: "user",
+          value: { text: "Hello\n\n[Attached: /tmp/uploads/photo.jpg]" },
+        },
+      }),
+    ),
+  ]);
+  const runningFirst = create(TurnSchema, {
+    id: "0001",
+    epoch: new Uint8Array(),
+    start: 0n,
+    startedMs: 100n,
+    attachments: [{ name: "photo.jpg", blob: "blob-1" }],
+  });
+  expect(history.attachments([runningFirst])["first-user"]?.[0]?.name).toBe("photo.jpg");
+  // An ended turn whose empty epoch was never updated does not match a populated epoch.
+  expect(history.attachments([{ ...runningFirst, outcome: {} }])).toEqual({});
+  // A running turn starting past offset 0 with an empty epoch does not match.
+  expect(history.attachments([{ ...runningFirst, start: 1n }])).toEqual({});
+});

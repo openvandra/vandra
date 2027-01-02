@@ -190,6 +190,29 @@ test("ownerSessionAttachments includes active current-epoch turn attachments and
       new Uint8Array(),
     ),
   ).toEqual([]);
+  // A running first turn (start 0, empty epoch before end) matches once the transcript has an epoch.
+  expect(
+    currentEpochTurnAttachments(
+      [
+        create(TurnSchema, {
+          id: "0001",
+          start: 0n,
+          startedMs: 100n,
+          epoch: new Uint8Array(),
+          attachments: [activePicture],
+        }),
+        create(TurnSchema, {
+          id: "0000",
+          start: 0n,
+          startedMs: 50n,
+          epoch: new Uint8Array(),
+          outcome: {},
+          attachments: [oldPicture],
+        }),
+      ],
+      currentEpoch,
+    ),
+  ).toEqual([activePicture]);
 });
 
 test("guest downloads authorize only structured share-prefixed blobs and reject file_show JSON", () => {

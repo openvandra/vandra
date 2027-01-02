@@ -1,9 +1,9 @@
 import type { Attachment, Guest, Item, Session, Turn } from "@vandra/app";
+import { stripAttachedLines } from "./views/attachedLines.ts";
 import { promptPlacements } from "./views/turnPrompts.ts";
 import { turnRecordsForItems } from "./views/turnTiming.ts";
 
 const limit = 100;
-const attachedLine = /^\[Attached: (.+)\]$/;
 // Agents that record a steer as an unmarked user item within the turn range.
 const unmarkedSteers = new Set(["codex", "pi"]);
 
@@ -20,19 +20,6 @@ export type ComposerHistoryInput = {
 };
 
 type UserEntry = { text: string; guest?: Guest; attachments?: readonly Attachment[] };
-
-// Drop trailing "[Attached: path]" lines the Node appended for this turn's files.
-function withoutAttachedLines(text: string, attachments?: readonly Attachment[]): string {
-  if (!attachments?.length) return text;
-  const lines = text.split("\n");
-  let end = lines.length;
-  while (end > 0) {
-    const path = attachedLine.exec(lines[end - 1] ?? "")?.[1];
-    if (!path || !attachments.some((file) => file.name === path.split("/").at(-1))) break;
-    end--;
-  }
-  return end === lines.length ? text : lines.slice(0, end).join("\n").replace(/\n+$/, "");
-}
 
 export function sameHistory(
   previous: readonly string[] | undefined,
@@ -111,7 +98,7 @@ export function sentMessageHistory({
   const history: string[] = [];
   for (let i = entries.length - 1; i >= 0 && history.length < limit; i--) {
     const entry = entries[i]!;
-    const text = withoutAttachedLines(entry.text, entry.attachments);
+    const text = stripAttachedLines(entry.text, entry.attachments);
     if (!text.trim()) continue;
     const guest = entry.guest;
     if (ownsGuest ? guest && ownsGuest(guest) : !guest) history.push(text);

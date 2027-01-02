@@ -1,6 +1,7 @@
 import type { Remote } from "@openvandra/keywire/state";
 import type { Attachment, Item, Turn } from "@vandra/app";
 import { shownFilesForCall } from "../views/shownFiles.ts";
+import { turnMatchesEpoch } from "../views/turnPrompts.ts";
 import { CancelledError, readWithin } from "./timeout.ts";
 import { indexTranscript } from "./turns.ts";
 
@@ -332,8 +333,7 @@ export function currentEpochTurnAttachments(
       !turn.attachments.length ||
       turn.rewound ||
       turn.dismissed ||
-      turn.epoch.length !== epoch.length ||
-      turn.epoch.some((byte, index) => byte !== epoch[index])
+      !turnMatchesEpoch(turn, epoch)
     )
       continue;
     result.push(...turn.attachments);

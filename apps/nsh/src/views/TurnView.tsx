@@ -39,6 +39,7 @@ import {
 } from "../client/turns.ts";
 import { messageEnvelope } from "../shared/messageEnvelope.ts";
 import { retryMessage } from "../shared/retryMessage.ts";
+import { stripAttachedLines } from "./attachedLines.ts";
 import { Compaction } from "./Compaction.tsx";
 import { editChanges, editToolParts } from "./editChanges.ts";
 import { GuestAttribution } from "./GuestAttribution.tsx";
@@ -468,18 +469,7 @@ export function TurnView(props: {
   });
   const userText = () =>
     props.row.user?.kind.case === "user" ? props.row.user.kind.value.text : "";
-  const caption = computed(() => {
-    const text = userText();
-    if (!props.attachments.length) return text;
-    // The agent may echo the paths the Node appended to this prompt.
-    const lines = text.split("\n");
-    while (lines.length) {
-      const path = /^\[Attached: (.+)\]$/.exec(lines.at(-1) ?? "")?.[1];
-      if (!path || !props.attachments.some((file) => file.name === path.split("/").at(-1))) break;
-      lines.pop();
-    }
-    return lines.join("\n");
-  });
+  const caption = computed(() => stripAttachedLines(userText(), props.attachments));
   const retry = () => retryMessage(userText());
   const envelope = () =>
     props.row.user?.kind.case === "user" &&

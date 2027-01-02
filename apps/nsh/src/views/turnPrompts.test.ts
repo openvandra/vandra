@@ -62,6 +62,26 @@ test("prompt ranges respect epochs, retained history, rewinds and external turns
   expect(project()).toEqual([]);
 });
 
+test("running first turn matches recorded user item before its transcript epoch is filled in", () => {
+  const held = create(TurnSchema, {
+    id: "0001",
+    prompt: "Synthetic prompt",
+    epoch: new Uint8Array(),
+    start: 0n,
+    startedMs: 1000n,
+    attachments: [create(AttachmentSchema, { name: "photo.jpg", blob: "blob-1" })],
+  });
+  const row = user();
+  const offsets = new Map([[row.id, 0n]]);
+  const matches = new Map<string, ReturnType<typeof turn>>();
+  expect(promptPlacements(session(), [held], [row], offsets, 0n, epoch, matches)).toEqual([]);
+  expect(matches.get(row.id)).toBe(held);
+  // Once ended without a matching epoch, it no longer matches.
+  expect(
+    promptPlacements(session(), [{ ...held, outcome: {} }], [row], offsets, 0n, epoch),
+  ).toEqual([]);
+});
+
 test("unbegun attachment-only prompts follow history; idle turns are not invented", () => {
   const held = turn();
   held.startedMs = 0n;

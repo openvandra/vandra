@@ -1,7 +1,7 @@
 import type { LogRange } from "@openvandra/keywire/state";
 import { type Attachment, decodeItem, type Item, type Turn } from "@vandra/app";
 
-import { promptEnd } from "../views/turnPrompts.ts";
+import { promptEnd, turnMatchesEpoch } from "../views/turnPrompts.ts";
 import { measured } from "./profile.ts";
 import { CancelledError, READ_TIMEOUT_MS, readWithin } from "./timeout.ts";
 
@@ -227,11 +227,10 @@ export class Transcript {
         turn.start < this.#base ||
         turn.rewound ||
         turn.dismissed ||
-        turn.epoch.length !== this.#epoch.length ||
-        turn.epoch.some((b, i) => b !== this.#epoch[i])
+        !turnMatchesEpoch(turn, this.#epoch)
       )
         continue;
-      const until = promptEnd(turn, turns);
+      const until = promptEnd(turn, turns, this.#epoch);
       const end =
         until === undefined
           ? this.#entries.length

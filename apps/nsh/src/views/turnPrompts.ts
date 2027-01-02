@@ -5,15 +5,28 @@ export type PromptPlacement = { turn: Turn; before: number };
 const sameEpoch = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((value, i) => value === b[i]);
 
+// A session's first turn begins before the transcript has an epoch; the Node
+// fills turn.epoch in once the turn ends (internal/app/turnlog.go:ended).
+export const turnMatchesEpoch = (
+  turn: Pick<Turn, "epoch" | "start" | "outcome">,
+  epoch: Uint8Array,
+) =>
+  sameEpoch(turn.epoch, epoch) || (turn.epoch.length === 0 && turn.start === 0n && !turn.outcome);
+
 // An abandoned turn without an end still stops at the next start.
-export function promptEnd(turn: Turn, records: readonly Turn[]) {
+export function promptEnd(turn: Turn, records: readonly Turn[], epoch?: Uint8Array) {
   let end = turn.end;
   if (end === undefined)
     for (const next of records) {
       if (
         next.id > turn.id &&
         next.startedMs !== 0n &&
-        sameEpoch(next.epoch, turn.epoch) &&
+        (sameEpoch(next.epoch, turn.epoch) ||
+          (epoch !== undefined &&
+            turn.epoch.length === 0 &&
+            turn.start === 0n &&
+            !turn.outcome &&
+            sameEpoch(next.epoch, epoch))) &&
         next.start >= turn.start &&
         (end === undefined || next.start < end)
       )
@@ -48,14 +61,14 @@ export function promptPlacements(
         : session.state !== SessionState.IDLE && session.turns === number);
     if (!turn.outcome && !running) continue;
     const begun = turn.startedMs !== 0n;
-    if (begun && (!sameEpoch(turn.epoch, epoch) || turn.start < base)) continue;
+    if (begun && (!turnMatchesEpoch(turn, epoch) || turn.start < base)) continue;
     if (
       !begun &&
       !running &&
       (!sameEpoch(turn.epoch, epoch) || turn.end === undefined || turn.end < base)
     )
       continue;
-    const end = promptEnd(turn, records);
+    const end = promptEnd(turn, records, epoch);
     const recorded = items.find((item) => {
       if (item.kind.case !== "user" || item.kind.value.attachedTo || item.kind.value.steer)
         return false;
