@@ -562,6 +562,58 @@ func (a *agent) prompt(id json.RawMessage, sid string, blocks []json.RawMessage)
 		a.update(sid, map[string]any{"sessionUpdate": "usage_update", "used": 1200, "size": 200000})
 		end("end_turn", "Before After")
 		return
+	case "before-gate":
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			if _, err := os.Stat(rest); err == nil {
+				break
+			}
+			select {
+			case <-cancel:
+				end("cancelled", "")
+				return
+			case <-tick.C:
+			}
+		}
+		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "After"}})
+		end("end_turn", "After")
+		return
+	case "fail-gate":
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			if _, err := os.Stat(rest); err == nil {
+				break
+			}
+			select {
+			case <-cancel:
+				end("cancelled", "")
+				return
+			case <-tick.C:
+			}
+		}
+		a.fail(id, "model unavailable")
+		return
+	case "plan-gate":
+		a.update(sid, map[string]any{"sessionUpdate": "plan", "entries": []any{map[string]any{"content": "Step one", "status": "in_progress"}}})
+		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Before"}})
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			if _, err := os.Stat(rest); err == nil {
+				break
+			}
+			select {
+			case <-cancel:
+				end("cancelled", "Before")
+				return
+			case <-tick.C:
+			}
+		}
+		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": " After"}})
+		end("end_turn", "Before After")
+		return
 	case "junk":
 		a.raw([]byte("this is not json\n"))
 		return
@@ -570,6 +622,13 @@ func (a *agent) prompt(id json.RawMessage, sid string, blocks []json.RawMessage)
 		return
 	case "exit":
 		os.Exit(3)
+	case "fail":
+		a.fail(id, rest)
+		return
+	case "fail-after":
+		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Partial"}})
+		a.fail(id, rest)
+		return
 	case "run":
 		call := "call-" + sid + fmt.Sprint(len(s.Turns))
 		input := map[string]any{"command": rest}

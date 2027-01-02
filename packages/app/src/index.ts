@@ -783,9 +783,23 @@ export class AppCommands {
 
   // rewind takes session sessionId back to before a message of its user's:
   // keeping its transcript through item at, nothing if empty, and marking
-  // turn, the message's turn, and those after it rewound.
-  rewind(sessionId: string, at: string, turn: string): Promise<CommandOutcome> {
-    return this.#send(API.sessionRewind, { sessionId, at, turn });
+  // turn, the message's turn, and those after it rewound. When
+  // expectedLastTurn is set, the Node rejects with "conflict" unless the
+  // session's latest active turn still matches and no later non-failed turn
+  // follows turn.
+  rewind(
+    sessionId: string,
+    at: string,
+    turn: string,
+    expectedLastTurn = "",
+  ): Promise<CommandOutcome> {
+    return this.#send(API.sessionRewind, { sessionId, at, turn, expectedLastTurn });
+  }
+
+  // dismissTurn removes a failed, unrecorded turn from an idle session
+  // without modifying its agent's transcript.
+  dismissTurn(sessionId: string, turn: string): Promise<CommandOutcome> {
+    return this.#send(API.sessionDismissTurn, { sessionId, turn });
   }
 
   // retry resumes now a session whose failed turn the Node will resume, or,

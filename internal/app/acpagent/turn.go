@@ -131,18 +131,22 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	rec.cwd = s.Cwd
 	rec.mu.Unlock()
 	blocks, user := a.blocks(p, prompt)
+	key := turnKey(s, id)
 	compactionID := ""
 	if compact {
 		compactionID = user.ID
 		rec.compacting(user.ID)
 	} else {
-		rec.write(user)
+		rec.setPendingUser(user, func() int64 {
+			return fileSize(f.path)
+		}, func(off int64) {
+			a.setTurnStartOffset(p, key, off)
+		})
 	}
 	rec.prompt(id)
 	if m := p.open.get(id).mcp; m != nil {
 		defer m.serve(ctx, s.Tools, out)()
 	}
-	key := turnKey(s, id)
 	a.prepareTurn(p, key, turnInfo{
 		Native:       id,
 		StartOffset:  fileSize(f.path),
@@ -165,8 +169,11 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 		a.Used(*res.Usage)
 	}
 	a.sinks.drop(id, rec)
-	ferr := rec.finish()
 	interrupted := ctx.Err() != nil || res.StopReason == acp.StopCancelled
+	if err == nil || interrupted {
+		rec.flushPendingUser()
+	}
+	ferr := rec.finish()
 	serr := rec.stop(res, interrupted)
 	a.finishTurn(p, key)
 	if err != nil {

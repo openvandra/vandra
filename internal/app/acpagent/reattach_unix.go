@@ -135,8 +135,11 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 		a.Used(*res.Usage)
 	}
 	a.sinks.drop(dt.kept.Native, dt.rec)
-	ferr := dt.rec.finish()
 	interrupted := ctx.Err() != nil || res.StopReason == acp.StopCancelled
+	if err == nil || interrupted {
+		dt.rec.flushPendingUser()
+	}
+	ferr := dt.rec.finish()
 	serr := dt.rec.stop(res, interrupted)
 	a.finishTurn(p, dt.key)
 	if err != nil {
@@ -242,7 +245,7 @@ func (a *Agent) adoptHeldLocked(ctx context.Context) (*proc, error) {
 		if kt.Native == "" || kt.PromptID <= 0 {
 			continue
 		}
-		if !h.Lost && sentPrompts[kt.PromptID] != kt.Native {
+		if !h.Lost && sentPrompts[kt.PromptID].SessionID != kt.Native {
 			continue
 		}
 		valid[key] = kt
@@ -286,6 +289,25 @@ func (a *Agent) adoptHeldLocked(ctx context.Context) (*proc, error) {
 		rec.model = kt.Model
 		rec.cwd = kt.Cwd
 		rec.level = kt.Level
+		if !kt.Compact && !kt.UserWritten {
+			if skipWrites > 0 {
+				// The earlier plugin wrote the user line before exiting
+				// (before syncTag recorded the new StartOffset); advance
+				// StartOffset past that user line so a subsequent reattach
+				// does not count it against replayed agent writes.
+				skipWrites--
+				kt.UserWritten = true
+				if nextOff := offsetAfterFirstLine(a.transcriptPath(kt.Native), kt.StartOffset); nextOff > kt.StartOffset {
+					kt.StartOffset = nextOff
+				}
+			} else if u, ok := userLineFromBlocks(sentPrompts[kt.PromptID].Prompt); ok {
+				rec.setPendingUser(u, func() int64 {
+					return fileSize(f.path)
+				}, func(off int64) {
+					a.setTurnStartOffset(p, key, off)
+				})
+			}
+		}
 		rec.skipWrites = skipWrites
 		if kt.Compact && kt.CompactionID != "" {
 			rec.compaction = &line{ID: kt.CompactionID, At: now(), Kind: lineCompaction}
@@ -379,6 +401,27 @@ func (a *Agent) finishTurn(p *proc, key string) {
 	}
 }
 
+// userLineFromBlocks reconstructs a user transcript line from the
+// session/prompt blocks recorded in the holder's input log.
+func userLineFromBlocks(blocks []acp.ContentBlock) (line, bool) {
+	u := line{ID: newID(), At: now(), Kind: lineUser}
+	imgBytes := 0
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			if len(u.Text)+len(b.Text) <= maxText {
+				u.Text += b.Text
+			}
+		case "image":
+			if data, err := decodeBase64(b.Data); err == nil && len(data) > 0 && len(u.Images) < maxMessageImages && imgBytes+len(data) <= maxImages {
+				u.Images = append(u.Images, image{MimeType: b.MimeType, Data: data})
+				imgBytes += len(data)
+			}
+		}
+	}
+	return u, u.Text != "" || len(u.Images) > 0
+}
+
 // countLinesAfter counts complete newline-terminated lines written to path
 // starting at byte offset.
 func countLinesAfter(path string, offset int64) int {
@@ -404,5 +447,33 @@ func countLinesAfter(path string, offset int64) int {
 			continue
 		}
 		return n
+	}
+}
+
+// offsetAfterFirstLine returns the byte offset immediately after the first
+// newline-terminated line starting at offset, or offset if none exists.
+func offsetAfterFirstLine(path string, offset int64) int64 {
+	f, err := os.Open(path)
+	if err != nil {
+		return offset
+	}
+	defer func() { _ = f.Close() }()
+	if offset > 0 {
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			return offset
+		}
+	}
+	r := bufio.NewReaderSize(f, 32<<10)
+	var read int64
+	for {
+		chunk, err := r.ReadSlice('\n')
+		read += int64(len(chunk))
+		if err == nil {
+			return offset + read
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		return offset
 	}
 }

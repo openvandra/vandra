@@ -110,7 +110,7 @@ func CheckHeldSessionIdle(ctx context.Context, holdsDir, holdKey, accountID, nat
 		if kt.Native != native || kt.PromptID <= 0 {
 			continue
 		}
-		if !info.Lost && sentPrompts[kt.PromptID] != kt.Native {
+		if !info.Lost && sentPrompts[kt.PromptID].SessionID != kt.Native {
 			continue
 		}
 		return errors.New("acpagent: the session is busy")
@@ -131,7 +131,7 @@ func heldTagActive(rawTag, inputLog []byte, lost bool, accountID string) (sameAc
 		if kt.Native == "" || kt.PromptID <= 0 {
 			continue
 		}
-		if !lost && sentPrompts[kt.PromptID] != kt.Native {
+		if !lost && sentPrompts[kt.PromptID].SessionID != kt.Native {
 			continue
 		}
 		return true, true
@@ -247,6 +247,7 @@ type keptTurn struct {
 	Native       string     `json:"native"`
 	PromptID     int64      `json:"promptId"`
 	StartOffset  int64      `json:"startOffset"`
+	UserWritten  bool       `json:"userWritten,omitempty"`
 	Model        string     `json:"model,omitempty"`
 	Cwd          string     `json:"cwd,omitempty"`
 	Level        string     `json:"level,omitempty"`
@@ -485,6 +486,7 @@ func (a *Agent) prepareTurn(p *proc, key string, info turnInfo) {
 	a.held.active[key] = keptTurn{
 		Native:       info.Native,
 		StartOffset:  info.StartOffset,
+		UserWritten:  info.Compact,
 		Model:        info.Model,
 		Cwd:          info.Cwd,
 		Level:        info.Level,
@@ -507,6 +509,23 @@ func (a *Agent) setTurnPromptID(p *proc, key string, id int64) {
 	if kt, ok := a.held.active[key]; ok {
 		kt.PromptID = id
 		a.held.active[key] = kt
+	}
+	a.mu.Unlock()
+	a.syncTag(p)
+}
+
+func (a *Agent) setTurnStartOffset(p *proc, key string, offset int64) {
+	if p == nil || p.p.Held() == nil {
+		return
+	}
+	a.mu.Lock()
+	if kt, ok := a.held.active[key]; ok {
+		kt.StartOffset = offset
+		kt.UserWritten = true
+		a.held.active[key] = kt
+	} else if dt, ok := a.held.detached[key]; ok {
+		dt.kept.StartOffset = offset
+		dt.kept.UserWritten = true
 	}
 	a.mu.Unlock()
 	a.syncTag(p)
@@ -548,11 +567,16 @@ func (a *Agent) lostTrack(p *proc) bool {
 	}
 }
 
+type sentPrompt struct {
+	SessionID string
+	Prompt    []acp.ContentBlock
+}
+
 // sentBefore scans the holder's input log to learn the highest JSON-RPC
 // request ID sent, which session/prompt calls went out, and which agent
 // requests (such as permission prompts) were already answered.
-func sentBefore(input []byte) (maxID int64, sentPrompts map[int64]string, answered map[string]bool) {
-	sentPrompts = map[int64]string{}
+func sentBefore(input []byte) (maxID int64, sentPrompts map[int64]sentPrompt, answered map[string]bool) {
+	sentPrompts = map[int64]sentPrompt{}
 	answered = map[string]bool{}
 	sc := bufio.NewScanner(bytes.NewReader(input))
 	sc.Buffer(nil, acp.MaxMessage)
@@ -575,11 +599,9 @@ func sentBefore(input []byte) (maxID int64, sentPrompts map[int64]string, answer
 					maxID = id
 				}
 				if m.Method == "session/prompt" {
-					var p struct {
-						SessionID string `json:"sessionId"`
-					}
+					var p acp.PromptRequest
 					if json.Unmarshal(m.Params, &p) == nil && p.SessionID != "" {
-						sentPrompts[id] = p.SessionID
+						sentPrompts[id] = sentPrompt{SessionID: p.SessionID, Prompt: p.Prompt}
 					}
 				}
 			}

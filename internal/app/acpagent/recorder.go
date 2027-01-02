@@ -53,6 +53,13 @@ type recorder struct {
 	// compaction is the line of the compaction the turn is, if it is one,
 	// written once it has ended.
 	compaction *line
+	// pendingUser holds the user prompt line until the agent accepts the
+	// prompt (produces an update, asks permission, or finishes without error)
+	// so zero-output failures—including across detach/reattach—leave the turn
+	// unrecorded.
+	pendingUser    *line
+	measureUserEnd func() int64
+	onUserWritten  func(int64)
 }
 
 func (r *recorder) attach(ctx context.Context, out app.Output) {
@@ -138,7 +145,51 @@ func (r *recorder) live(l line) {
 	}
 }
 
+func (r *recorder) setPendingUser(l line, measure func() int64, onWritten func(int64)) {
+	r.mu.Lock()
+	r.pendingUser = &l
+	r.measureUserEnd = measure
+	r.onUserWritten = onWritten
+	r.mu.Unlock()
+}
+
+func (r *recorder) flushPendingUser() {
+	r.mu.Lock()
+	cb := r.flushPendingUserLocked()
+	r.mu.Unlock()
+	if cb != nil {
+		cb()
+	}
+}
+
+func (r *recorder) flushPendingUserLocked() func() {
+	if r.pendingUser == nil {
+		return nil
+	}
+	u := *r.pendingUser
+	measure := r.measureUserEnd
+	cb := r.onUserWritten
+	r.pendingUser = nil
+	r.measureUserEnd = nil
+	r.onUserWritten = nil
+	r.write(u)
+	if cb == nil {
+		return nil
+	}
+	var off int64
+	if measure != nil {
+		off = measure()
+	}
+	return func() { cb(off) }
+}
+
 func (r *recorder) update(u acp.SessionUpdate) {
+	var onUserWritten func()
+	defer func() {
+		if onUserWritten != nil {
+			onUserWritten()
+		}
+	}()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	// Before its prompt, a turn's session belongs to no turn of the
@@ -157,17 +208,22 @@ func (r *recorder) update(u acp.SessionUpdate) {
 			r.chunk(lineUser, u)
 		}
 	case acp.UpdateAgentChunk:
+		onUserWritten = r.flushPendingUserLocked()
 		r.chunk(lineAgent, u)
 	case acp.UpdateThoughtChunk:
+		onUserWritten = r.flushPendingUserLocked()
 		r.chunk(lineThought, u)
 	case acp.UpdateToolCall, acp.UpdateToolCallDelta:
+		onUserWritten = r.flushPendingUserLocked()
 		r.tool(u)
 	case acp.UpdatePlan:
+		onUserWritten = r.flushPendingUserLocked()
 		r.endMessage()
 		l := line{ID: newID(), At: now(), Kind: linePlan, Plan: u.Entries}
 		r.write(l)
 		r.live(l)
 	case acp.UpdateUsage:
+		onUserWritten = r.flushPendingUserLocked()
 		if u.Size > 0 {
 			r.window = u.Size
 		}
@@ -377,6 +433,7 @@ func (r *recorder) moved(mode string) {
 
 // permit asks the person following the turn, by the agent's own options.
 func (r *recorder) permit(ctx context.Context, q acp.RequestPermissionRequest) (acp.Outcome, error) {
+	r.flushPendingUser()
 	r.mu.Lock()
 	out, turnCtx, level, prompting := r.out, r.turnCtx, r.level, r.prompting
 	r.mu.Unlock()

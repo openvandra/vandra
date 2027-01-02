@@ -2,11 +2,21 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"strings"
 
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
+
+func (a *App) rewindCmd(ctx context.Context, c state.Call) error {
+	m := &apppb.RewindSession{}
+	if err := proto.Unmarshal(c.Payload, m); err != nil {
+		return invalid("malformed payload")
+	}
+	return a.rewindCtx(ctx, c.Tx, m)
+}
 
 // rewind takes an idle session back to before one of its user's messages:
 // it becomes a copy, yet to be made, of the agent's session it continued,
@@ -15,11 +25,23 @@ import (
 // agent's session it leaves is free to be continued again, as after the
 // agent moves on by itself. The turns from m's on are marked rewound.
 func (a *App) rewind(tx state.Tx, m *apppb.RewindSession) error {
+	return a.rewindCtx(context.Background(), tx, m)
+}
+
+func (a *App) rewindCtx(ctx context.Context, tx state.Tx, m *apppb.RewindSession) error {
 	if len(m.GetAt()) > maxItemID {
 		return invalid("at is too long")
 	}
 	if m.GetTurn() != "" && !validTurnID(m.GetTurn()) {
 		return invalid("turn must be a turn's id")
+	}
+	if m.GetExpectedLastTurn() != "" {
+		if !validTurnID(m.GetExpectedLastTurn()) {
+			return invalid("expected_last_turn must be a turn's id")
+		}
+		if m.GetTurn() == "" {
+			return invalid("turn is required when expected_last_turn is set")
+		}
 	}
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
@@ -55,6 +77,11 @@ func (a *App) rewind(tx state.Tx, m *apppb.RewindSession) error {
 	}
 	if len(q.index.GetOrder()) > 0 {
 		return &state.Rejection{Code: "busy", Message: "messages wait in the queue; send or remove them first"}
+	}
+	if m.GetExpectedLastTurn() != "" {
+		if err := a.checkDeleteRewind(ctx, tx, s, m.GetAt(), m.GetTurn(), m.GetExpectedLastTurn()); err != nil {
+			return err
+		}
 	}
 	// One taken back already, and not continued since, is still a copy of
 	// the session it was taken back from.
@@ -120,7 +147,7 @@ func rewound(tx state.Tx, s *apppb.Session, from string) error {
 		if err != nil {
 			return err
 		}
-		if !ok || r.GetRewound() {
+		if !ok || r.GetRewound() || r.GetDismissed() {
 			continue
 		}
 		// External ids are transcript offsets, not Node sequence numbers.
@@ -132,6 +159,81 @@ func rewound(tx state.Tx, s *apppb.Session, from string) error {
 		r.Rewound = true
 		if err := saveTurn(tx, s.GetId(), r); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// checkDeleteRewind enforces the delete-failed-message invariant atomically
+// inside the rewind transaction: target is the latest active turn (matching
+// expectedLast) and is an active failed turn, at matches the authoritative
+// transcript cut point immediately before target, and no external transcript
+// work was appended after target.
+func (a *App) checkDeleteRewind(ctx context.Context, tx state.Tx, s *apppb.Session, at, target, expectedLast string) error {
+	if strings.HasPrefix(target, "x") || strings.HasPrefix(expectedLast, "x") {
+		return &state.Rejection{Code: "conflict", Message: "only recorded failed turns can be deleted"}
+	}
+	if target != expectedLast {
+		return &state.Rejection{Code: "conflict", Message: "only the latest failed turn can be deleted"}
+	}
+	t, ok, err := loadTurn(tx, s.GetId(), target)
+	if err != nil {
+		return err
+	}
+	if !ok || t.GetRewound() || t.GetDismissed() {
+		return &state.Rejection{Code: "conflict", Message: "the failed turn is no longer in the conversation"}
+	}
+	if t.GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED {
+		return &state.Rejection{Code: "conflict", Message: "only failed turns can be deleted"}
+	}
+	latest := ""
+	var latestTurn *apppb.Turn
+	for n := s.GetTurns(); n > 0; n-- {
+		tid := turnID(n)
+		r, ok, err := loadTurn(tx, s.GetId(), tid)
+		if err != nil {
+			return err
+		}
+		if !ok || r.GetRewound() || r.GetDismissed() {
+			continue
+		}
+		latest = tid
+		latestTurn = r
+		break
+	}
+	if latest != expectedLast || latestTurn == nil {
+		return &state.Rejection{Code: "conflict", Message: "the conversation changed before this failed message could be deleted"}
+	}
+	if b, ok, err := tx.Get(turnScans, s.GetId()); err != nil {
+		return err
+	} else if ok {
+		var scan apppb.TurnScan
+		if proto.Unmarshal(b, &scan) == nil {
+			if strings.HasPrefix(scan.GetOwner(), "x") {
+				ext, ok, err := loadTurn(tx, s.GetId(), scan.GetOwner())
+				if err != nil {
+					return err
+				}
+				if ok && !ext.GetRewound() && !ext.GetDismissed() &&
+					(latestTurn.End == nil || !bytes.Equal(ext.GetEpoch(), latestTurn.GetEpoch()) || ext.GetStart() >= latestTurn.GetEnd()) {
+					return &state.Rejection{Code: "conflict", Message: "the conversation changed before this failed message could be deleted"}
+				}
+			}
+			if scan.GetScanned() > 0 && (latestTurn.End == nil || !bytes.Equal(scan.GetEpoch(), latestTurn.GetEpoch()) || scan.GetScanned() > latestTurn.GetEnd()) {
+				return &state.Rejection{Code: "conflict", Message: "the conversation changed before this failed message could be deleted"}
+			}
+		}
+	}
+	if a.transcripts != nil {
+		epoch, head, expectedAt, cutOK, err := a.transcripts.deleteCutPoint(ctx, s.GetId(), ref(s), a.agent(s.GetAgent()), latestTurn.GetEpoch(), latestTurn.GetStart())
+		if err != nil {
+			return err
+		}
+		if latestTurn.End == nil || len(epoch) == 0 || !bytes.Equal(epoch, latestTurn.GetEpoch()) || head > latestTurn.GetEnd() {
+			return &state.Rejection{Code: "conflict", Message: "the conversation changed before this failed message could be deleted"}
+		}
+		if !cutOK || at != expectedAt {
+			return &state.Rejection{Code: "conflict", Message: "cut point does not match the item before this failed message"}
 		}
 	}
 	return nil

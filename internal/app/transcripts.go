@@ -480,6 +480,118 @@ func (t *transcripts) turnHead(session string) ([]byte, uint64, LineRange) {
 	return x.epoch, x.head(), LineRange{Path: x.growing(), To: x.end(len(x.segs) - 1)}
 }
 
+// deleteCutPoint refreshes session's transcript from disk without querying the
+// store, returning its current epoch and head offset along with the exact item
+// id immediately preceding targetStart (empty when targetStart is 0) so a
+// guarded failed-turn delete cannot discard earlier transcript content.
+func (t *transcripts) deleteCutPoint(ctx context.Context, session string, r SessionRef, agent Agent, targetEpoch []byte, targetStart uint64) (epoch []byte, head uint64, expectedAt string, cutOK bool, err error) {
+	if agent == nil {
+		return nil, 0, "", false, nil
+	}
+	src := sourceOf(r)
+	t.mu.Lock()
+	x := t.indexes[session]
+	if x != nil && x.source != src {
+		t.dropLocked(session)
+		x = nil
+	}
+	if x != nil {
+		t.clock++
+		x.used = t.clock
+	}
+	t.mu.Unlock()
+	if x == nil {
+		var cache TranscriptIndex
+		if t.cache != nil {
+			cache = t.cache()
+		}
+		t.mu.Lock()
+		x = t.indexes[session]
+		if x != nil && x.source != src {
+			t.dropLocked(session)
+			x = nil
+		}
+		if x == nil {
+			source := sessionTranscript(agent, r)
+			if source.Unavailable {
+				t.mu.Unlock()
+				return nil, 0, "", false, nil
+			}
+			if len(t.indexes) >= maxIndexed {
+				t.evictLocked()
+			}
+			x = newIndex(agent, source, cache)
+			x.source = src
+			x.notify = t.tasksChanged
+			x.started = t.loadStarted
+			x.ready = t.ready
+			t.indexes[session] = x
+			t.follower.want(session, x.growing())
+		}
+		t.clock++
+		x.used = t.clock
+		t.mu.Unlock()
+	}
+	defer x.lock("deleteCut")()
+	if err := x.refresh(ctx); err != nil {
+		return nil, 0, "", false, err
+	}
+	if x.interrupted {
+		return nil, 0, "", false, nil
+	}
+	epoch, head = x.epoch, x.head()
+	if len(epoch) == 0 || !bytes.Equal(epoch, targetEpoch) || targetStart > head {
+		return epoch, head, "", false, nil
+	}
+	if targetStart == 0 {
+		return epoch, head, "", true, nil
+	}
+	if targetStart <= x.start() {
+		return epoch, head, "", false, nil
+	}
+	lo := targetStart - 1
+	if x.back != nil && lo < x.cutOffset() && (!x.based || lo >= x.base+uint64(x.items)) {
+		if err := x.readBack(lo, math.MaxInt64); err != nil {
+			return epoch, head, "", false, err
+		}
+	}
+	lines, first, err := x.readsFrom(lo)
+	if err != nil {
+		return epoch, head, "", false, err
+	}
+	var prev *apppb.Item
+	for i := first; i < targetStart; {
+		if err := ctx.Err(); err != nil {
+			return epoch, head, "", false, err
+		}
+		got, err := lines.next()
+		if err != nil {
+			return epoch, head, "", false, err
+		}
+		if len(got) == 0 {
+			break
+		}
+		for _, line := range got {
+			for _, it := range line.Items {
+				if i >= targetStart {
+					break
+				}
+				if i == lo {
+					prev = it
+				}
+				i++
+			}
+		}
+	}
+	// Only accept the immediately preceding item when it is a recorded agent
+	// item with an id; cutting at an earlier agent item would discard trailing
+	// tool calls, results, or other items from the preceding turn.
+	if prev != nil && prev.GetAgent() != nil && prev.GetId() != "" {
+		return epoch, head, prev.GetId(), true, nil
+	}
+	return epoch, head, "", false, nil
+}
+
 // transcriptHead is where a transcript stands: its epoch, the offset of
 // its first item and the offset after its last. Its items under prev, the
 // epoch before its tail was found again, stand shift further on.
