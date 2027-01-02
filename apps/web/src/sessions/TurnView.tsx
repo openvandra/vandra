@@ -325,9 +325,11 @@ export function parts(
                     </AttachmentContent>
                   </Attachment>
                 ))}
-                <span className="wrap-anywhere whitespace-pre-wrap">
-                  <SentTranslation source={e.text} turn={turn} steer={occurrences?.get(e.id)} />
-                </span>
+                {e.text.trim() !== "" && (
+                  <span className="wrap-anywhere whitespace-pre-wrap">
+                    <SentTranslation source={e.text} turn={turn} steer={occurrences?.get(e.id)} />
+                  </span>
+                )}
                 {e.viaToken !== undefined && (
                   <span className="block text-muted-foreground text-xs">
                     {t("message.viaToken", { name: e.viaToken })}

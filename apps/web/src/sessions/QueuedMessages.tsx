@@ -184,6 +184,7 @@ export function QueuedMessages({
 // not its envelope, which is the Node's to write and is not edited. The
 // sender is cut short, so that what it says keeps the row.
 function queuedText(text: string) {
+  if (text.trim() === "") return { text: "" };
   const envelope = messageEnvelope(text);
   if (!envelope) return { text: queuedRefs(text).shown };
   return {

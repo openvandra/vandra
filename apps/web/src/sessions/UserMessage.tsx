@@ -47,7 +47,7 @@ import { ReceivedMessage } from "./ReceivedMessage.tsx";
 import { retryMessage } from "./retryMessage.ts";
 import { SentMention } from "./SentMention.tsx";
 import { SelectionMessage, ShareSelectionContext } from "./ShareSelection.tsx";
-import { textIndex } from "./said.ts";
+import { textIndex, userMessageParts } from "./said.ts";
 import { SentTranslation, TranslationCopies } from "./Translation.tsx";
 import { outgoingCopy } from "./translation.ts";
 import { WatchOutput } from "./WatchOutput.tsx";
@@ -72,14 +72,16 @@ export const UserMessage = memo(function UserMessage({
 }) {
   useMessages();
   const [open, setOpen] = useFold(`${e.id}:clamp`, false);
-  const translated = outgoingCopy(use(TranslationCopies), e.text, turn);
+  const copies = use(TranslationCopies);
+  const { text, inText: placed, above: baseAbove } = userMessageParts(e.text, e.images);
+  const translated = text ? outgoingCopy(copies, text, turn) : undefined;
   const envelope =
-    !translated && e.text && !e.images?.length && !e.files?.length
-      ? messageEnvelope(e.text)
+    !translated && text && !e.images?.length && !e.files?.length
+      ? messageEnvelope(text)
       : undefined;
   // The Node's own message resuming a failed turn is not the user's: a
   // mark of the attempt, as why it failed shows with the failure above.
-  const retry = !translated && e.text ? retryMessage(e.text) : undefined;
+  const retry = !translated && text ? retryMessage(text) : undefined;
   if (retry)
     return (
       <SelectionMessage id={e.id} user>
@@ -110,8 +112,8 @@ export const UserMessage = memo(function UserMessage({
       </SelectionMessage>
     );
   // Images placed in the text show there; the rest above it.
-  const inText = !translated && e.text ? (e.images ?? []).filter((im) => im.at !== undefined) : [];
-  const above = (e.images ?? []).filter((im) => !inText.includes(im));
+  const inText = translated ? [] : placed;
+  const above = translated ? (e.images ?? []) : baseAbove;
   if (envelope)
     return (
       <SelectionMessage id={e.id} user>
@@ -145,10 +147,10 @@ export const UserMessage = memo(function UserMessage({
               </AttachmentContent>
             </Attachment>
           ))}
-        {e.text && !e.images?.length && !e.files?.length && !translated && isCommand(e.text) ? (
-          <UserMessageCommand>{e.text}</UserMessageCommand>
+        {text && !e.images?.length && !e.files?.length && !translated && isCommand(text) ? (
+          <UserMessageCommand>{text}</UserMessageCommand>
         ) : (
-          e.text && (
+          text && (
             <UserMessageText
               open={open}
               onOpenChange={setOpen}
@@ -163,8 +165,8 @@ export const UserMessage = memo(function UserMessage({
                 } satisfies UserMessageTextLabels
               }
             >
-              <SentTranslation source={e.text} turn={turn}>
-                <SentText text={e.text} images={inText} all={e.images ?? []} />
+              <SentTranslation source={text} turn={turn}>
+                <SentText text={text} images={inText} all={e.images ?? []} />
               </SentTranslation>
             </UserMessageText>
           )
@@ -183,7 +185,7 @@ export const UserMessage = memo(function UserMessage({
               <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
             </UserMessageAction>
           )}
-          <SentActions id={e.id} text={e.text} live={e.live} />
+          <SentActions id={e.id} text={text} live={e.live} />
         </UserMessageFooter>
       </Message>
     </SelectionMessage>
@@ -195,7 +197,7 @@ export const UserMessage = memo(function UserMessage({
 export function SentActions({ id, text, live }: { id: string; text: string; live: boolean }) {
   return (
     <>
-      {text && (
+      {text.trim() !== "" && (
         <CopyButton
           value={text}
           labels={{ copy: t("start.copy"), copied: t("turn.copied"), failed: t("copy.failed") }}

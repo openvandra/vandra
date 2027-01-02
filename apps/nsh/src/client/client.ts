@@ -4126,6 +4126,7 @@ export class NativeClient {
     if (target && ownModelUnavailable(agent, target.provider, target))
       throw new Error("Choose another model before sending.");
     validateMessage(text, files);
+    const sentText = text.trim() === "" ? "" : text;
     const outbox =
       locked.node.outbox ??
       (await locked.node.ensureOutbox().catch(() => {
@@ -4160,7 +4161,7 @@ export class NativeClient {
         throw new Error("The Node is disconnected.");
       if (upload.cancelled) await upload.stopped;
       beforePersist?.();
-      await outbox.send(session, text, attachments, steer, sentId, replace, cardReply);
+      await outbox.send(session, sentText, attachments, steer, sentId, replace, cardReply);
     } finally {
       locked.node.uploads.delete(session);
     }

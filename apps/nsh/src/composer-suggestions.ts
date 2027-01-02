@@ -29,6 +29,13 @@ export function composerMessage(value: ComposerPart[]): string {
   );
 }
 
+// sentComposerMessage clears whitespace-only text so file-only messages do not
+// carry stray spaces or newlines into transcripts or agent prompts.
+export function sentComposerMessage(value: ComposerPart[]): string {
+  const text = composerMessage(value);
+  return text.trim() === "" ? "" : text;
+}
+
 /** The first count of rows that fit, without looking at the rest. */
 function first<T>(rows: readonly T[], count: number, fits: (row: T) => boolean): T[] {
   const found: T[] = [];

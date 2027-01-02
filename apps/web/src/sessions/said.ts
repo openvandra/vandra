@@ -20,11 +20,19 @@ export const said = (message: ComposerValue) =>
     })
     .join("");
 
+// sentText is what a message sends as text: whitespace-only text goes as
+// empty so file-only messages do not carry stray spaces or newlines.
+export const sentText = (message: ComposerValue) => {
+  const text = said(message);
+  return text.trim() === "" ? "" : text;
+};
+
 const utf8 = new TextEncoder();
 
-// filesAt is where each of a message's files sits in what it says, by its
-// chip's id: as a byte offset into said's UTF-8.
+// filesAt is where each of a message's files sits in what it sends, by its
+// chip's id: as a byte offset into sentText's UTF-8.
 export function filesAt(message: ComposerValue): Map<string, number> {
+  if (sentText(message) === "") return new Map();
   const at = new Map<string, number>();
   let bytes = 0;
   for (const part of message) {
@@ -32,6 +40,18 @@ export function filesAt(message: ComposerValue): Map<string, number> {
     else bytes += utf8.encode(said([part])).length;
   }
   return at;
+}
+
+// userMessageParts splits a user message into its displayable text (empty
+// when whitespace-only) and which images sit inline versus above it.
+export function userMessageParts<T extends { blob: string; at?: number }>(
+  text: string,
+  images: readonly T[] = [],
+): { text: string; inText: T[]; above: T[] } {
+  const shown = text.trim() === "" ? "" : text;
+  const inText = shown ? images.filter((im) => im.at !== undefined) : [];
+  const above = images.filter((im) => !inText.includes(im));
+  return { text: shown, inText, above };
 }
 
 // textIndex is the index in text of the byte offset at into its UTF-8,

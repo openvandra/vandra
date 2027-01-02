@@ -10,7 +10,7 @@ import {
 import type { NativeGuest } from "./client/guest.ts";
 import { ComposerFiles } from "./composer-files.ts";
 import { sameHistory, sentMessageHistory } from "./composer-history.ts";
-import { composerMessage } from "./composer-suggestions.ts";
+import { sentComposerMessage } from "./composer-suggestions.ts";
 import { fileSuggestions } from "./file-suggestions.ts";
 import { GuestManagement } from "./GuestManagement.tsx";
 import { type FileInput, fileError, pickComposerFiles } from "./pick-composer-files.ts";
@@ -398,7 +398,7 @@ export function Guest(props: { guest: NativeGuest; onBack: () => void }) {
                   const submittedVersion = draftVersion;
                   act(
                     guest.send(
-                      composerMessage(message.filter((part) => !part.attachment)),
+                      sentComposerMessage(message.filter((part) => !part.attachment)),
                       options.followUp === "steer",
                       files.files(
                         message.filter((part) => !part.attachment?.id.startsWith("queue-file-")),

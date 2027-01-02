@@ -64,6 +64,8 @@ export function queueMessage(entry: QueuedMessage, guest = false): Row {
     };
   } else if (entry.translation) {
     row = { text: editableRefs(entry.text).shown, editable: false };
+  } else if (entry.text.trim() === "") {
+    row = { text: "", editable: true };
   } else if (guest) {
     const text = queuedRefs(entry.text).shown;
     row = { text, editable: text === entry.text };

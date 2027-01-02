@@ -23,7 +23,7 @@ import {
 import { ownModelUnavailable } from "./client/own-model.ts";
 import { reuse } from "./client/reuse.ts";
 import { ComposerFiles } from "./composer-files.ts";
-import { composerMessage } from "./composer-suggestions.ts";
+import { sentComposerMessage } from "./composer-suggestions.ts";
 import { dictation } from "./dictation.ts";
 import { draftBox, recoverDraft } from "./draft-box.ts";
 import { appendDraftParts } from "./draft-parts.ts";
@@ -309,7 +309,7 @@ export function ProjectComposer(props: {
     left.set("");
     try {
       const attachments = talk ? [] : files.files(next);
-      const text = composerMessage(next.filter((part) => !part.attachment));
+      const text = sentComposerMessage(next.filter((part) => !part.attachment));
       validateMessage(text, attachments);
       const made = going.made(at);
       let id = made?.id;
