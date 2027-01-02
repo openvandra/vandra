@@ -9,8 +9,9 @@ import { cleanup, computed, signal } from "nsh";
 import type { Snapshot } from "./client/client.ts";
 import type { Attached } from "./client/files.ts";
 import type { LocalSendQueue } from "./local-sends.ts";
+import { stripAttachedLines } from "./views/attachedLines.ts";
 import type { ImageSource } from "./views/transcriptMedia.ts";
-import { promptEnd } from "./views/turnPrompts.ts";
+import { promptEnd, turnMatchesEpoch } from "./views/turnPrompts.ts";
 
 const picture = (name: string, type: string) =>
   /^image\/(png|jpeg|webp|gif)$/i.test(type) ||
@@ -35,11 +36,10 @@ function followUps(state: Snapshot, receipts: readonly SentMessage[]) {
       turn.rewound ||
       turn.dismissed ||
       turn.start < state.transcriptBase ||
-      turn.epoch.length !== state.transcriptEpoch.length ||
-      turn.epoch.some((byte, i) => byte !== state.transcriptEpoch[i])
+      !turnMatchesEpoch(turn, state.transcriptEpoch)
     )
       continue;
-    const end = promptEnd(turn, state.turnRecords);
+    const end = promptEnd(turn, state.turnRecords, state.transcriptEpoch);
     const batch = receipts.filter((m) => m.turn === turn.id);
     let primary = false;
     let index = 0;
@@ -156,9 +156,7 @@ export function sentMedia(queue: LocalSendQueue, snapshot: () => Snapshot) {
           turn.dismissed ||
           (!state.catchingUp &&
             turn.startedMs !== 0n &&
-            (turn.start < state.transcriptBase ||
-              turn.epoch.length !== state.transcriptEpoch.length ||
-              turn.epoch.some((b, i) => b !== state.transcriptEpoch[i]))))
+            (turn.start < state.transcriptBase || !turnMatchesEpoch(turn, state.transcriptEpoch))))
       )
         discarded.add(m.sentId);
     }
@@ -187,13 +185,14 @@ export function sentMedia(queue: LocalSendQueue, snapshot: () => Snapshot) {
     if (owner && (owner.sender !== state.ownKey || owner.sentId !== current?.sentId))
       current = undefined;
     if (current && !started.has(current.sentId) && !rewound.has(current.sentId)) {
-      const localText = originals.get(current.sentId)?.text;
+      const original = originals.get(current.sentId);
+      const localText = original?.text;
       const live = state.items.find(
         (item) =>
           item.kind.case === "user" &&
           !item.kind.value.attachedTo &&
           !item.kind.value.steer &&
-          item.kind.value.text === localText &&
+          stripAttachedLines(item.kind.value.text, original?.files) === localText &&
           state.liveIds.includes(item.id),
       );
       if (live) recorded.set(current.sentId, live.id);
