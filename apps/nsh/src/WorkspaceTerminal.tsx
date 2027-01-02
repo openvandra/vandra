@@ -403,8 +403,8 @@ export function WorkspaceTerminal(props: {
       </Scroll>
       <If when={error()}>
         <View class="flex-row items-center gap-2 p-2">
-          <Text>{error()}</Text>
-          <Button size="sm" onPress={() => listRetry.set(listRetry() + 1)}>
+          <Text class="min-w-0 flex-1">{error()}</Text>
+          <Button size="sm" class="shrink-0" onPress={() => listRetry.set(listRetry() + 1)}>
             {sharedText("terminal.reconnect")}
           </Button>
         </View>
@@ -458,10 +458,10 @@ export function WorkspaceTerminal(props: {
         </Scroll>
       </View>
       <View class="flex-row items-center gap-2 px-3 py-1 shrink-0">
-        <Text size="xs" tone="muted">
+        <Text size="xs" tone="muted" class="min-w-0 shrink truncate">
           {state().shell}
         </Text>
-        <Text size="xs" tone="muted" class="flex-1">
+        <Text size="xs" tone="muted" class="flex-1 min-w-0 truncate">
           {statusText()}
         </Text>
         <If when={isAgentTab() && state().phase === "running" && props.connected}>

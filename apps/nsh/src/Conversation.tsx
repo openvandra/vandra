@@ -1401,7 +1401,7 @@ export function Conversation(props: {
 
             <If when={editing()}>
               <View class="flex-row items-center gap-2 pb-2">
-                <Text size="sm" tone="muted">
+                <Text size="sm" tone="muted" class="min-w-0 flex-1">
                   {editing()?.phase === "uncertain"
                     ? editing()?.point.kind === "dismiss"
                       ? "Failed message removal unconfirmed. Check again or cancel edit."

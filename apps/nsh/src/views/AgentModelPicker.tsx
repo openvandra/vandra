@@ -28,7 +28,7 @@ export function AgentModelPicker(props: {
 }) {
   const selectable = () => props.agents.filter((item) => !item.newWorkDisabled && !item.terminal);
   return (
-    <View class="min-w-0">
+    <View class="min-w-0 shrink">
       <VandraModelPicker
         testID={props.testID ?? "agent-model-picker"}
         class={props.class}

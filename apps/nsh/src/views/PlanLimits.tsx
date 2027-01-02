@@ -92,7 +92,7 @@ function GroupWindows(props: {
           const detail = () => limitResetDetail(window(), props.now, compact());
           return (
             <View class="flex-row flex-wrap items-center gap-2">
-              <Text size="xs" class="shrink truncate">
+              <Text size="xs" class="min-w-0 shrink truncate">
                 {window().label || window().id}
               </Text>
               <Text size="xs" tone="destructive" class="shrink-0">

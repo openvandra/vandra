@@ -158,12 +158,12 @@ export function WorkspaceSearch(props: {
               </If>
               <If
                 when={choice?.kind === "project" && choice.row.hint}
-                else={<Text class="flex-1 truncate">{item.label}</Text>}
+                else={<Text class="flex-1 min-w-0 truncate">{item.label}</Text>}
               >
-                <Text class="shrink truncate">
+                <Text class="min-w-0 shrink truncate">
                   {choice?.kind === "project" ? choice.row.name : ""}
                 </Text>
-                <Text tone="muted" class="flex-1 truncate">
+                <Text tone="muted" class="flex-1 min-w-0 truncate">
                   {choice?.kind === "project" ? (choice.row.hint ?? "") : ""}
                 </Text>
               </If>

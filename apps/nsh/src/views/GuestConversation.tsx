@@ -85,10 +85,10 @@ export function GuestConversation(props: {
         >
           <AgentAppColumn>
             <View class="gap-2 p-4">
-              <View class="flex-row items-center justify-between">
-                <Text>{props.title}</Text>
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="min-w-0 flex-1 truncate">{props.title}</Text>
                 <If when={props.onRemove}>
-                  <Button variant="outline" onPress={() => props.onRemove?.()}>
+                  <Button variant="outline" class="shrink-0" onPress={() => props.onRemove?.()}>
                     {sharedText("queue.remove")}
                   </Button>
                 </If>
