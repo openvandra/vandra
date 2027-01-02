@@ -173,7 +173,7 @@ func (r *recorder) flushPendingUserLocked() func() {
 	r.measureUserEnd = nil
 	r.onUserWritten = nil
 	r.write(u)
-	if cb == nil {
+	if r.err != nil || cb == nil {
 		return nil
 	}
 	var off int64

@@ -20,7 +20,7 @@ export type DismissEditPoint = {
 export type EditPoint = RewindEditPoint | DismissEditPoint;
 
 export type FailedDeleteTarget =
-  | { kind: "dismiss"; turn: string; epoch: Uint8Array }
+  | { kind: "dismiss"; turn: string; expectedLastTurn?: string; epoch: Uint8Array }
   | {
       kind: "rewind";
       item: string;
@@ -157,7 +157,10 @@ export function failedMessageActions(state: Snapshot): ReadonlyMap<string, Faile
       !hasLaterExternal(r)
     ) {
       action.edit = { kind: "dismiss", turn: r.id, text: r.prompt, epoch: r.epoch };
-      action.retry = { target: remove, text: r.prompt };
+      action.retry = {
+        target: { kind: "dismiss", turn: r.id, expectedLastTurn: r.id, epoch: r.epoch },
+        text: r.prompt,
+      };
     }
     result.set(key, action);
   }

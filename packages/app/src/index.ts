@@ -797,9 +797,11 @@ export class AppCommands {
   }
 
   // dismissTurn removes a failed, unrecorded turn from an idle session
-  // without modifying its agent's transcript.
-  dismissTurn(sessionId: string, turn: string): Promise<CommandOutcome> {
-    return this.#send(API.sessionDismissTurn, { sessionId, turn });
+  // without modifying its agent's transcript. When expectedLastTurn is set,
+  // the Node rejects with "conflict" unless turn is still the latest active
+  // turn with no external continuation.
+  dismissTurn(sessionId: string, turn: string, expectedLastTurn = ""): Promise<CommandOutcome> {
+    return this.#send(API.sessionDismissTurn, { sessionId, turn, expectedLastTurn });
   }
 
   // retry resumes now a session whose failed turn the Node will resume, or,

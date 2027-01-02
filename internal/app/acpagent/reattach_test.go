@@ -1205,3 +1205,22 @@ func TestClaimingATurnWaitsForAnEndingProgram(t *testing.T) {
 	a.mu.Unlock()
 	close(stopped)
 }
+
+type errWriter struct{ err error }
+
+func (w errWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func TestRecorderPendingUserWriteErrorSkipsCallback(t *testing.T) {
+	rec := newRecorder(nil, errWriter{err: errors.New("disk full")}, nil)
+	called := false
+	rec.setPendingUser(line{Kind: "user", ID: "u1", Text: "hello"}, func() int64 { return 42 }, func(int64) {
+		called = true
+	})
+	rec.flushPendingUser()
+	if called {
+		t.Fatal("onUserWritten must not fire when writing the pending user line fails")
+	}
+	if rec.err == nil {
+		t.Fatal("expected recorder write error recorded")
+	}
+}

@@ -116,7 +116,7 @@ func TestNshSendsOnlyWhatReleasedNodesServe(t *testing.T) {
 	if methods["sessionDismissTurn"] == (sent{kind: "command", name: "session.dismissTurn"}) &&
 		guardedDismissTurn(sources, string(guard)) {
 		const file = "packages/app/src/index.ts"
-		sources[file] = strings.Replace(sources[file], "return this.#send(API.sessionDismissTurn, { sessionId, turn });", "", 1)
+		sources[file] = strings.Replace(sources[file], "return this.#send(API.sessionDismissTurn, { sessionId, turn, expectedLastTurn });", "", 1)
 	}
 	accountSignIn := sent{file: "packages/app/src/agents.ts", kind: "channel", name: "provider.signIn"}
 	guardedSignIn := guardedProviderSignIn(sources, string(guard))
@@ -219,7 +219,7 @@ func guardedDismissTurn(sources map[string]string, guard string) bool {
 	return strings.Count(sources[wrapper], "API.sessionDismissTurn") == 1 &&
 		strings.Count(guard, "API.sessionDismissTurn") == 1 && strings.Contains(guard, "op(API.sessionDismissTurn, {") &&
 		strings.Contains(clientSrc, "guardWrites(remote);") &&
-		strings.Contains(clientSrc, "new AppCommands(withSignal(locked.remote, sig)).dismissTurn(sessionId, turn)") &&
+		strings.Contains(clientSrc, "new AppCommands(withSignal(locked.remote, sig)).dismissTurn(") &&
 		strings.Contains(viewSrc, `props.client.wantWrites("failed-turn", rawFailedActions().size > 0)`) &&
 		strings.Contains(viewSrc, `props.client.writesFor(["session.dismissTurn"]) === "allowed"`)
 }

@@ -480,13 +480,11 @@ func (t *transcripts) turnHead(session string) ([]byte, uint64, LineRange) {
 	return x.epoch, x.head(), LineRange{Path: x.growing(), To: x.end(len(x.segs) - 1)}
 }
 
-// deleteCutPoint refreshes session's transcript from disk without querying the
-// store, returning its current epoch and head offset along with the exact item
-// id immediately preceding targetStart (empty when targetStart is 0) so a
-// guarded failed-turn delete cannot discard earlier transcript content.
-func (t *transcripts) deleteCutPoint(ctx context.Context, session string, r SessionRef, agent Agent, targetEpoch []byte, targetStart uint64) (epoch []byte, head uint64, expectedAt string, cutOK bool, err error) {
+// openIndex returns or opens the transcript index for session without querying
+// the store. Returns nil when agent is nil or the transcript is unavailable.
+func (t *transcripts) openIndex(session string, r SessionRef, agent Agent) *index {
 	if agent == nil {
-		return nil, 0, "", false, nil
+		return nil
 	}
 	src := sourceOf(r)
 	t.mu.Lock()
@@ -500,37 +498,67 @@ func (t *transcripts) deleteCutPoint(ctx context.Context, session string, r Sess
 		x.used = t.clock
 	}
 	t.mu.Unlock()
+	if x != nil {
+		return x
+	}
+	var cache TranscriptIndex
+	if t.cache != nil {
+		cache = t.cache()
+	}
+	t.mu.Lock()
+	x = t.indexes[session]
+	if x != nil && x.source != src {
+		t.dropLocked(session)
+		x = nil
+	}
 	if x == nil {
-		var cache TranscriptIndex
-		if t.cache != nil {
-			cache = t.cache()
+		source := sessionTranscript(agent, r)
+		if source.Unavailable {
+			t.mu.Unlock()
+			return nil
 		}
-		t.mu.Lock()
-		x = t.indexes[session]
-		if x != nil && x.source != src {
-			t.dropLocked(session)
-			x = nil
+		if len(t.indexes) >= maxIndexed {
+			t.evictLocked()
 		}
-		if x == nil {
-			source := sessionTranscript(agent, r)
-			if source.Unavailable {
-				t.mu.Unlock()
-				return nil, 0, "", false, nil
-			}
-			if len(t.indexes) >= maxIndexed {
-				t.evictLocked()
-			}
-			x = newIndex(agent, source, cache)
-			x.source = src
-			x.notify = t.tasksChanged
-			x.started = t.loadStarted
-			x.ready = t.ready
-			t.indexes[session] = x
-			t.follower.want(session, x.growing())
-		}
-		t.clock++
-		x.used = t.clock
-		t.mu.Unlock()
+		x = newIndex(agent, source, cache)
+		x.source = src
+		x.notify = t.tasksChanged
+		x.started = t.loadStarted
+		x.ready = t.ready
+		t.indexes[session] = x
+		t.follower.want(session, x.growing())
+	}
+	t.clock++
+	x.used = t.clock
+	t.mu.Unlock()
+	return x
+}
+
+// refreshedHead refreshes session's transcript from disk without querying the
+// store and reports its current epoch and head offset.
+func (t *transcripts) refreshedHead(ctx context.Context, session string, r SessionRef, agent Agent) (epoch []byte, head uint64, ok bool, err error) {
+	x := t.openIndex(session, r, agent)
+	if x == nil {
+		return nil, 0, false, nil
+	}
+	defer x.lock("refreshedHead")()
+	if err := x.refresh(ctx); err != nil {
+		return nil, 0, false, err
+	}
+	if x.interrupted {
+		return nil, 0, false, nil
+	}
+	return x.epoch, x.head(), true, nil
+}
+
+// deleteCutPoint refreshes session's transcript from disk without querying the
+// store, returning its current epoch and head offset along with the exact item
+// id immediately preceding targetStart (empty when targetStart is 0) so a
+// guarded failed-turn delete cannot discard earlier transcript content.
+func (t *transcripts) deleteCutPoint(ctx context.Context, session string, r SessionRef, agent Agent, targetEpoch []byte, targetStart uint64) (epoch []byte, head uint64, expectedAt string, cutOK bool, err error) {
+	x := t.openIndex(session, r, agent)
+	if x == nil {
+		return nil, 0, "", false, nil
 	}
 	defer x.lock("deleteCut")()
 	if err := x.refresh(ctx); err != nil {

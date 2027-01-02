@@ -2517,6 +2517,7 @@ export class NativeClient {
     originNode?: string,
     originSession?: string,
     signal?: AbortSignal,
+    expectedLastTurn = "",
   ): Promise<void> {
     if (originNode !== undefined && originNode !== this.snapshot.nodeId)
       throw new Error("The selected Node changed. Review and try again.");
@@ -2529,7 +2530,12 @@ export class NativeClient {
       locked.key,
       sessionId,
       "dismiss",
-      (sig) => new AppCommands(withSignal(locked.remote, sig)).dismissTurn(sessionId, turn),
+      (sig) =>
+        new AppCommands(withSignal(locked.remote, sig)).dismissTurn(
+          sessionId,
+          turn,
+          expectedLastTurn,
+        ),
       { remote: locked.remote, signal },
     );
   }
@@ -2541,7 +2547,13 @@ export class NativeClient {
     signal?: AbortSignal,
   ): Promise<void> {
     if (target.kind === "dismiss") {
-      return this.dismissTurn(target.turn, originNode, originSession, signal);
+      return this.dismissTurn(
+        target.turn,
+        originNode,
+        originSession,
+        signal,
+        target.expectedLastTurn ?? "",
+      );
     }
     if (originNode !== undefined && originNode !== this.snapshot.nodeId)
       throw new Error("The selected Node changed. Review and try again.");

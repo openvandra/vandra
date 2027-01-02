@@ -13219,11 +13219,16 @@ func (x *RewindSession) GetExpectedLastTurn() string {
 // Command "session.dismissTurn" removes a failed, unrecorded turn from an
 // idle session's history without modifying the agent's native transcript.
 type DismissTurn struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Turn          string                 `protobuf:"bytes,2,opt,name=turn,proto3" json:"turn,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Turn      string                 `protobuf:"bytes,2,opt,name=turn,proto3" json:"turn,omitempty"`
+	// When set (for retrying or editing the latest unrecorded failed turn), the
+	// Node rejects with "conflict" unless turn is still the session's latest
+	// active turn (matching expected_last_turn), no queued or background work is
+	// running, and no external transcript work followed it.
+	ExpectedLastTurn string `protobuf:"bytes,3,opt,name=expected_last_turn,json=expectedLastTurn,proto3" json:"expected_last_turn,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *DismissTurn) Reset() {
@@ -13266,6 +13271,13 @@ func (x *DismissTurn) GetSessionId() string {
 func (x *DismissTurn) GetTurn() string {
 	if x != nil {
 		return x.Turn
+	}
+	return ""
+}
+
+func (x *DismissTurn) GetExpectedLastTurn() string {
+	if x != nil {
+		return x.ExpectedLastTurn
 	}
 	return ""
 }
@@ -31243,11 +31255,12 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x0e\n" +
 	"\x02at\x18\x02 \x01(\tR\x02at\x12\x12\n" +
 	"\x04turn\x18\x03 \x01(\tR\x04turn\x12,\n" +
-	"\x12expected_last_turn\x18\x04 \x01(\tR\x10expectedLastTurn\"@\n" +
+	"\x12expected_last_turn\x18\x04 \x01(\tR\x10expectedLastTurn\"n\n" +
 	"\vDismissTurn\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +
-	"\x04turn\x18\x02 \x01(\tR\x04turn\"3\n" +
+	"\x04turn\x18\x02 \x01(\tR\x04turn\x12,\n" +
+	"\x12expected_last_turn\x18\x03 \x01(\tR\x10expectedLastTurn\"3\n" +
 	"\n" +
 	"CancelTurn\x12%\n" +
 	"\n" +

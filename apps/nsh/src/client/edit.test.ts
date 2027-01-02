@@ -130,7 +130,12 @@ test("unrecorded failed turns offer retry, edit, and delete on any agent without
     epoch,
   });
   expect(latest?.retry).toEqual({
-    target: { kind: "dismiss", turn: "0000000000000002", epoch },
+    target: {
+      kind: "dismiss",
+      turn: "0000000000000002",
+      expectedLastTurn: "0000000000000002",
+      epoch,
+    },
     text: "Latest failed prompt",
   });
 

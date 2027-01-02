@@ -239,7 +239,11 @@ export function Conversation(props: {
         editingBusy.set(false);
       }
     }
-    if (disposed || !owns() || !sameScope(originNetwork, originNode, originSession)) return;
+    if (!owns()) return;
+    if (disposed || !sameScope(originNetwork, originNode, originSession)) {
+      recoverDraft(props.client.drafts, originKey, [{ text: retry.text }]);
+      return;
+    }
     localSends.enqueue({
       network: originNetwork,
       node: originNode,
@@ -827,6 +831,7 @@ export function Conversation(props: {
             originNode,
             originSession,
             attempt.controller.signal,
+            held.point.turn,
           );
         } else {
           await props.client.rewindForEdit(

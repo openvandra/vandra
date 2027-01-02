@@ -2248,6 +2248,11 @@ message RewindSession {
 message DismissTurn {
   string session_id = 1;
   string turn = 2;
+  // When set (for retrying or editing the latest unrecorded failed turn), the
+  // Node rejects with "conflict" unless turn is still the session's latest
+  // active turn (matching expected_last_turn), no queued or background work is
+  // running, and no external transcript work followed it.
+  string expected_last_turn = 3;
 }
 
 // Command "turn.cancel" ends the running turn.

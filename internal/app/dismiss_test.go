@@ -376,6 +376,73 @@ func TestDismissTurnDropsPendingRetryAndSettlesAsk(t *testing.T) {
 	}
 }
 
+func TestDismissTurnExpectedLastTurnRejectsStaleAndExternalWork(t *testing.T) {
+	var agent *noForkGate
+	f := newFixtureWith(t, func(g *gate) Agent {
+		agent = &noForkGate{g: g}
+		return agent
+	})
+	f.agent.bind = true
+	create(f)
+	f.turned("first")
+
+	// Turn 2 fails without recording to the transcript.
+	agent.failNext.Store(true)
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "fail unrecorded"})
+	f.waitIdle(sid)
+
+	// Invalid expected_last_turn is rejected.
+	f.reject("invalid", "session.dismissTurn", &apppb.DismissTurn{
+		SessionId:        sid,
+		Turn:             turnID(2),
+		ExpectedLastTurn: "bad",
+	})
+
+	// External continuation after turn 2 causes guarded retry/edit dismissal to conflict.
+	r := SessionRef{ID: sid, Native: f.session(sid).GetNative()}
+	if err := f.agent.write(r, "user", "ext-u1", "external prompt"); err != nil {
+		t.Fatal(err)
+	}
+	f.reject("conflict", "session.dismissTurn", &apppb.DismissTurn{
+		SessionId:        sid,
+		Turn:             turnID(2),
+		ExpectedLastTurn: turnID(2),
+	})
+	if f.turn(2).GetDismissed() {
+		t.Fatalf("guarded dismiss must not dismiss after external continuation")
+	}
+
+	// Turn 3 succeeds; turn 4 fails unrecorded; turn 5 succeeds.
+	f.turned("turn 3")
+	agent.failNext.Store(true)
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "fail 4"})
+	f.waitIdle(sid)
+	f.turned("turn 5")
+
+	// Guarded retry/edit dismissal of turn 4 is rejected because turn 5 followed.
+	f.reject("conflict", "session.dismissTurn", &apppb.DismissTurn{
+		SessionId:        sid,
+		Turn:             turnID(4),
+		ExpectedLastTurn: turnID(4),
+	})
+	if f.turn(4).GetDismissed() {
+		t.Fatalf("guarded dismiss must reject stale turn 4")
+	}
+
+	// Turn 6 fails unrecorded at the very end; guarded dismiss succeeds.
+	agent.failNext.Store(true)
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "fail 6"})
+	f.waitIdle(sid)
+	f.must("session.dismissTurn", &apppb.DismissTurn{
+		SessionId:        sid,
+		Turn:             turnID(6),
+		ExpectedLastTurn: turnID(6),
+	})
+	if !f.turn(6).GetDismissed() {
+		t.Fatalf("expected latest unrecorded failed turn 6 dismissed")
+	}
+}
+
 func loadTurnMust(t *testing.T, f *fixture, sessionID, id string) *apppb.Turn {
 	t.Helper()
 	b, ok := f.rows(turnsOf(sessionID))[id]

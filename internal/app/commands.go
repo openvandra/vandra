@@ -39,7 +39,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"process.stop":             a.stopProcess,
 		"process.start":            handler(a.startProcess),
 		"session.rewind":           a.rewindCmd,
-		"session.dismissTurn":      handler(a.dismissTurn),
+		"session.dismissTurn":      a.dismissTurnCmd,
 		"session.retry":            handler(a.retrySession),
 		"session.watch":            a.watchCmd,
 		"session.unwatch":          handler(a.unwatch),
