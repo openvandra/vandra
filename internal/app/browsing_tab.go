@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -28,10 +30,17 @@ type tab struct {
 	// poke asks follow to read the page's state again.
 	poke chan struct{}
 
-	mu       sync.Mutex
-	row      *apppb.BrowserTab
-	viewers  map[*viewer]struct{}
-	viewport browser.Viewport
+	mu                 sync.Mutex
+	row                *apppb.BrowserTab
+	viewers            map[*viewer]struct{}
+	viewport           browser.Viewport
+	viewportGen        uint64
+	resizingTo         browser.Viewport
+	pendingResizeFrame *apppb.BrowserScreen
+	// resizing serializes viewport changes to the browser so an earlier
+	// resize cannot land after a newer one while still respecting ctx.
+	resizingOnce sync.Once
+	resizing     chan struct{}
 	// streamGen counts the streams started, to tell them apart.
 	streamGen uint64
 	// starting has the page's stream start and stop one at a time, the
@@ -176,6 +185,10 @@ var screenKinds = []string{"dialog", "select", "media", "agent", "clipboard", "c
 func (t *tab) show(kind string, s *apppb.BrowserScreen) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.showLocked(kind, s)
+}
+
+func (t *tab) showLocked(kind string, s *apppb.BrowserScreen) {
 	t.shown[kind] = s
 	for v := range t.viewers {
 		v.put(kind, s)
@@ -406,6 +419,7 @@ func (t *tab) end() {
 		return
 	}
 	t.ended = true
+	t.pendingResizeFrame = nil
 	close(t.done)
 }
 
@@ -443,7 +457,7 @@ func (t *tab) watch(ctx context.Context, v *viewer) error {
 	if video {
 		if t.stream(ctx, false) {
 			// Something to see until its first piece.
-			t.snapshot(ctx)
+			t.snapshot(ctx, t.viewportVersion())
 		} else {
 			t.streamKey(ctx)
 		}
@@ -461,15 +475,16 @@ func (t *tab) cast(ctx context.Context) error {
 	wanted = wanted && !t.ended
 	change := wanted != t.casting
 	t.casting = wanted
+	gen := t.viewportGen
 	t.mu.Unlock()
 	switch {
 	case !change:
 		return nil
 	case wanted:
-		if err := t.page.Watch(ctx, frameQuality, t.frame); err != nil {
+		if err := t.page.Watch(ctx, frameQuality, t.screencastFrame); err != nil {
 			return err
 		}
-		t.snapshot(ctx)
+		t.snapshot(ctx, gen)
 		return nil
 	default:
 		return t.page.Unwatch(ctx)
@@ -488,10 +503,17 @@ func (t *tab) followConsole(ctx context.Context) error {
 	return t.page.Console(ctx, on)
 }
 
-// snapshot shows viewers the page as it is now.
-func (t *tab) snapshot(ctx context.Context) {
+func (t *tab) viewportVersion() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.viewportGen
+}
+
+// snapshot shows viewers the page as it is now, unless a resize has
+// superseded gen.
+func (t *tab) snapshot(ctx context.Context, gen uint64) {
 	if f, err := t.page.Snapshot(ctx, frameQuality); err == nil {
-		t.frame(f)
+		t.snapshotFrame(f, gen)
 	}
 }
 
@@ -513,11 +535,79 @@ func (t *tab) unwatch(ctx context.Context, v *viewer) {
 	t.bs.mu.Unlock()
 }
 
-func (t *tab) frame(f browser.Frame) {
+func frameScreen(f browser.Frame) (*apppb.BrowserScreen, bool) {
 	if len(f.JPEG) > state.DefaultLimits().MaxChannelMessage-1024 {
+		return nil, false
+	}
+	return &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Frame{Frame: &apppb.BrowserFrame{Jpeg: f.JPEG, Width: f.Width, Height: f.Height}}}, true
+}
+
+// frameFitsViewport rejects invalid or pre-resize screencast frames while
+// allowing sub-pixel rounding from fractional device pixel ratios.
+func frameFitsViewport(f browser.Frame, vp browser.Viewport) bool {
+	if !(f.Width > 0 && f.Height > 0) || math.IsInf(f.Width, 0) || math.IsInf(f.Height, 0) {
+		return false
+	}
+	if vp.Width == 0 || vp.Height == 0 {
+		return true
+	}
+	return math.Abs(f.Width-float64(vp.Width)) < 1 && math.Abs(f.Height-float64(vp.Height)) < 1
+}
+
+func (t *tab) snapshotFrame(f browser.Frame, gen uint64) {
+	s, ok := frameScreen(f)
+	if !ok {
 		return
 	}
-	t.show("frame", &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Frame{Frame: &apppb.BrowserFrame{Jpeg: f.JPEG, Width: f.Width, Height: f.Height}}})
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.ended || t.viewportGen != gen {
+		return
+	}
+	t.showLocked("frame", s)
+}
+
+func (t *tab) screencastFrame(f browser.Frame) {
+	s, ok := frameScreen(f)
+	if !ok {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.ended {
+		return
+	}
+	if !frameFitsViewport(f, t.viewport) {
+		// Stash at most one live frame matching an in-flight resize target so
+		// it is not lost if SetViewport completes or ends with uncertain state.
+		if t.resizingTo.Width > 0 && t.resizingTo.Height > 0 && frameFitsViewport(f, t.resizingTo) {
+			t.pendingResizeFrame = s
+		}
+		return
+	}
+	if t.viewport.Width == 0 || t.viewport.Height == 0 {
+		// While the viewport is unknown, a live frame supersedes any
+		// earlier in-flight snapshot without treating its size as confirmed.
+		t.viewportGen++
+	}
+	t.showLocked("frame", s)
+}
+
+func (t *tab) lockResize(ctx context.Context) error {
+	t.resizingOnce.Do(func() { t.resizing = make(chan struct{}, 1) })
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case t.resizing <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-t.resizing
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // resize lays the page out at the size a viewer shows it at.
@@ -527,18 +617,58 @@ func (t *tab) resize(ctx context.Context, r *apppb.BrowserResize) error {
 		Height: clampInt(int(r.GetHeight()), 100, 4096),
 		Scale:  clampFloat(r.GetDevicePixelRatio(), 1, 3),
 	}
-	t.mu.Lock()
-	same := vp == t.viewport
-	t.viewport = vp
-	t.mu.Unlock()
-	if same {
-		return nil
-	}
-	if err := t.page.SetViewport(ctx, vp); err != nil {
+	return t.applyResize(ctx, vp, t.page.SetViewport, t.snapshot)
+}
+
+func (t *tab) applyResize(ctx context.Context, vp browser.Viewport, setViewport func(context.Context, browser.Viewport) error, snapshot func(context.Context, uint64)) error {
+	if err := t.lockResize(ctx); err != nil {
 		return err
 	}
+	t.mu.Lock()
+	same := vp == t.viewport
+	if !same {
+		t.resizingTo = vp
+		t.pendingResizeFrame = nil
+	}
+	t.mu.Unlock()
+	if same {
+		<-t.resizing
+		return nil
+	}
+	if err := setViewport(ctx, vp); err != nil {
+		var refused *browser.Error
+		t.mu.Lock()
+		stashed := t.pendingResizeFrame
+		t.resizingTo = browser.Viewport{}
+		t.pendingResizeFrame = nil
+		if !errors.As(err, &refused) {
+			// The override may still have reached the browser: stop
+			// filtering frames against the prior size and force the
+			// next resize to re-apply rather than short-circuiting.
+			t.viewport = browser.Viewport{}
+			if stashed != nil && !t.ended {
+				t.viewportGen++
+				t.showLocked("frame", stashed)
+			}
+		}
+		t.mu.Unlock()
+		<-t.resizing
+		return err
+	}
+	t.mu.Lock()
+	stashed := t.pendingResizeFrame
+	t.resizingTo = browser.Viewport{}
+	t.pendingResizeFrame = nil
+	t.viewport = vp
+	t.viewportGen++
+	gen := t.viewportGen
+	if stashed != nil && !t.ended {
+		t.showLocked("frame", stashed)
+	}
+	t.mu.Unlock()
+	<-t.resizing
 	t.restream()
-	t.snapshot(ctx)
+	snapshot(ctx, gen)
 	return nil
 }
 

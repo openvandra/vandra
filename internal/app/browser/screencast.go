@@ -110,6 +110,15 @@ func (p *Page) handle(e Event) {
 // Snapshot takes a picture of the viewport now, for a page that has not
 // changed since frames were asked for and so sends none.
 func (p *Page) Snapshot(ctx context.Context, quality int) (Frame, error) {
+	var shot struct {
+		Data string `json:"data"`
+	}
+	// Capture before reading layout metrics: SetViewport applies to the
+	// renderer asynchronously, while captureScreenshot synchronizes the
+	// compositor frame first.
+	if err := p.Call(ctx, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": quality}, &shot); err != nil {
+		return Frame{}, err
+	}
 	var m struct {
 		Viewport struct {
 			Width  float64 `json:"clientWidth"`
@@ -119,12 +128,6 @@ func (p *Page) Snapshot(ctx context.Context, quality int) (Frame, error) {
 		} `json:"cssVisualViewport"`
 	}
 	if err := p.Call(ctx, "Page.getLayoutMetrics", nil, &m); err != nil {
-		return Frame{}, err
-	}
-	var shot struct {
-		Data string `json:"data"`
-	}
-	if err := p.Call(ctx, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": quality}, &shot); err != nil {
 		return Frame{}, err
 	}
 	data, err := base64.StdEncoding.DecodeString(shot.Data)
