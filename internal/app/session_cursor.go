@@ -25,6 +25,7 @@ type sessionCursor struct {
 	unreachable []string
 	scope       *apppb.TokenScope
 	filter      [32]byte
+	archived    bool
 	truncated   bool
 }
 

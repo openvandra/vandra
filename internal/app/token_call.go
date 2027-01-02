@@ -71,7 +71,7 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 		defer func() { call.RequestInput = read.Load() }()
 	}
 	var answer []byte
-	if fanned[m.Name] {
+	if shouldFanOut(m, req) {
 		var err error
 		if answer, err = a.fanOutTokenQuery(ctx, t, m, req); err != nil {
 			return nil, err
@@ -106,6 +106,18 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 		return nil, tokenRefusal("internal", "the answer could not be encoded")
 	}
 	return out, nil
+}
+
+func shouldFanOut(m *api.Method, req *dynamicpb.Message) bool {
+	if !fanned[m.Name] {
+		return false
+	}
+	if m.Name == projectListQuery || m.Name == historyListQuery {
+		if f := m.Input.Fields().ByName("node"); f != nil && req.Get(f).String() != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // tokenCallNode is the Node a token's request of m is for: the Node of the

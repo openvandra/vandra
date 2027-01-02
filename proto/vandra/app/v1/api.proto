@@ -768,11 +768,13 @@ service Vandra {
         "done what you started it for and you need nothing more of it, "
         "archive it with session_archive."
       token_description:
-        "Starts a new session of one of a Node's agents in a directory and "
-        "sends it prompt, if given, as its first message; answers the new "
-        "session's id and uri at once: call session_follow with until "
-        "\"idle\" to wait for its answer. node names the Node (by name, id "
-        "or URI) for a token of the Network; else it is the token's Node."
+        "Starts a new session of one of a Node's agents in a directory (or "
+        "opens, views, or forks a past session from history.list with from, "
+        "view, or fork; or forks an existing session with copy) and sends it "
+        "prompt, if given, as its first message; answers the new session's id "
+        "and uri at once: call session_follow with until \"idle\" to wait for "
+        "its answer. node names the Node (by name, id or URI) for a token of "
+        "the Network; else it is the token's Node."
     };
   }
 
@@ -813,9 +815,10 @@ service Vandra {
         "closest-looking one: tell the user, or ask them which one."
       token_description:
         "Lists the sessions of every Node the token reaches, the most "
-        "recently active first, each with its uri, id, title, agent, "
+        "recently active first (set archived to true to list archived sessions "
+        "instead of active ones), each with its uri, id, title, agent, "
         "provider, model, effort, claude_auto_memory, permission and permission_revision, state "
-        "(idle or working), directory (cwd) and, when measured, contextTokens, "
+        "(idle or working), archived flag, directory (cwd) and, when measured, contextTokens, "
         "contextWindow and contextPercent. compactions lists count and pending entries "
         "with queueId, one-based position, priority and triggerSource, plus compactedBefore "
         "and the effective urgent policy. unreachable names the Nodes "
@@ -824,6 +827,48 @@ service Vandra {
         "page fixes membership and order; start over if the cursor expires. Truncated means a Node reached its 100000-session ceiling. "
         "Name a session by its uri: an id alone is of "
         "the token's Node, or else of the Node called."
+    };
+  }
+
+  rpc NodeList(.vandra.app.v1.ListNodes) returns (.vandra.app.v1.ListedNodes) {
+    option (method) = {
+      name: "node.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists the Nodes the calling token's scope reaches: each Node's "
+        "id, name, uri, whether it is the answering Node (self), and "
+        "whether it is currently reachable (online)."
+    };
+  }
+
+  rpc ProjectList(.vandra.app.v1.ListProjects) returns (.vandra.app.v1.ListedProjects) {
+    option (method) = {
+      name: "project.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists registered projects (name, cwd, node, hidden) on the target "
+        "Node, or across every Node the token's scope reaches when node is "
+        "omitted, filtered by the token's scope. Set includeHidden to true to "
+        "include removed (hidden) projects."
+    };
+  }
+
+  rpc HistoryList(.vandra.app.v1.ListHistory) returns (.vandra.app.v1.ListedHistory) {
+    option (method) = {
+      name: "history.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists past sessions left by agents on the target Node, or across "
+        "every Node the token's scope reaches when node is omitted, filtered "
+        "by the token's scope, newest first. Includes any bound Vandra "
+        "session id/uri and whether it is archived; pass id as from to "
+        "session.create to open, view, or fork an entry."
     };
   }
 
@@ -1719,6 +1764,8 @@ service Vandra {
       name: "git.branch"
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
       description:
         "Says which git branch a directory is on."
     };
@@ -1730,6 +1777,8 @@ service Vandra {
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
       level: SHARE_LEVEL_MANAGE
       description:
         "Lists the git changes in a session's directory, uncommitted or on "
@@ -1742,6 +1791,8 @@ service Vandra {
       name: "worktree.list"
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
       description:
         "Lists a repository's git worktrees."
     };
@@ -1752,6 +1803,8 @@ service Vandra {
       name: "worktree.add"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       description:
         "Adds a git worktree to a repository, on a new or existing branch."
     };
@@ -1762,8 +1815,11 @@ service Vandra {
       name: "project.add"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       description:
-        "Adds a directory of this Node as a project."
+        "Adds a directory of this Node as a project (or restores a removed "
+        "project)."
     };
   }
 
@@ -1772,6 +1828,8 @@ service Vandra {
       name: "project.remove"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       description:
         "Removes a project; its directory and sessions are kept."
     };
@@ -1782,6 +1840,8 @@ service Vandra {
       name: "project.refreshHistory"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       description:
         "Has the Node read its agents' past sessions again."
     };

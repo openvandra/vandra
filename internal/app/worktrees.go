@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -20,7 +21,7 @@ const (
 
 type worktreeLister struct{ a *App }
 
-func (h worktreeLister) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h worktreeLister) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.ListWorktrees
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed worktrees query")
@@ -45,6 +46,14 @@ func (h worktreeLister) Query(ctx context.Context, _ keywire.Peer, args []byte) 
 	out.Partial = out.GetPartial() || partial
 	for _, checkout := range out.Checkouts {
 		checkout.Path = checkoutSpelling(path, checkout.GetPath())
+	}
+	if t, ok := tokenFrom(ctx, peer); ok {
+		switch t.GetScope().GetKind().(type) {
+		case *apppb.TokenScope_Project, *apppb.TokenScope_Session:
+			out.Checkouts = slices.DeleteFunc(out.Checkouts, func(checkout *apppb.Checkout) bool {
+				return h.a.authorizePath(ctx, t.GetScope(), checkout.GetPath(), true) != nil
+			})
+		}
 	}
 	// A held branch is marked +, a free one -; branch names hold no newline.
 	b, partial, err = worktreeGit(ctx, path, "for-each-ref", "--sort=-committerdate",

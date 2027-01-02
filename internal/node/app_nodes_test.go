@@ -79,6 +79,9 @@ func TestAppNodes(t *testing.T) {
 	if _, err := cl.Query(ctx(t), "session.list", nil); err != nil {
 		t.Fatal(err)
 	}
+	if got := nodes.Others(); len(got) != 1 || got[0] != (app.NodeInfo{ID: target, Name: "Node B", Online: true}) {
+		t.Fatalf("Others() after connect = %+v", got)
+	}
 	var failure *state.Failure
 	if _, err := cl.CommandResult(ctx(t), [16]byte{2}, "device.invite", nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
 		t.Fatalf("private command: %v", err)

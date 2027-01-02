@@ -66,7 +66,8 @@ func (n *appNodes) Others() []app.NodeInfo {
 	var others []app.NodeInfo
 	for _, owner := range n.roster.Owners() {
 		if owner.NoiseKey != n.key && !owner.Conflict {
-			others = append(others, app.NodeInfo{ID: owner.Node, Name: owner.Name})
+			online := n.net != nil && n.net.Connected(owner.NoiseKey)
+			others = append(others, app.NodeInfo{ID: owner.Node, Name: owner.Name, Online: online})
 		}
 	}
 	return others

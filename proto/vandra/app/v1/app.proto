@@ -1806,8 +1806,8 @@ message CreateSession {
   // or as a copy when fork is set. The entry's agent and cwd are used;
   // agent and cwd must be empty or match them. Only one session continues
   // an entry in place.
-  string from = 5 [(token_omit) = true];
-  bool fork = 6 [(token_omit) = true];
+  string from = 5;
+  bool fork = 6;
   // permission is the id of one of the agent's permission levels to run
   // at; empty means the agent's default.
   string permission = 7;
@@ -1831,7 +1831,7 @@ message CreateSession {
   string fork_at = 12 [(token_omit) = true];
   // view, with from and not fork, opens the entry to read: the session is
   // unlisted until a turn is asked of it.
-  bool view = 13 [(token_omit) = true];
+  bool view = 13;
   bool native_terminal = 14 [(token_omit) = true];
   string terminal_prompt = 15 [(token_omit) = true];
   // parent is the URI of a session of this Node to keep the new one
@@ -2137,7 +2137,11 @@ message ProviderProblem {
 
 // Command "project.refreshHistory" reads the agents' history again into
 // "history".
-message RefreshHistory {}
+message RefreshHistory {
+  // node, for a token, is the Node whose agent history to refresh, by its
+  // name, id or URI; omitted refreshes the token's Node, else this one.
+  string node = 1;
+}
 
 // Command "session.send" starts a turn, or while one runs queues the
 // message for after it; a full queue rejects it as "busy". In an idle
@@ -2366,6 +2370,9 @@ message ListSessions {
   // cursor resumes the first page's snapshot. Pass nextCursor unchanged
   // to the same Node with the same token; omit it to start a new list.
   string cursor = 4;
+  // archived, when true, lists archived (unlisted) sessions instead of
+  // active listed sessions.
+  bool archived = 5;
   // scope, for a session's agent: "project" (default) lists sessions in a
   // project of the same name as its own, "node" this machine's,
   // "network" every machine's.
@@ -2373,6 +2380,100 @@ message ListSessions {
   // query keeps, for a session's agent, the sessions whose title or
   // project holds it.
   string query = 3 [(token_omit) = true];
+}
+
+// Query "node.list" lists the Nodes the calling token's scope reaches:
+// its scoped Node alone, or every Node of the Network when network-scoped.
+message ListNodes {}
+
+message ListedNodes {
+  repeated ListedNode nodes = 1;
+  // partial says the size of an answer left some out.
+  bool partial = 2;
+}
+
+message ListedNode {
+  // id is the Node's id, as its URI carries it.
+  string id = 1;
+  // name is the Node's roster name.
+  string name = 2;
+  // uri is the Node's vandra: URI.
+  string uri = 3;
+  // self says whether this is the Node answering the request.
+  optional bool self = 4;
+  // online says whether this Node currently reaches that Node.
+  optional bool online = 5;
+}
+
+// Query "project.list" lists registered projects on the target Node, or
+// across every Node the calling token's scope reaches when node is omitted.
+message ListProjects {
+  // node, for a token, is the Node whose projects to list, by its name,
+  // id or URI; omitted lists across every Node the token's scope reaches.
+  string node = 1;
+  // include_hidden, when true, also includes removed (hidden) projects.
+  bool include_hidden = 2;
+}
+
+message ListedProjects {
+  repeated ListedProject projects = 1;
+  // partial says the size of an answer left some out.
+  bool partial = 2;
+  // unreachable names the Nodes the token's scope reaches that did not
+  // answer: their projects are not listed.
+  repeated string unreachable = 3;
+}
+
+message ListedProject {
+  // name is the project directory's base name.
+  string name = 1;
+  // cwd is the project's absolute, clean path on its Node.
+  string cwd = 2;
+  // node is the vandra: URI of the Node holding the project.
+  string node = 3;
+  // hidden is true when the project has been removed from active lists.
+  bool hidden = 4;
+}
+
+// Query "history.list" lists past sessions left by agents on the target Node,
+// or across every Node the calling token's scope reaches when node is omitted.
+message ListHistory {
+  // node, for a token, is the Node whose past sessions to list, by its name,
+  // id or URI; omitted lists across every Node the token's scope reaches.
+  string node = 1;
+}
+
+message ListedHistory {
+  repeated ListedPastSession sessions = 1;
+  // partial says the size or row bound left some entries out.
+  bool partial = 2;
+  // unreachable names the Nodes the token's scope reaches that did not
+  // answer: their past sessions are not listed.
+  repeated string unreachable = 3;
+}
+
+message ListedPastSession {
+  // id is the history entry id ("<agent>:<native>") passed to session.create
+  // as from.
+  string id = 1;
+  string agent = 2;
+  string native = 3;
+  string cwd = 4;
+  string title = 5;
+  int64 updated_ms = 6;
+  // session and session_uri name the Vandra session continuing this entry,
+  // if one exists on its Node.
+  string session = 7;
+  string session_uri = 8;
+  // archived is true when session names an archived (unlisted) Vandra session.
+  bool archived = 9;
+  string checkout = 10;
+  bool home = 11;
+  bool gone = 12;
+  bool removed = 13;
+  string branch = 14;
+  // node is the vandra: URI of the Node holding this past session.
+  string node = 15;
 }
 
 // Query "agent.list" says, for a token's caller, what session.create and
@@ -2649,6 +2750,8 @@ message ListedSession {
   string claude_auto_memory = 18 [json_name = "claude_auto_memory"];
   string parent = 19;
   uint32 depth = 20;
+  // archived is true when the session is archived (unlisted).
+  bool archived = 21;
 }
 
 // Query "search" finds the sessions whose messages, the user's or the
@@ -3211,6 +3314,9 @@ message Project {
 // projects.
 message AddProject {
   string path = 1;
+  // node, for a token, is the Node to add the project on, by its name, id
+  // or URI; omitted uses the token's Node, else this one.
+  string node = 2;
 }
 
 // Command "project.remove" hides a directory from the projects; sessions in
@@ -3218,6 +3324,9 @@ message AddProject {
 // absolute and clean, and as "limit" past 200 projects.
 message RemoveProject {
   string path = 1;
+  // node, for a token, is the Node to remove the project on, by its name,
+  // id or URI; omitted uses the token's Node, else this one.
+  string node = 2;
 }
 
 // Query "dirs" lists the directories in one directory on the Node's machine,
@@ -3296,7 +3405,10 @@ message PathInfo {
 // absolute and clean, and "not_found" for one that is not an existing
 // directory.
 message ListWorktrees {
-  string path = 1;
+  string path = 1 [(required) = true];
+  // node, for a token, is the Node to query, by its name, id or URI:
+  // default the Node the token's scope names, else the one it calls.
+  string node = 2;
 }
 
 // Query "branch" answers with the branch checked out in a directory that
@@ -3305,7 +3417,10 @@ message ListWorktrees {
 // empty one. It fails as "invalid" for a path that is not absolute and
 // clean, and "not_found" for one that is not an existing directory.
 message ReadBranch {
-  string path = 1;
+  string path = 1 [(required) = true];
+  // node, for a token, is the Node to query, by its name, id or URI:
+  // default the Node the token's scope names, else the one it calls.
+  string node = 2;
 }
 
 message Branch {
@@ -3320,12 +3435,16 @@ message Branch {
 // a directory in no repository, or a name that is not that of a new
 // branch, and "not_found" for a path that is not an existing directory.
 message AddWorktree {
-  string path = 1;
+  string path = 1 [(required) = true];
   // branch is the new branch's name; without one, the Node names it.
   string branch = 2;
   // from is the branch the new one starts at; empty is path's HEAD. It
   // fails as "invalid" for no branch of the repository.
   string from = 3;
+  // node, for a token, is the Node to add the worktree on, by its name,
+  // id or URI: default the Node the token's scope names, else the one it
+  // calls.
+  string node = 4;
 }
 
 message Worktrees {
@@ -3357,8 +3476,8 @@ message Checkout {
 // branch left its base, uncommitted changes included. New files count as
 // changes. It fails as "not_found" for a session the Node does not have.
 message ListChanges {
-  string session_id = 1 [(session) = true];
-  ChangeScope scope = 2;
+  string session_id = 1 [(session) = true, (required) = true];
+  ChangeScope scope = 2 [(required) = true];
   // path, when set, asks for that file's diff alone, relative to the
   // repository's top.
   string path = 3;

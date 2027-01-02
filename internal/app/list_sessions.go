@@ -76,9 +76,10 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			Id:          s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(), ClaudeAutoMemory: listedMemory(s),
 			Parent: s.Parent, Depth: s.Depth, State: s.GetState(), Cwd: s.GetCwd(), CreatedMs: s.GetCreatedMs(),
 			Provider: s.GetProvider(), Permission: s.GetPermission(), PermissionRevision: s.GetPermissionRevision(),
-			Uri: l.a.sessionURI(s.GetId()), ActiveMs: active,
+			Uri: l.a.sessionURI(s.GetId()), ActiveMs: active, Archived: s.GetUnlisted(),
 		}}
 	}
+	archived := q.GetArchived()
 	var order []sessionRank
 	var key string
 	var offset int
@@ -91,6 +92,9 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 		saved, err := l.a.localLists.resume(key, owner)
 		if err != nil {
 			return nil, err
+		}
+		if saved.archived != archived {
+			return nil, invalid("session archive filter changed; start over")
 		}
 		if offset >= len(saved.local) {
 			return nil, invalid("invalid session offset")
@@ -106,7 +110,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			}
 			for _, e := range batch.Rows {
 				after = e.Version
-				rankSession(ranks, e, reaches)
+				rankSession(ranks, e, archived, reaches)
 			}
 			// Versions arrive oldest first. Bound the working set in batches
 			// without excluding more active sessions later in the scan.
@@ -133,7 +137,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			return nil, err
 		}
 		var s apppb.Session
-		if !ok || e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetId() != r.id || s.GetUnlisted() || !reaches(&s) {
+		if !ok || e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetId() != r.id || s.GetUnlisted() != archived || !reaches(&s) {
 			return nil, invalid("session listing changed; start over")
 		}
 		page = append(page, makeRow(&s, r.active))
@@ -191,7 +195,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 	}
 	if len(order) > 0 {
 		if key == "" {
-			key = l.a.localLists.save(sessionCursor{token: owner, local: order, truncated: truncated})
+			key = l.a.localLists.save(sessionCursor{token: owner, local: order, archived: archived, truncated: truncated})
 		}
 		out.PageCursor = position(key, offset)
 		if out.Partial {
@@ -210,9 +214,9 @@ func sortedSessionRanks(ranks map[string]int64) []sessionRank {
 	return order
 }
 
-func rankSession(ranks map[string]int64, e state.Row, reaches func(*apppb.Session) bool) {
+func rankSession(ranks map[string]int64, e state.Row, archived bool, reaches func(*apppb.Session) bool) {
 	var s apppb.Session
-	if e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetId() != e.ID || s.GetUnlisted() || !reaches(&s) {
+	if e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetId() != e.ID || s.GetUnlisted() != archived || !reaches(&s) {
 		delete(ranks, e.ID)
 		return
 	}
