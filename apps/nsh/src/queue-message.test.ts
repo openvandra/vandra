@@ -50,6 +50,8 @@ test("deleting the first of two equal names preserves the second reference verba
   expect(editableRefs(text).restore(second)).toBe(second);
   expect(queueMessage(entry, true)).toEqual({ text: "@Guide and @Guide", editable: false });
   expect(queueMessage(queued("Plain"), true)).toEqual({ text: "Plain", editable: true });
+  expect(queueMessage(queued("\n"))).toEqual({ text: "", editable: true });
+  expect(queueMessage(queued(" \n "), true)).toEqual({ text: "", editable: true });
 });
 
 test("a name inside another keeps both references verbatim in either order", () => {

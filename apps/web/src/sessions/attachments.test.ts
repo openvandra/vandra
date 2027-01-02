@@ -40,5 +40,9 @@ describe("placeFiles", () => {
       "hi",
       a,
     ]);
+    // Whitespace-only text sends empty, so files sit at byte offset 0.
+    expect(attachmentsOf(["\n", a], uploads)).toEqual([
+      { blob: "upload/one", name: "a.png", at: 0 },
+    ]);
   });
 });

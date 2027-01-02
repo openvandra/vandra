@@ -300,6 +300,7 @@ export class NativeGuest {
     if (this.#uploading) throw new Error("A message is already uploading.");
     if (["pending", "uncertain"].includes(this.state.get("send")?.phase ?? ""))
       throw new Error("This command has not been reconciled with the Node.");
+    const sentText = text.trim() === "" ? "" : text;
     const { session } = this.#command();
     const remote = this.connection.client!;
     const level = this.view!.level;
@@ -369,7 +370,7 @@ export class NativeGuest {
         if (sig.aborted) throw new CancelledError("The request was cancelled.");
         return guestCommands(withSignal(remote, sig), this.shared.id, level).send(
           session.id,
-          text,
+          sentText,
           attachments,
           steer,
         );

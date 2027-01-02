@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { said } from "./said.ts";
+import { filesAt, said, sentText, userMessageParts } from "./said.ts";
 
 test("quotes file mentions with whitespace and leaves other mentions unchanged", () => {
   expect(said([{ type: "mention", trigger: "@", id: "a", label: "src/a.ts" }])).toBe("@src/a.ts");
@@ -40,4 +40,29 @@ test("keeps quoted text as a blockquote without its origin metadata", () => {
       "Explain this.",
     ]),
   ).toBe("> First line\n> \n> Last line\n\nExplain this.");
+});
+
+test("clears whitespace-only text and resets file offsets for file-only messages", () => {
+  const chip = { type: "attachment" as const, id: "a", name: "shot.png" };
+  expect(sentText([chip, "\n"])).toBe("");
+  expect(sentText(["\n", chip, "  "])).toBe("");
+  expect(filesAt(["\n", chip]).size).toBe(0);
+  expect(sentText([" look ", chip])).toBe(" look ");
+  expect(filesAt([" look ", chip]).get("a")).toBe(6);
+});
+
+test("treats whitespace-only user messages as image-only with all images above", () => {
+  const inline = { blob: "b1", at: 1 };
+  const row = { blob: "b2" };
+  expect(userMessageParts("\n", [row])).toEqual({ text: "", inText: [], above: [row] });
+  expect(userMessageParts(" \n ", [inline, row])).toEqual({
+    text: "",
+    inText: [],
+    above: [inline, row],
+  });
+  expect(userMessageParts("look", [inline, row])).toEqual({
+    text: "look",
+    inText: [inline],
+    above: [row],
+  });
 });

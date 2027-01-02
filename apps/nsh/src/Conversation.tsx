@@ -53,7 +53,11 @@ import { runningSince } from "./client/session-actions.ts";
 import { nameTurnVia } from "./client/turn-via.ts";
 import { ComposerFiles } from "./composer-files.ts";
 import { sameHistory, sentMessageHistory } from "./composer-history.ts";
-import { composerMessage, composerSuggestions } from "./composer-suggestions.ts";
+import {
+  composerMessage,
+  composerSuggestions,
+  sentComposerMessage,
+} from "./composer-suggestions.ts";
 import { conversationOps } from "./conversation-ops.ts";
 import { dictation } from "./dictation.ts";
 import { draftBox, recoverDraft } from "./draft-box.ts";
@@ -765,7 +769,7 @@ export function Conversation(props: {
       const originNode = heldQueued.node;
       const originSession = heldQueued.session;
       const originKey = heldQueued.key;
-      const text = composerMessage(next.filter((part) => !part.attachment));
+      const text = sentComposerMessage(next.filter((part) => !part.attachment));
       const attempt: QueuedEditAttempt = {
         typed: editValue,
         spoken: talk ? next : undefined,
@@ -835,7 +839,7 @@ export function Conversation(props: {
       return;
     }
     const heldAttachments = talk ? new Map() : new Map(files.held());
-    const text = composerMessage(next.filter((part) => !part.attachment));
+    const text = sentComposerMessage(next.filter((part) => !part.attachment));
     error.set("");
     unattached.set("");
 

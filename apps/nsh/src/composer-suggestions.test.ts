@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { composerMessage } from "./composer-suggestions.ts";
+import { composerMessage, sentComposerMessage } from "./composer-suggestions.ts";
 
 test("mention submission preserves the reference identity instead of its display label", () => {
   const reference =
@@ -13,4 +13,10 @@ test("mention submission preserves the reference identity instead of its display
       { mention: { trigger: "/", id: "harvest", label: "Harvest" } },
     ]),
   ).toBe(`${reference} @src/one.ts /harvest`);
+});
+
+test("sentComposerMessage clears whitespace-only text while preserving non-blank text", () => {
+  expect(sentComposerMessage([{ text: "\n" }])).toBe("");
+  expect(sentComposerMessage([{ text: "  \n  " }])).toBe("");
+  expect(sentComposerMessage([{ text: " look " }])).toBe(" look ");
 });

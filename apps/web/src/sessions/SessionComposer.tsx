@@ -55,7 +55,7 @@ import { draftGeneration, keepDraft, takeDraft } from "./drafts.ts";
 import { MentionLook } from "./MentionLook.tsx";
 import { markdownProps } from "./markdownProps.ts";
 import { StartOpener, StartPicker } from "./StartPicker.tsx";
-import { said } from "./said.ts";
+import { said, sentText } from "./said.ts";
 import { uncertainCode } from "./startConversation.ts";
 import { type Failed, uploadFailure } from "./uploadFailure.ts";
 import { useEnterSends } from "./useEnterSends.ts";
@@ -300,7 +300,7 @@ function SessionComposerBox({
     options: { followUp: ComposerFollowUp; talk: boolean },
   ) => {
     if (!sendable(message)) return;
-    const sent = said(message);
+    const sent = sentText(message);
     const attachments = attachmentsOf(message, files.uploads);
     // Sending is when the reader may want to hear back.
     askToNotify();
