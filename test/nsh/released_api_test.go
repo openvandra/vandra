@@ -66,15 +66,15 @@ var passed = map[string]bool{
 	`apps/nsh/src/composer-suggestions.ts query text !== null && (list === mentionFileList || (!list && text !== "")) ? text : null`: true,
 	"apps/nsh/src/client/machine-search.ts mirror key": true,
 	// Local submissions and callbacks, each identified by its argument.
-	"apps/nsh/src/a2ui/reply.ts send key":                                                     true,
-	"apps/nsh/src/a2ui/reply.ts send state.sentId":                                            true,
-	`apps/nsh/src/Conversation.tsx send options.followUp === "steer"`:                         true,
-	"apps/nsh/src/ProjectComposer.tsx send options.talk":                                      true,
-	"apps/nsh/src/Guest.tsx send composerMessage(message.filter((part) => !part.attachment))": true,
-	"apps/nsh/src/local-sends.ts send entry":                                                  true,
-	"apps/nsh/src/client/client.ts send session":                                              true,
-	"apps/nsh/src/client/guest.ts send session.id":                                            true,
-	"apps/nsh/src/client/password-socket.ts send id":                                          true,
+	"apps/nsh/src/a2ui/reply.ts send key":                                                         true,
+	"apps/nsh/src/a2ui/reply.ts send state.sentId":                                                true,
+	`apps/nsh/src/Conversation.tsx send options.followUp === "steer"`:                             true,
+	"apps/nsh/src/ProjectComposer.tsx send options.talk":                                          true,
+	"apps/nsh/src/Guest.tsx send sentComposerMessage(message.filter((part) => !part.attachment))": true,
+	"apps/nsh/src/local-sends.ts send entry":                                                      true,
+	"apps/nsh/src/client/client.ts send session":                                                  true,
+	"apps/nsh/src/client/guest.ts send session.id":                                                true,
+	"apps/nsh/src/client/password-socket.ts send id":                                              true,
 }
 
 // webOnly are methods newer than some released Node that packages/app sends
