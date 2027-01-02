@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/vandra/internal/apppb"
@@ -122,5 +123,26 @@ func TestAStartIsNotAGuestsToAnswer(t *testing.T) {
 	r := &apppb.Request{SessionId: sidA, Kind: &apppb.Request_Start{Start: &apppb.StartRequest{Choice: &apppb.StartChoice{Agent: "gate"}}}}
 	if canAnswer(g, r, keywire.Peer{}) {
 		t.Fatal("a guest may answer a start")
+	}
+}
+
+// A start confirmation nobody answers ends the call, withdrawn, instead of
+// holding the calling turn indefinitely.
+func TestAStartNobodyAnswersEndsTheCall(t *testing.T) {
+	was := consentTimeout
+	consentTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { consentTimeout = was })
+	f := newAskingFixture(t)
+	start := time.Now()
+	f.send(sidA, `call session_create {"prompt":"go","wait_seconds":4}`)
+	f.waitIdle(sidA)
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("took %s", took)
+	}
+	if said := f.said(sidA); !strings.Contains(said, "refused (consent_timeout)") {
+		t.Fatalf("A said %q", said)
+	}
+	if n := len(f.rows(requests)); n != 0 || f.startedBesides() != nil {
+		t.Fatalf("%d requests left, started %v", n, f.startedBesides())
 	}
 }

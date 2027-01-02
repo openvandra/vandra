@@ -113,9 +113,9 @@ func fakeGemini(w http.ResponseWriter, r *http.Request) {
 		for _, p := range body.SystemInstruction.Parts {
 			instructions += p.Text
 		}
-		if name := lazyTool(instructions, "vandra", "synthetic_echo"); name != "" {
+		if server, name := lazyTool(instructions, "vandra", "synthetic_echo"); name != "" {
 			send([]any{map[string]any{"functionCall": map[string]any{"name": "call_mcp_tool", "args": map[string]any{
-				"ServerName": "vandra", "ToolName": name, "Arguments": map[string]string{"value": "synthetic"}}}}})
+				"ServerName": server, "ToolName": name, "Arguments": map[string]string{"value": "synthetic"}}}}})
 			return
 		}
 		say("Synthetic tool missing")
@@ -153,28 +153,34 @@ func fakeGemini(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// lazyTool is the first tool of server's that agy's instructions list and
-// whose name contains part.
-func lazyTool(instructions, server, part string) string {
+// lazyTool is the server and first tool that agy's instructions list under
+// a server matching serverPrefix (exact or "<serverPrefix>_...") whose name
+// contains part.
+func lazyTool(instructions, serverPrefix, part string) (string, string) {
 	start := strings.Index(instructions, "<mcp_servers>")
 	if start < 0 {
-		return ""
+		return "", ""
 	}
 	listed := instructions[start:]
 	if end := strings.Index(listed, "</mcp_servers>"); end >= 0 {
 		listed = listed[:end]
 	}
-	in := false
+	current := ""
 	for _, line := range strings.Split(listed, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(line, "# "):
-			in = line == "# "+server
-		case in && strings.Contains(line, part):
-			return line
+			name := strings.TrimPrefix(line, "# ")
+			if name == serverPrefix || strings.HasPrefix(name, serverPrefix+"_") {
+				current = name
+			} else {
+				current = ""
+			}
+		case current != "" && strings.Contains(line, part):
+			return current, line
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // realConfig is agy run with a home of its own against fakeGemini.

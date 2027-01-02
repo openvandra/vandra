@@ -104,19 +104,24 @@ func (m *mcpServer) call(ctx context.Context, raw json.RawMessage) (any, error) 
 		break
 	}
 	defer t.calls.Done()
-	callCtx, cancel := context.WithTimeout(t.ctx, 5*time.Minute)
+	callCtx, cancel := context.WithTimeout(t.ctx, mcpCallTimeout)
 	defer cancel()
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
 	text, err := t.out.Call(callCtx, p.Name, p.Arguments)
-	if errors.Is(context.Cause(t.ctx), app.ErrDetached) {
-		return nil, errMCPDetached
-	}
-	if callCtx.Err() != nil {
-		err = callCtx.Err()
-	}
+	// Once dispatched to t.out.Call, never return errMCPDetached (HTTP 503):
+	// side effects may already have occurred, so BridgeMCP must not replay the
+	// call on reconnect. Preserve a known result if the call succeeded; else
+	// report the uncertain outcome as a terminal tool error.
 	if err != nil {
-		text = err.Error()
+		if errors.Is(context.Cause(t.ctx), app.ErrDetached) {
+			text = "tool call interrupted while plugin detached; execution outcome is uncertain and call was not retried"
+		} else {
+			if callCtx.Err() != nil {
+				err = callCtx.Err()
+			}
+			text = err.Error()
+		}
 	}
 	if len(text) > acp.MaxMessage/2 {
 		text = "tool result too large"

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 func listenMCP(socket string) (net.Listener, string, error) {
@@ -45,9 +46,9 @@ func mcpTransport(address string) (baseURL string, transport *http.Transport, re
 		}
 		tr := &http.Transport{
 			Proxy:           nil,
-			MaxConnsPerHost: 2,
+			MaxConnsPerHost: maxMCPCalls + 2,
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", sock)
 			},
 		}
 		return "http://vandra.local", tr, true, nil

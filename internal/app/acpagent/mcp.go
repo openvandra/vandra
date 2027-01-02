@@ -28,25 +28,28 @@ const mcpServerName = "vandra"
 var errMCPDetached = errors.New("acpagent: MCP endpoint detaching")
 
 // mcpWait bounds a tool call waiting for Reattach to claim a held turn;
-// a variable for tests.
-var mcpWait = 2 * time.Minute
+// mcpCallTimeout bounds one tool call once started; variables for tests.
+var (
+	mcpWait        = 2 * time.Minute
+	mcpCallTimeout = 5 * time.Minute
+)
 
 // Each endpoint belongs to one opened session, including while it is idle.
 // The bearer is passed in the child's environment, never its command line.
 type mcpServer struct {
-	mu             sync.Mutex
-	listener       net.Listener
-	server         *http.Server
-	socket         string
-	token, address string
-	tools          []app.Tool
-	turn           *mcpTurn
-	expecting      bool
-	detached       bool
-	turnReady      chan struct{}
-	slots          chan struct{}
-	revision       uint64
-	changed        chan struct{}
+	mu                   sync.Mutex
+	listener             net.Listener
+	server               *http.Server
+	socket               string
+	name, token, address string
+	tools                []app.Tool
+	turn                 *mcpTurn
+	expecting            bool
+	detached             bool
+	turnReady            chan struct{}
+	slots                chan struct{}
+	revision             uint64
+	changed              chan struct{}
 }
 
 type mcpTurn struct {
@@ -57,10 +60,10 @@ type mcpTurn struct {
 }
 
 func newMCP(tools []app.Tool) (*mcpServer, error) {
-	return newMCPAt("", "", tools)
+	return newMCPAt("", "", "", tools)
 }
 
-func newMCPAt(socket, token string, tools []app.Tool) (*mcpServer, error) {
+func newMCPAt(socket, token, name string, tools []app.Tool) (*mcpServer, error) {
 	listener, address, err := listenMCP(socket)
 	if err != nil {
 		return nil, err
@@ -73,9 +76,18 @@ func newMCPAt(socket, token string, tools []app.Tool) (*mcpServer, error) {
 		}
 		token = hex.EncodeToString(secret)
 	}
+	if name == "" {
+		id := make([]byte, 6)
+		if _, err := rand.Read(id); err != nil {
+			_ = listener.Close()
+			return nil, err
+		}
+		name = mcpServerName + "_" + hex.EncodeToString(id)
+	}
 	m := &mcpServer{
 		listener:  listener,
 		socket:    socket,
+		name:      name,
 		token:     token,
 		address:   address,
 		tools:     tools,
@@ -83,8 +95,8 @@ func newMCPAt(socket, token string, tools []app.Tool) (*mcpServer, error) {
 		slots:     make(chan struct{}, maxMCPCalls),
 		changed:   make(chan struct{}),
 	}
-	m.server = &http.Server{Handler: m, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 5 * time.Minute, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
-	go func() { _ = m.server.Serve(netutil.LimitListener(listener, maxMCPCalls)) }()
+	m.server = &http.Server{Handler: m, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: mcpWait + mcpCallTimeout + time.Minute, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	go func() { _ = m.server.Serve(netutil.LimitListener(listener, maxMCPCalls+2)) }()
 	return m, nil
 }
 
@@ -113,7 +125,7 @@ func (m *mcpServer) config() (acp.McpServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := json.Marshal(map[string]any{"name": mcpServerName, "command": exe, "args": []string{"acp-mcp"}, "env": []any{
+	b, err := json.Marshal(map[string]any{"name": m.name, "command": exe, "args": []string{"acp-mcp"}, "env": []any{
 		map[string]string{"name": "VANDRA_ACP_MCP_ADDRESS", "value": m.address},
 		map[string]string{"name": "VANDRA_ACP_MCP_TOKEN", "value": m.token},
 	}})

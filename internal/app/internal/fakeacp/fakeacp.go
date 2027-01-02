@@ -524,7 +524,7 @@ func (a *agent) prompt(id json.RawMessage, sid string, blocks []json.RawMessage)
 	case "mcp":
 		if rest != "list" {
 			a.ask(map[string]any{"sessionId": sid, "toolCall": map[string]any{"toolCallId": "mcp-test", "title": "MCP Tool " + rest, "kind": "execute",
-				"rawInput": map[string]any{"ServerName": "vandra", "ToolName": rest, "Arguments": map[string]any{}}}, "options": []any{map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"}}})
+				"rawInput": map[string]any{"ServerName": mcpName(s.mcp), "ToolName": rest, "Arguments": map[string]any{}}}, "options": []any{map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"}}})
 		}
 		reply, err := runMCP(s.mcp, rest)
 		if err != nil {
@@ -533,6 +533,30 @@ func (a *agent) prompt(id json.RawMessage, sid string, blocks []json.RawMessage)
 		}
 		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": reply}})
 		end("end_turn", reply)
+		return
+	case "mcp-gate":
+		gateFile, tool, _ := strings.Cut(rest, " ")
+		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Before"}})
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			if _, err := os.Stat(gateFile); err == nil {
+				break
+			}
+			select {
+			case <-cancel:
+				end("cancelled", "Before")
+				return
+			case <-tick.C:
+			}
+		}
+		reply, err := runMCP(s.mcp, tool)
+		if err != nil {
+			a.fail(id, err.Error())
+			return
+		}
+		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": " " + reply}})
+		end("end_turn", "Before "+reply)
 		return
 	case "wait":
 		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Working"}})
