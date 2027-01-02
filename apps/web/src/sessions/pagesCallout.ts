@@ -5,10 +5,7 @@
 // button, which marks one asking the reader (a dialog, a select) as the
 // window does. Null with none to call out. pages: whether each asks.
 export type PagesCallout =
-  | { kind: "window" }
-  | { kind: "count"; count: number; attention: boolean }
-  | null;
-
+  { kind: "window" } | { kind: "count"; count: number; attention: boolean } | null;
 export function pagesCallout(
   touchFirst: boolean,
   pages: readonly boolean[] | undefined,

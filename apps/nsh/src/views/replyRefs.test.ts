@@ -26,7 +26,7 @@ test("non-session references and start tags stay in Markdown", () => {
     at: "https://node.example.test",
   });
   const agent = uri.replace(/sessions\/.+/, "agents/claude");
-  for (const target of [invite, agent, "vandra://app", uri + "#open=bad", "javascript:bad"]) {
+  for (const target of [invite, agent, "vandra://app", `${uri}#open=bad`, "javascript:bad"]) {
     const source = formatRef("ref", { uri: target, title: "Test" });
     expect(replyTags(source)).toEqual([]);
   }
@@ -56,17 +56,17 @@ test("each incomplete prefix waits until completion or newline in any context", 
     "[^1]: ",
   ]) {
     expect(pendingRef(before + cut)).toBe(cut);
-    expect(pendingRef(before + cut + "\n")).toBe("");
+    expect(pendingRef(`${before + cut}\n`)).toBe("");
   }
-  const long = '<vandra-ref title="' + "a".repeat(5000);
+  const long = `<vandra-ref title="${"a".repeat(5000)}`;
   expect(pendingRef(long)).toBe(long);
-  expect(pendingRef(long + "\r\n")).toBe("");
+  expect(pendingRef(`${long}\r\n`)).toBe("");
 });
 
 test("the byte budget includes multibyte text and excludes the next block", () => {
   const exact = "🌱".repeat(8000) + " ".repeat(768 - new TextEncoder().encode(ref).length) + ref;
   expect(replyTags(exact)[0].url).toBe(uri);
-  expect(replyTags(exact + " ")).toEqual([]);
+  expect(replyTags(`${exact} `)).toEqual([]);
   expect(replyTags(ref)[0].url).toBe(uri);
 });
 

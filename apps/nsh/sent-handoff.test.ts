@@ -130,7 +130,7 @@ for (const first of ["Sync", "Early"]) {
 }
 
 for (const change of ["Rewind", "Reset log", "Trim", "Removed"]) {
-  test("settled uploads do not reappear after " + change, async () => {
+  test(`settled uploads do not reappear after ${change}`, async () => {
     const app = await start();
     await app.press(change === "Removed" ? "Queued" : "Steered");
     await app.wait(170);
@@ -142,7 +142,7 @@ for (const change of ["Rewind", "Reset log", "Trim", "Removed"]) {
   });
 }
 for (const stage of ["After unknown", "Delayed session"]) {
-  test("one confirmed image and caption survive " + stage, async () => {
+  test(`one confirmed image and caption survive ${stage}`, async () => {
     const app = await start();
     await app.press("Started");
     await app.wait(160);

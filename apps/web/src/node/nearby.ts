@@ -168,10 +168,7 @@ const keyHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2
 // refused, that it answers but not this page, as an older relay, or one
 // that does not allow this page's origin, does; or that it did not answer.
 export type RelayAnswer =
-  | { kind: "nearby"; nodes: NearbyNode[] }
-  | { kind: "refused" }
-  | { kind: "unreachable" };
-
+  { kind: "nearby"; nodes: NearbyNode[] } | { kind: "refused" } | { kind: "unreachable" };
 // askRelay asks relay for its nearby Nodes. A lookup that fails as one
 // refused by the browser does, where the relay's host answers a request
 // the page may not read, is the relay refusing this page.

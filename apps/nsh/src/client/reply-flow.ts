@@ -63,7 +63,7 @@ function htmlEnd(line: string) {
   // CommonMark type 1 alone uses a closing tag. Types 6 and 7 (including
   // div, details, and self-closing tags) end at the next blank line.
   const tag = /^<(pre|script|style|textarea)(?:\s|>|$)/i.exec(s);
-  return tag ? "</" + tag[1].toLowerCase() + ">" : undefined;
+  return tag ? `</${tag[1].toLowerCase()}>` : undefined;
 }
 
 const normalize = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
@@ -139,7 +139,7 @@ export class ReplyFlow {
       b.suffix = "";
       for (const name of b.labels) {
         const definition = this.#defs.get(name);
-        if (definition && definition.owner !== i) b.suffix += "\n\n" + definition.source;
+        if (definition && definition.owner !== i) b.suffix += `\n\n${definition.source}`;
       }
       if (this.#notes.has(i)) notes = true;
       else b.document = undefined;
@@ -151,16 +151,16 @@ export class ReplyFlow {
     const seen = new Set<string>();
     for (const i of readers) {
       const block = this.blocks[i];
-      const prior = [...seen].map((name) => "[" + name + "]").join(" ");
+      const prior = [...seen].map((name) => `[${name}]`).join(" ");
       let source = block.markdown;
       for (const name of seen) {
         const def = this.#defs.get(name);
         if (def && !block.labels.has(name) && !block.definitions.has(name))
-          source += "\n\n" + def.source;
+          source += `\n\n${def.source}`;
       }
-      const doc = TextView.parse(prior ? prior + "\n\n" + source : source);
+      const doc = TextView.parse(prior ? `${prior}\n\n${source}` : source);
       if (prior) doc.blocks.shift();
-      for (const note of doc.footnotes ?? []) seen.add("^" + normalize(note.label));
+      for (const note of doc.footnotes ?? []) seen.add(`^${normalize(note.label)}`);
       if (i !== readers.at(-1)) doc.footnotes = [];
       block.document = doc;
       this.refreshed.add(i);

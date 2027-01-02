@@ -34,7 +34,7 @@ const trail = (from: number) =>
       `### Mile ${n + from}\n\nFollow the **blue markers** along the trail. Cross the creek at the stone bridge and stay on the eastern bank until the next sign. Leave time for the climb and check the map before the junction.\n\n`,
   ).join("");
 const first = trail(1) + section("Field notes", "Meadow");
-const rest = "\n" + trail(13) + section("Return journey", "Willow");
+const rest = `\n${trail(13)}${section("Return journey", "Willow")}`;
 mount(() => {
   let driver!: LogHandler;
   const items = signal<Item[]>([]);
@@ -98,12 +98,12 @@ mount(() => {
           <Button testID="extend" onPress={() => append(rest)}>
             Continue
           </Button>
-          <Button testID="rewrite" onPress={() => whole(first + "\n**New destination**")}>
+          <Button testID="rewrite" onPress={() => whole(`${first}\n**New destination**`)}>
             Revise
           </Button>
           <Button
             testID="large"
-            onPress={() => whole("## Example\n\n```js\n" + "const i = 7;\n".repeat(2100))}
+            onPress={() => whole(`## Example\n\n\`\`\`js\n${"const i = 7;\n".repeat(2100)}`)}
           >
             Code
           </Button>
@@ -113,7 +113,7 @@ mount(() => {
           <Button
             testID="table"
             onPress={() =>
-              whole("## Items\n\n| City |\n| --- |\n" + "| Hill |\n".repeat(1010) + "| Harbor |\n")
+              whole(`## Items\n\n| City |\n| --- |\n${"| Hill |\n".repeat(1010)}| Harbor |\n`)
             }
           >
             Grid

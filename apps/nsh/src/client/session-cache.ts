@@ -9,9 +9,7 @@ type Anchor = { id: string; offset: number };
 // id identifies the row, itemId the original transcript item. item.id is
 // only a layout key: one edit can have a different part for each file.
 export type ScrollPosition =
-  | { atEnd: true }
-  | ({ atEnd: false; itemId?: string; item?: Anchor } & Anchor);
-
+  { atEnd: true } | ({ atEnd: false; itemId?: string; item?: Anchor } & Anchor);
 export function readingTarget<T>(at: ScrollPosition, find: (id: string) => T | undefined) {
   if (at.atEnd) return;
   const owner = at.itemId && find(at.itemId);

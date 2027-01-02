@@ -10,7 +10,7 @@ async function show(name: string) {
     width: 1350,
     height: 980,
   });
-  await app.press("id:" + name);
+  await app.press(`id:${name}`);
   await app.wait(100);
   return app;
 }
@@ -44,7 +44,7 @@ for (const [name, expected] of [
     const during = app.texts().join("\n");
     for (const step of ["", "end", "reload"]) {
       if (step) {
-        await app.press("id:" + step);
+        await app.press(`id:${step}`);
         await app.wait(100);
       }
       const text = app.texts().join("\n");

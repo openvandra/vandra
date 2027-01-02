@@ -170,7 +170,7 @@ function mountedBlocks() {
       notes.length &&
       readers.some((i) => flow.blocks[i].markdown.includes("<vandra-"))
     ) {
-      prior = notes.map((n) => "[^" + n.label + "]").join(" ") + "\n\n";
+      prior = `${notes.map((n) => `[^${n.label}]`).join(" ")}\n\n`;
       for (const block of flow.blocks) {
         for (const [key, def] of block.definitions)
           if (key.startsWith("^") && !defs.has(key)) defs.set(key, def);
@@ -181,9 +181,9 @@ function mountedBlocks() {
       let extra = "";
       if (prior)
         for (const note of notes) {
-          const key = "^" + note.label.trim().replace(/\s+/g, " ").toLowerCase();
+          const key = `^${note.label.trim().replace(/\s+/g, " ").toLowerCase()}`;
           if (!part.labels.has(key) && !part.definitions.has(key) && defs.has(key))
-            extra += "\n\n" + defs.get(key);
+            extra += `\n\n${defs.get(key)}`;
         }
       entries[i].update(extra, prior);
     }

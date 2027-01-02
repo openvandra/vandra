@@ -1,8 +1,7 @@
 import { ShareLevel } from "@vandra/app";
 export type ShareScope =
-  | { kind: "whole" }
-  | { kind: "from"; id: string }
-  | { kind: "range" | "pick"; ids: string[] };
+  { kind: "whole" } | { kind: "from"; id: string } | { kind: "range" | "pick"; ids: string[] };
+
 export const shareDay = 86_400_000;
 export function shareValidation(
   level: ShareLevel,

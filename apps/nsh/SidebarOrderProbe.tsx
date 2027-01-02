@@ -19,10 +19,10 @@ const seed: SidebarNode = {
   sessions: Array.from({ length: 400 }, (_, i) =>
     create(SessionSchema, {
       id: i === 0 ? lead : i === 2 ? branch : String(i),
-      title: "Route " + i,
+      title: `Route ${i}`,
       state: i === 2 || (i >= 90 && i < 100) ? SessionState.RUNNING : SessionState.IDLE,
       createdMs: BigInt(1000 - i),
-      cwd: "/routes/area-" + Math.floor(i / 100),
+      cwd: `/routes/area-${Math.floor(i / 100)}`,
       parent:
         i === 3
           ? sessionUri(net, resource, branch)
@@ -71,7 +71,7 @@ mount(() => {
           stoppedMs: BigInt(2000 + n),
           state: SessionState.IDLE,
         });
-        change = "mirror " + i + " running->idle stoppedMs=0->" + (2000 + n);
+        change = `mirror ${i} running->idle stoppedMs=0->${2000 + n}`;
         model.set({
           ...model(),
           sessions,
@@ -113,7 +113,7 @@ mount(() => {
             <Button testID="confirm" onPress={confirm}>
               Confirm
             </Button>
-            <Text>{"Viewing " + selected()}</Text>
+            <Text>{`Viewing ${selected()}`}</Text>
           </View>
         </AgentApp>
       </View>

@@ -3925,7 +3925,7 @@ export class NativeClient {
     // Accept snapshots produced by the active TranscriptMedia instance so
     // frame-coalesced updates within the same session do not drop watchers.
     const media = this.#media;
-    if (!media || !media.owns(source)) return;
+    if (!media?.owns(source)) return;
     // Reconcile only a missing entry, and only against the active log.
     // Never fetch an id supplied by a recycled or revoked view alone.
     if (recover && blobs.some((blob) => !Object.hasOwn(media.states, blob))) {
@@ -3937,7 +3937,7 @@ export class NativeClient {
 
   async loadImage(blob: string, source = this.snapshot.media): Promise<void> {
     const media = this.#media;
-    if (!media || !media.owns(source)) return;
+    if (!media?.owns(source)) return;
     try {
       if (this.#downloadNodeKey !== this.#lockNode().key) return;
       await media.load(blob);

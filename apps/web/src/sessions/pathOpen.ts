@@ -11,15 +11,7 @@ export const maxMediaPreviewBytes = 32 << 20;
 export const maxTextPreviewBytes = 2 << 20;
 
 export type PathPreviewKind =
-  | "directory"
-  | "image"
-  | "video"
-  | "audio"
-  | "pdf"
-  | "table"
-  | "code"
-  | "download";
-
+  "directory" | "image" | "video" | "audio" | "pdf" | "table" | "code" | "download";
 const inlineImages = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const inlineVideos = new Set(["video/mp4", "video/webm"]);
 const textMimes = new Set([

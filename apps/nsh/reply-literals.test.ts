@@ -13,7 +13,7 @@ async function read(name: string) {
   });
   let visits = 0;
   const step = async (id: string) => {
-    await app.press("id:" + id);
+    await app.press(`id:${id}`);
     await app.wait(100);
     return app.texts().join("\n");
   };
@@ -30,10 +30,10 @@ async function read(name: string) {
       return final;
     },
     inert(...names: string[]) {
-      for (const name of names) expect(app.count("label:" + name)).toBe(0);
+      for (const name of names) expect(app.count(`label:${name}`)).toBe(0);
     },
     async visit(label: string, target: string) {
-      await app.press("label:" + label);
+      await app.press(`label:${label}`);
       expect(app.storage().visit).toBe(`${++visits}/${target}`);
     },
   };
@@ -58,7 +58,7 @@ test("the last list item's open fence keeps a new indented row literal", async (
 });
 
 for (const indent of ["spaces", "tabs"]) {
-  test("all sixty references in indented list code stay literal with " + indent, async () => {
+  test(`all sixty references in indented list code stay literal with ${indent}`, async () => {
     const { first, finish, inert } = await read(indent);
     const title = "a".repeat(150);
     inert(title);
@@ -105,7 +105,7 @@ test("the first append outside a quoted fence holds the unfinished tag", async (
 });
 
 for (const container of ["cite", "bullet"]) {
-  test("inline triple backticks preserve the next footnote in a " + container, async () => {
+  test(`inline triple backticks preserve the next footnote in a ${container}`, async () => {
     const { first, finish, inert } = await read(container);
     const end = await finish(first);
     expect(end).toContain('title="Sample"/>');
@@ -116,7 +116,7 @@ for (const container of ["cite", "bullet"]) {
 }
 
 for (const name of ["check", "fence"]) {
-  test("partial tags wait for a line break in " + name, async () => {
+  test(`partial tags wait for a line break in ${name}`, async () => {
     const { next, finish, inert } = await read(name);
     expect(await next()).not.toContain("Half");
     const during = await next();

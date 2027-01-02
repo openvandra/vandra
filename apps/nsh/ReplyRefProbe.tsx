@@ -67,14 +67,14 @@ const edits = [
   ref(sessionA, "Changed"),
   `[${ref(sessionA, "Inner")}](${sessionB}) ${ref(invite, "Inert")}`,
   `[Task#1](${sessionA}) [Task](${sessionA}) [Task](${sessionA}) ${ref(sessionA)}${ref(sessionA)}`,
-  notes + `[^2]: ${ref(sessionA)}\n\n`,
-  notes + `[^2]: ${ref(sessionA)}\n\n[^1]: ${ref(sessionB)}\n`,
+  `${notes}[^2]: ${ref(sessionA)}\n\n`,
+  `${notes}[^2]: ${ref(sessionA)}\n\n[^1]: ${ref(sessionB)}\n`,
   `See ${sessionA} and [^1].\n\n[^1]: ${partial}`,
   "| Col |\n| --- |\n| See [^1] |\n\n[^1]: <vandra-r",
   `[Note]: ${partial}`,
   `[Note]: ${partial}`,
   `![${ref(sessionA, "AltWords")}](cid:missing) See[^1]\n\n[^1]: Text`,
-  '`<vandra-ref uri="cut`\n`' + ref(sessionA, "Example") + "`",
+  `${"`"}<vandra-ref uri="cut${"`"}\n${"`"}${ref(sessionA, "Example")}${"`"}`,
 ];
 
 const streamChunks = [

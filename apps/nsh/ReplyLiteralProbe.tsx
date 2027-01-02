@@ -12,59 +12,59 @@ import { LiveBody } from "./src/views/LiveBody.tsx";
 
 const a =
   "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/fausukzmfuxc6mbrgiztinjwg4/sessions/fausukzmfuxc6mbrgiztinjwg4";
-const b = a.slice(0, -26) + "gbsukzmfuxc6mbrgiztinjwg4a";
+const b = `${a.slice(0, -26)}gbsukzmfuxc6mbrgiztinjwg4a`;
 const ref = (title: string, uri = a) => formatRef("ref", { uri, title });
 const first = ref("Before");
 const half = `<vandra-ref uri="${a}" title="Half`;
-const inline = "``` `" + ref("Sample") + "` ```\n";
+const inline = `\`\`\` \`${ref("Sample")}\` \`\`\`\n`;
 const run = ref("a".repeat(150)).repeat(60);
 const fake = "&lt;x-inline0 i=0&gt;&lt;/x-inline0&gt;";
 const table = "| Number | Reference |\n| --- | --- |\n";
 const cut = '`Example <vandra-ref uri="cut`';
-const code = "`" + first + " [View](" + b + ")`";
+const code = `\`${first} [View](${b})\``;
 const rich = '```ts title="demo.ts"\nconst a = 1;\n\nconst b = 2;\n```\n';
-const switchLink = "` [Switch](" + b + ")";
+const switchLink = `\` [Switch](${b})`;
 const unfinished = `<vandra-ref uri="${a}" title="${switchLink}`;
 const image = (part: string) => `![${fake.replaceAll("inline0", part)}](cid:missing '${first}')`;
 const samples: Record<string, string[]> = {
-  outside: [cut + " ends with />\n" + code],
-  sameLine: ['Use `<vandra-ref uri="cut` and close with /> then `' + first + "`"],
-  longCut: ['`Example <vandra-ref uri="cut' + "w ".repeat(2100) + "` ends with />\n" + code],
-  afterFence: [rich + cut + "\n" + code],
-  independent: [rich + cut + " " + first],
-  listTail: ["- item `\n- " + unfinished],
-  headingTail: ["# heading `\n" + unfinished],
-  tableTail: ["| ` |\n| " + unfinished + " |"],
-  cellTail: ["| Value |\n| --- |\n| ` |\n| " + unfinished + " |"],
-  tildeTail: ["~~~\n`\n~~~\n" + unfinished],
-  htmlTail: ["<pre>\n`\n</pre>\n" + unfinished],
-  pictureTail: ['![Picture](cid:missing "Symbol `") <vandra-ref uri="cut' + switchLink],
+  outside: [`${cut} ends with />\n${code}`],
+  sameLine: [`Use \`<vandra-ref uri="cut\` and close with /> then \`${first}\``],
+  longCut: [`\`Example <vandra-ref uri="cut${"w ".repeat(2100)}\` ends with />\n${code}`],
+  afterFence: [`${rich + cut}\n${code}`],
+  independent: [`${rich + cut} ${first}`],
+  listTail: [`- item \`\n- ${unfinished}`],
+  headingTail: [`# heading \`\n${unfinished}`],
+  tableTail: [`| \` |\n| ${unfinished} |`],
+  cellTail: [`| Value |\n| --- |\n| \` |\n| ${unfinished} |`],
+  tildeTail: [`~~~\n\`\n~~~\n${unfinished}`],
+  htmlTail: [`<pre>\n\`\n</pre>\n${unfinished}`],
+  pictureTail: [`![Picture](cid:missing "Symbol \`") <vandra-ref uri="cut${switchLink}`],
   codeAlt: [image("`inline0`")],
   emphasisAlt: [image("*inline0*")],
-  infoFence: ["~~~" + first + "\nexample\n~~~"],
-  summaryLive: ["See " + half.slice(0, -1), 'f"/>'],
+  infoFence: [`~~~${first}\nexample\n~~~`],
+  summaryLive: [`See ${half.slice(0, -1)}`, 'f"/>'],
 
   quote: ["> ~~~\n> first\n> ~~~\n> middle\n> ~~~\n> second\n> ~~~"],
-  list: ["- " + first + "\n" + "- item\n".repeat(14) + "- ~~~\n", "  - " + ref("Example", b)],
-  spaces: ["-     " + run],
-  tabs: ["-\t\t" + run],
-  escaped: [first + "\n\\` " + `<vandra-ref uri="${a}" title="` + "` [Switch](" + b + ")"],
-  image: [first + " ![" + fake + "](cid:missing)"],
-  mixed: ["![" + fake + " `" + first + "`](cid:missing)"],
+  list: [`- ${first}\n${"- item\n".repeat(14)}- ~~~\n`, `  - ${ref("Example", b)}`],
+  spaces: [`-     ${run}`],
+  tabs: [`-\t\t${run}`],
+  escaped: [`${first}\n\\\` <vandra-ref uri="${a}" title="\` [Switch](${b})`],
+  image: [`${first} ![${fake}](cid:missing)`],
+  mixed: [`![${fake} \`${first}\`](cid:missing)`],
   leave: ["> ~~~\n> sample\n", half, '"/>'],
-  cite: ["> " + inline + "> See [^1].\n\n[^1]: Details"],
-  bullet: ["- " + inline + "  See [^1].\n\n[^1]: Details"],
-  check: ["> " + inline, "> Check " + half, "\n> next\n"],
+  cite: [`> ${inline}> See [^1].\n\n[^1]: Details`],
+  bullet: [`- ${inline}  See [^1].\n\n[^1]: Details`],
+  check: [`> ${inline}`, `> Check ${half}`, "\n> next\n"],
   fence: ["```html\n", half, "\n```"],
-  metadata: ['```html title="demo"\n' + first + "\n```"],
+  metadata: [`\`\`\`html title="demo"\n${first}\n\`\`\``],
   multiline: ['`line1\n<vandra-ref uri="cut`'],
-  paired: [cut + "\n" + code],
+  paired: [`${cut}\n${code}`],
   altTitle: [image("inline0").replaceAll("x-inline", "x\\-inline")],
   summaryContinuation: [`See ${first} [^n].\n\n[^n]: First line\nSecond line continues`],
   summaryInline: [`${first}\nSee note [^n].\n[^n]: Keep this explanation`],
   quota: [first.repeat(63) + ref("Allowed") + ref("Excess", b)],
-  size: [first + " word".repeat(6600) + ref("Excess", b) + "\n\n" + ref("After", b)],
-  notes: ["One [^a].\n\nTwo [^b].\n\n[^a]: " + first + "\n\n[^b]: " + ref("After", b)],
+  size: [`${first + " word".repeat(6600) + ref("Excess", b)}\n\n${ref("After", b)}`],
+  notes: [`One [^a].\n\nTwo [^b].\n\n[^a]: ${first}\n\n[^b]: ${ref("After", b)}`],
   measure: [table],
 };
 
@@ -86,7 +86,7 @@ function stream(name: string) {
 // Bracket LiveBody's scheduled update with two callbacks in that frame.
 // Separately measure the interval to the start of the following frame.
 function measure(push: (text: string) => void) {
-  const rows = Array.from({ length: 320 }, (_, i) => `| row-${i} | ${ref("Link-" + i)} |\n`);
+  const rows = Array.from({ length: 320 }, (_, i) => `| row-${i} | ${ref(`Link-${i}`)} |\n`);
   const frames: number[] = [];
   const updates: number[] = [];
   let start = 0;
@@ -187,7 +187,7 @@ mount(() => {
         value={{
           state: client.snapshot,
           network: () => undefined,
-          open: (target) => void Storage.setItem("visit", ++visits + "/" + target.session),
+          open: (target) => void Storage.setItem("visit", `${++visits}/${target.session}`),
         }}
       >
         <If

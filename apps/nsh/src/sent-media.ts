@@ -173,7 +173,7 @@ export function sentMedia(queue: LocalSendQueue, snapshot: () => Snapshot) {
     let latest = known;
     for (const m of sent) {
       if (m.state !== Delivery.STARTED || !/^[0-9a-f]+$/i.test(m.turn)) continue;
-      const n = BigInt("0x" + m.turn);
+      const n = BigInt(`0x${m.turn}`);
       if (n < latest) continue;
       latest = n;
       current =

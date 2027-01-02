@@ -44,15 +44,7 @@ export type PluginScopeTarget =
   | { readonly scope: "session"; readonly sessionId: string };
 
 export type PluginLoadStatus =
-  | "idle"
-  | "loading"
-  | "ready"
-  | "needs-update"
-  | "forbidden"
-  | "offline"
-  | "not-found"
-  | "error";
-
+  "idle" | "loading" | "ready" | "needs-update" | "forbidden" | "offline" | "not-found" | "error";
 export type PluginListEntry = {
   readonly status: PluginLoadStatus;
   readonly plugins: readonly PluginInstance[];
@@ -1062,7 +1054,7 @@ export class PluginsClient {
 
   async #lookup(key: string, remote: PluginRemote | undefined, ms: number) {
     const op = this.#ops.get(key);
-    if (!op || op.phase !== "uncertain") return;
+    if (op?.phase !== "uncertain") return;
     const id = op.commandId;
     op.hidden = false;
     op.reviewedState = false;

@@ -221,7 +221,7 @@ it("shows the complete plain AI card with inert markup", () => {
   const { step } = words(
     call("ui_show", JSON.stringify({ text, a2ui: { version: "1.0", messages: [] } })),
   );
-  const html = renderToStaticMarkup(<>{step.media}</>);
+  const html = renderToStaticMarkup(step.media);
   expect(html).toContain("AI card");
   expect(html).toContain("Wed | -2");
   expect(html).not.toContain("href=");

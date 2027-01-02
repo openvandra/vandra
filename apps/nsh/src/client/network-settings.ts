@@ -47,15 +47,8 @@ import { readWithin, withSignal } from "./timeout.ts";
 import type { WriteRecovery } from "./write-recovery.ts";
 
 export type NetworkPage =
-  | "joining"
-  | "name"
-  | "lan"
-  | "https"
-  | "password"
-  | "relays"
-  | "pair"
-  | "updates"
-  | "add";
+  "joining" | "name" | "lan" | "https" | "password" | "relays" | "pair" | "updates" | "add";
+
 export type NetworkSettingsSnapshot = {
   methods?: readonly AdmissionSettings[];
   lan?: Lan;

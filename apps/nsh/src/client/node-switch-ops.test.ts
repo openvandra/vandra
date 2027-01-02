@@ -1139,7 +1139,7 @@ test("the roster decodes modern owner systems, legacy names and damaged metadata
     '{"os":3}',
     '{"os":',
   ];
-  const nodes = systems.map((_, i) => makeFakeNode(i + 1, "Host" + i));
+  const nodes = systems.map((_, i) => makeFakeNode(i + 1, `Host${i}`));
   const cluster = installFakeCluster(nodes, systems);
   const client = new NativeClient(memoryDeviceStore());
   try {
@@ -1156,7 +1156,7 @@ test("the roster decodes modern owner systems, legacy names and damaged metadata
 });
 
 for (const surface of ["pairing", "sharing"]) {
-  test(surface + " decisions survive a switch but cannot resurface after removal", async () => {
+  test(`${surface} decisions survive a switch but cannot resurface after removal`, async () => {
     const first = makeFakeNode(1, "First");
     const second = makeFakeNode(2, "Second");
     const files = new Map<string, DescFile>();

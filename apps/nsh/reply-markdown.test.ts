@@ -17,7 +17,7 @@ async function sample(name: string) {
     await app.wait(100);
     return app.texts().join("\n");
   }
-  const during = await press("id:" + name);
+  const during = await press(`id:${name}`);
   return {
     app,
     press,
@@ -28,7 +28,7 @@ async function sample(name: string) {
       return end;
     },
     async visit(label: string, target: string) {
-      await app.press("label:" + label);
+      await app.press(`label:${label}`);
       expect(app.storage().visit).toBe(`${++visits}/${target}`);
     },
   };

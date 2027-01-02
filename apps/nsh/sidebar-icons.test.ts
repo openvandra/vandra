@@ -91,6 +91,6 @@ test("3700 sessions across 2 nodes virtualize icon rendering and stay fast on no
   await app.press("id:switch-node");
   await app.waitFor("text:node:node-b");
   const switchMs = Date.now() - t0;
-  console.log("SIDEBAR_3700_SWITCH_MS=" + switchMs + " INITIAL_ICON_RENDERS=" + initialRenders);
+  console.log(`SIDEBAR_3700_SWITCH_MS=${switchMs} INITIAL_ICON_RENDERS=${initialRenders}`);
   expect(switchMs).toBeLessThan(2000);
 });
