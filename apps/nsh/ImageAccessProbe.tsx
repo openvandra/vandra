@@ -22,7 +22,7 @@ const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAhklEQVR4nO3R2w2AIBBE0S3NcqzDMq3CDpTEH4P7msXVSEjmU+4JSNs8pY4G8BtgX5cUoHTvewxg66ghAkodMnoFzLrf6PWJ3gB0w1k3AMnw123gKkFdGAiPAreOAElMaVLjP1TS5xigkak6IhBg2IIBOBnlrAtQGPMUAFSM83sYQDeA74EDDwmMiM7+ONUAAAAASUVORK5CYII=";
 const PNG_BYTES = Uint8Array.from(atob(PNG_BASE64), (c) => c.charCodeAt(0));
 const blob = "image/sample/user/1";
-const guestBlob = "image/shared/user/1";
+const guestBlob = "share/01020304/image/shared/user/1";
 const picture = (blob: string) =>
   create(ItemSchema, {
     id: "user",

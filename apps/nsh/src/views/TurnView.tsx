@@ -29,6 +29,7 @@ import {
 import { computed, type JSX, signal, View } from "nsh";
 import { A2uiTurnCard, type A2uiTurnContext } from "../a2ui/A2uiTurnCard.tsx";
 import { isUiShowTool } from "../a2ui/transcript.ts";
+import type { AttachmentDownloadState } from "../attachment-downloads.ts";
 import { liveText } from "../client/live-text.ts";
 import {
   indexedToolPart,
@@ -72,8 +73,14 @@ export function TurnView(props: {
   liveIds: readonly string[];
   attachments: readonly Attachment[];
   media?: TranscriptMediaState;
+  imageScope?: string;
   onLoadMedia?: (blob: string) => void;
   onDownloadFile?: (file: ShownFile) => void;
+  canDownloadFile?: (file: ShownFile) => boolean;
+  onPreviewFile?: (file: ShownFile) => void;
+  downloadState?: (blob: string) => AttachmentDownloadState;
+  downloadBusy?: () => boolean;
+  onClearDownloadError?: (blob: string) => void;
   modelName?: (id: string) => string;
   via?: { short: string; full: string };
   onFork?: (id: string) => void;
@@ -209,7 +216,13 @@ export function TurnView(props: {
                       outputTruncated={!!(result()?.outputTruncated || result()?.outputHeadCut)}
                       images={call().kind === ToolKind.READ ? (result()?.images ?? []) : []}
                       media={props.media}
+                      imageScope={props.imageScope}
                       onLoadMedia={props.onLoadMedia}
+                      onDownloadFile={props.onDownloadFile}
+                      canDownloadFile={props.canDownloadFile}
+                      downloadState={props.downloadState}
+                      downloadBusy={props.downloadBusy}
+                      onClearDownloadError={props.onClearDownloadError}
                     />
                   );
                 },
@@ -236,7 +249,13 @@ export function TurnView(props: {
                   <TranscriptImages
                     images={directImages()}
                     media={props.media}
+                    scope={props.imageScope}
                     onLoadMedia={props.onLoadMedia}
+                    onDownloadFile={props.onDownloadFile}
+                    canDownloadFile={props.canDownloadFile}
+                    downloadState={props.downloadState}
+                    downloadBusy={props.downloadBusy}
+                    onClearDownloadError={props.onClearDownloadError}
                   />
                 </If>
                 <If when={files().media.length > 0 || files().files.length > 0}>
@@ -244,8 +263,14 @@ export function TurnView(props: {
                     media={files().media}
                     files={files().files}
                     sources={props.media}
+                    imageScope={props.imageScope}
                     onLoadMedia={props.onLoadMedia}
                     onDownload={props.onDownloadFile}
+                    canDownload={props.canDownloadFile}
+                    onPreview={props.onPreviewFile}
+                    downloadState={props.downloadState}
+                    downloadBusy={props.downloadBusy}
+                    onClearDownloadError={props.onClearDownloadError}
                   />
                 </If>
               </View>
@@ -279,7 +304,13 @@ export function TurnView(props: {
                 <TranscriptImages
                   images={result().images}
                   media={props.media}
+                  scope={props.imageScope}
                   onLoadMedia={props.onLoadMedia}
+                  onDownloadFile={props.onDownloadFile}
+                  canDownloadFile={props.canDownloadFile}
+                  downloadState={props.downloadState}
+                  downloadBusy={props.downloadBusy}
+                  onClearDownloadError={props.onClearDownloadError}
                 />
               </View>
             );
@@ -393,8 +424,14 @@ export function TurnView(props: {
       const dependencies = [
         item,
         props.liveIds.includes(item.id),
+        props.imageScope,
         props.onLoadMedia,
         props.onDownloadFile,
+        props.canDownloadFile,
+        props.onPreviewFile,
+        props.downloadState,
+        props.downloadBusy,
+        props.onClearDownloadError,
         props.onShowLocalPath,
         callId === undefined ? undefined : props.index.results.get(callId),
         callId === undefined ? false : props.index.calls.has(callId),
@@ -466,8 +503,13 @@ export function TurnView(props: {
                   props.row.user?.kind.case === "user" ? props.row.user.kind.value.images : []
                 }
                 media={props.media}
+                scope={props.imageScope}
                 onLoadMedia={props.onLoadMedia}
                 onDownloadFile={props.onDownloadFile}
+                canDownloadFile={props.canDownloadFile}
+                downloadState={props.downloadState}
+                downloadBusy={props.downloadBusy}
+                onClearDownloadError={props.onClearDownloadError}
               />
               <If when={caption().trim()}>
                 <UserMessageText onOpenChange={({ open }) => unfolded.set(open)}>

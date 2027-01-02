@@ -1,8 +1,8 @@
-import type { Image } from "@vandra/app";
+import type { Attachment as FileAttachment, Image } from "@vandra/app";
 import type { MediaItem } from "agentui/native";
 import { automaticPreview, type ImageErrorCode, type ImageState } from "../client/media.ts";
 import { t } from "./messages.ts";
-import type { ShownMedia } from "./shownFiles.ts";
+import type { ShownFile, ShownMedia } from "./shownFiles.ts";
 
 export type ImageSource = Pick<MediaItem, "src" | "status"> & { error?: ImageErrorCode };
 export type TranscriptMediaState =
@@ -87,4 +87,27 @@ export function transcriptImages(
       return { ...source, kind: "video", title: image.name || "Video" };
     return { ...source, kind: "image", alt: ("name" in image && image.name) || label };
   });
+}
+
+export function sentImageDownloadTarget(options: {
+  picture?: FileAttachment;
+  image: Image;
+  fallbackName: string;
+  canDownloadFile?: (file: ShownFile) => boolean;
+}): ShownFile | undefined {
+  const original = options.picture?.image;
+  const fromOriginal = Boolean(original?.blob);
+  const source = fromOriginal ? original : options.image;
+  if (!source?.blob || source.blob.startsWith("local:")) return undefined;
+  const file: ShownFile = {
+    blob: source.blob,
+    name: options.picture?.name || options.fallbackName,
+    mediaType: source.mediaType,
+    size: Number(source.size),
+  };
+  if (fromOriginal) {
+    if (options.canDownloadFile && !options.canDownloadFile(file)) return undefined;
+    return file;
+  }
+  return options.canDownloadFile?.(file) ? file : undefined;
 }

@@ -24,7 +24,14 @@ import {
 } from "../shared/guestModel.ts";
 import type { QuestionResponse } from "../views/questionAnswers.ts";
 import { CommandTracker } from "./device-commands.ts";
-import { type Attached, downloadName, FileDownload, GUEST_FILES, validateFiles } from "./files.ts";
+import {
+  type Attached,
+  FileDownload,
+  GUEST_FILES,
+  guestBlobPrefix,
+  guestDownloadName,
+  validateFiles,
+} from "./files.ts";
 import { GuestConnection, type GuestIdentity } from "./guest-connection.ts";
 import { itemStartsTurn } from "./history-fill.ts";
 import { TranscriptMedia } from "./media.ts";
@@ -85,6 +92,8 @@ export class NativeGuest {
     this.#unwatch = this.connection.subscribe(() => {
       if (this.connection.snapshot().state === "ended") {
         this.live = this.#handoff.clear();
+        this.#download?.close();
+        this.#download = undefined;
         this.#releaseImages();
       } else {
         if (!this.#log && this.connection.client && !this.#closed) this.#attach();
@@ -146,13 +155,19 @@ export class NativeGuest {
   #changed() {
     if (this.#closed) return;
     const attachments = this.transcript.attachments(this.turns);
-    this.media?.setImages(collectTranscriptImages(this.items, [], attachments));
+    this.media?.setImages(
+      collectTranscriptImages(this.items, [], attachments, {
+        includeShown: false,
+        requiredPrefix: guestBlobPrefix(this.id),
+      }),
+    );
     for (const listener of this.#listeners) listener();
   }
   #attach() {
     const remote = this.connection.client!;
     const namespace = `share/${this.id}`;
     this.media = new TranscriptMedia(remote);
+    this.#download?.close();
     this.#download = new FileDownload(remote);
     const live = this.#handoff;
     const ended = () => this.#closed || this.connection.snapshot().state === "ended";
@@ -581,14 +596,17 @@ export class NativeGuest {
       { remote },
     );
   }
-  async download(blob: string) {
-    const name = downloadName(
+  async download(blob: string, signal?: AbortSignal) {
+    if (this.#closed || this.connection.snapshot().state === "ended")
+      throw new Error("This shared conversation has ended.");
+    const name = guestDownloadName(
       this.items,
       Object.values(this.transcript.attachments(this.turns)).flat(),
+      this.id,
       blob,
     );
     if (!this.#download || !this.connected) throw new Error("Connect to the sharing Node first.");
-    return { name, data: await this.#download.read(blob) };
+    return { name, data: await this.#download.read(blob, { signal }) };
   }
   check(key: string) {
     if (!this.connection.client || !this.connected)

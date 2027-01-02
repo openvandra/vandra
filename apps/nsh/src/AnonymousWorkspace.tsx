@@ -6,9 +6,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
+  Dialog,
   Field,
   FieldLabel,
   Input,
+  type MediaItem,
+  MediaViewer,
   MessageError,
   Text,
 } from "agentui/native";
@@ -17,6 +20,12 @@ import { AnonymousShares, OpenAnonymousInvite } from "./client/anonymous.ts";
 import { NativeGuest } from "./client/guest.ts";
 import { Guest } from "./Guest.tsx";
 import { shellRecordStore } from "./identity.ts";
+import { sharedText, t } from "./views/messages.ts";
+import {
+  OpenTranscriptImage,
+  type OpenTranscriptImageOptions,
+  type TranscriptImageDownload,
+} from "./views/OpenTranscriptImage.ts";
 
 export function AnonymousWorkspace(props: {
   onBack: () => void;
@@ -33,6 +42,32 @@ export function AnonymousWorkspace(props: {
     forgettingId = signal<string | undefined>(undefined),
     forget = signal<string | undefined>(undefined);
   const guest = signal<NativeGuest | undefined>(undefined);
+  const openedImage = signal<MediaItem | undefined>(undefined);
+  const openedImageScope = signal("");
+  const openedImageDownload = signal<TranscriptImageDownload | undefined>(undefined);
+  const openedImageDownloadError = () => {
+    const dl = openedImageDownload()?.state?.();
+    return dl?.status === "error" ? dl.message : "";
+  };
+  const closePreview = () => {
+    openedImage.set(undefined);
+    openedImageScope.set("");
+    openedImageDownload.set(undefined);
+  };
+  const openImage = (image: MediaItem | undefined, options?: OpenTranscriptImageOptions) => {
+    if (!image) {
+      if (options?.scope && openedImageScope() !== options.scope) return;
+      closePreview();
+      return;
+    }
+    const active = guest();
+    if (disposed || !active || active.connection.snapshot().state === "ended") return;
+    const activeScope = `guest:${active.id}`;
+    if (options?.scope && options.scope !== activeScope) return;
+    openedImageScope.set(activeScope);
+    openedImageDownload.set(options?.download);
+    openedImage.set(image);
+  };
   let disposed = false,
     opening: OpenAnonymousInvite | undefined,
     openingLink = "",
@@ -40,6 +75,7 @@ export function AnonymousWorkspace(props: {
   cleanup(() => {
     disposed = true;
     abort?.abort();
+    closePreview();
     guest()?.close();
   });
   const refresh = async () => {
@@ -56,6 +92,7 @@ export function AnonymousWorkspace(props: {
       const saved = await (await store).get(id);
       if (!saved) throw new Error("This saved share is no longer available.");
       if (disposed) return;
+      closePreview();
       guest()?.close();
       guest.set(new NativeGuest(saved.shared, saved.identity));
     } catch (cause) {
@@ -199,13 +236,76 @@ export function AnonymousWorkspace(props: {
         </AgentAppPage>
       }
     >
-      <Guest
-        guest={guest()!}
-        onBack={() => {
-          guest()?.close();
-          guest.set(undefined);
-        }}
-      />
+      <OpenTranscriptImage.Provider value={openImage}>
+        <View class="flex-1 min-h-0">
+          <Guest
+            guest={guest()!}
+            onBack={() => {
+              closePreview();
+              guest()?.close();
+              guest.set(undefined);
+            }}
+          />
+          <Dialog
+            open={Boolean(openedImage())}
+            size="full"
+            onOpenChange={(event) => {
+              if (!event.open) closePreview();
+            }}
+          >
+            <View class="flex-1 min-h-0">
+              <If when={openedImageDownloadError()}>
+                <View
+                  testID="image-download-error"
+                  class="flex-row flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-3 py-2"
+                >
+                  <Text size="xs" tone="destructive" class="min-w-0 flex-1">
+                    {openedImageDownloadError()}
+                  </Text>
+                  <View class="flex-row items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={Boolean(openedImageDownload()?.busy?.())}
+                      onPress={() => openedImageDownload()?.run()}
+                    >
+                      {t("dialog.retry")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onPress={() => openedImageDownload()?.clearError?.()}
+                    >
+                      {sharedText("voice.dismiss")}
+                    </Button>
+                  </View>
+                </View>
+              </If>
+              <View class="flex-1 min-h-0">
+                <MediaViewer
+                  name={String(openedImage()?.title || openedImage()?.alt || "Image")}
+                  alt={String(openedImage()?.alt || openedImage()?.title || "Image")}
+                  title={String(openedImage()?.title || openedImage()?.alt || "Image")}
+                  src={openedImage()?.src ?? undefined}
+                  width={openedImage()?.width}
+                  height={openedImage()?.height}
+                  hasDownload={Boolean(openedImageDownload())}
+                  onDownload={() => {
+                    const dl = openedImageDownload();
+                    if (dl && !dl.busy?.()) dl.run();
+                  }}
+                  details={[
+                    ...(openedImage()?.width && openedImage()?.height
+                      ? [`${openedImage()!.width} × ${openedImage()!.height}`]
+                      : []),
+                    ...(openedImage()?.description ? [String(openedImage()!.description)] : []),
+                  ]}
+                />
+              </View>
+            </View>
+          </Dialog>
+        </View>
+      </OpenTranscriptImage.Provider>
     </If>
   );
 }

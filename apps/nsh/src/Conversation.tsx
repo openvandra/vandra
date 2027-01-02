@@ -25,6 +25,7 @@ import {
 import { cleanup, computed, effect, signal, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { cardQueue, cardWrites, hasCardReceipt, sendCardReply } from "./a2ui/send.ts";
+import { attachmentDownloads } from "./attachment-downloads.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { compactControls } from "./client/device-os.ts";
 import type { PcmCapture } from "./client/dictation.ts";
@@ -35,7 +36,13 @@ import {
   type FailedMessageAction,
   failedMessageActions,
 } from "./client/edit.ts";
-import { type Attached, MAX_FILES, OWN_FILES } from "./client/files.ts";
+import {
+  type Attached,
+  hasDownloadableBlob,
+  MAX_FILES,
+  OWN_FILES,
+  ownerSessionAttachments,
+} from "./client/files.ts";
 import {
   canSubmitSessionModelChange,
   isSessionAccountLocked,
@@ -74,7 +81,6 @@ import {
 } from "./queued-edit.ts";
 import { SessionRecovery } from "./SessionRecovery.tsx";
 import { StartMention } from "./StartMention.tsx";
-import { saveFile } from "./save-file.ts";
 import { restoredFiles, sentMedia } from "./sent-media.ts";
 import { compactAction } from "./shared/compact.ts";
 import { tightestWindow } from "./shared/planLimits.ts";
@@ -89,10 +95,12 @@ import {
 } from "./views/agentModels.ts";
 import { sharedText, t } from "./views/messages.ts";
 import { NewConversationComposer } from "./views/NewConversationComposer.tsx";
+import { OpenAttachmentPreview } from "./views/OpenAttachmentPreview.ts";
 import { outboxRow } from "./views/outbox-row.ts";
 import { queueSender } from "./views/QueueSender.tsx";
 import type { QuestionResponse } from "./views/questionAnswers.ts";
 import { type PendingMessageRow, SessionView } from "./views/SessionView.tsx";
+import type { ShownFile } from "./views/shownFiles.ts";
 import { previewSource } from "./views/transcriptMedia.ts";
 import { VandraModelPicker } from "./views/VandraModelPicker.tsx";
 import { WorkspaceChoice } from "./views/WorkspaceChoice.tsx";
@@ -385,6 +393,7 @@ export function Conversation(props: {
   const switches = props.client.accountSwitches;
   const ops = conversationOps(currentScope, () => disposed, switches);
   const { error, unattached, compacting, uploading } = ops;
+  const openAttachment = OpenAttachmentPreview();
   let routerScope = currentScope();
   let attachmentEpoch = 0;
   let editAttempt: (EditSend & { controller: AbortController; newer?: boolean }) | undefined;
@@ -429,6 +438,8 @@ export function Conversation(props: {
     attachmentEpoch++;
     ops.clearTransient(previous);
     ops.clearTransient(next);
+    attachmentDownloads.clearScope(previous);
+    attachmentDownloads.clearScope(next);
     routerOpen.set(false);
     effortOpen.set(false);
     modelOpen.set(false);
@@ -439,6 +450,17 @@ export function Conversation(props: {
     leaveEdit();
     voice?.onCancel();
   });
+  let wasInvalidated = false;
+  effect(() => {
+    const invalidated = Boolean(props.snapshot.sessionInvalidated);
+    if (invalidated && !wasInvalidated) {
+      const scope = currentScope();
+      attachmentEpoch++;
+      attachmentDownloads.clearScope(scope);
+      openAttachment?.(undefined, scope);
+    }
+    wasInvalidated = invalidated;
+  });
   effect(() => {
     props.client.wantWrites("router", routerOpen());
   });
@@ -447,6 +469,9 @@ export function Conversation(props: {
   });
   cleanup(() => {
     disposed = true;
+    const scope = currentScope();
+    openAttachment?.(undefined, scope);
+    attachmentDownloads.clearScope(scope);
     leaveEdit();
     props.client.wantWrites("router", false);
     props.client.wantWrites("failed-turn", false);
@@ -664,16 +689,62 @@ export function Conversation(props: {
       if (current()) attaching.set(false);
     }
   };
-  const download = (file: { blob: string }) => {
+  const canDownloadOwnerBlob = (blob: string) => {
+    const snap = props.snapshot;
+    if (
+      disposed ||
+      !snap.selected ||
+      snap.sessionInvalidated ||
+      !hasDownloadableBlob(snap.items, ownerSessionAttachments(snap), blob)
+    )
+      return false;
+    const live = props.client.snapshot;
+    return (
+      Boolean(live.selected) &&
+      !live.sessionInvalidated &&
+      sameScope(snap.networkId, snap.nodeId, snap.selected) &&
+      hasDownloadableBlob(live.items, ownerSessionAttachments(live), blob)
+    );
+  };
+  const download = (file: ShownFile) => {
+    const originNetwork = props.snapshot.networkId;
     const originNode = props.snapshot.nodeId;
+    const originSession = props.snapshot.selected;
+    const scope = currentScope();
     const epoch = attachmentEpoch;
-    const current = () => !disposed && epoch === attachmentEpoch;
-    void props.client
-      .downloadFile(file.blob, originNode)
-      .then((download) => saveFile(download, current))
-      .catch((cause) => {
-        if (current()) error.set(String(cause));
-      });
+    const current = () => {
+      const live = props.client.snapshot;
+      return (
+        !disposed &&
+        epoch === attachmentEpoch &&
+        sameScope(originNetwork, originNode, originSession) &&
+        Boolean(live.selected) &&
+        !live.sessionInvalidated &&
+        hasDownloadableBlob(live.items, ownerSessionAttachments(live), file.blob)
+      );
+    };
+    if (!current()) return;
+    void attachmentDownloads.start({
+      scope,
+      blob: file.blob,
+      isCurrent: current,
+      read: (signal) => props.client.downloadFile(file.blob, originNode, signal),
+    });
+  };
+  const preview = (file: ShownFile) => {
+    if (!openAttachment || !canDownloadOwnerBlob(file.blob)) return;
+    const originNode = props.snapshot.nodeId;
+    const scope = currentScope();
+    openAttachment({
+      file,
+      scope,
+      read: (maxSize, signal) =>
+        props.client.readPreviewFile(file.blob, maxSize, originNode, signal).then((r) => r.data),
+      onDownload: () => download(file),
+      downloadState: () => attachmentDownloads.state(scope, file.blob),
+      downloadBusy: () => attachmentDownloads.busy(),
+      clearDownloadError: () => attachmentDownloads.clearError(scope, file.blob),
+    });
   };
   const putBackIntoDraft = (parts: ComposerPart[], attachments: ReadonlyMap<string, Attached>) => {
     recoverDraft(props.client.drafts, currentScope(), parts, attachments);
@@ -1239,6 +1310,11 @@ export function Conversation(props: {
         }
         onLoadMedia={loadMedia}
         onDownloadFile={download}
+        canDownloadFile={(file) => canDownloadOwnerBlob(file.blob)}
+        onPreviewFile={openAttachment ? preview : undefined}
+        downloadState={(blob) => attachmentDownloads.state(currentScope(), blob)}
+        downloadBusy={() => attachmentDownloads.busy()}
+        onClearDownloadError={(blob) => attachmentDownloads.clearError(currentScope(), blob)}
         requests={requests()}
         running={running()}
         runningSince={runningSince(session(), props.snapshot.turnRecords)}

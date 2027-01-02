@@ -97,6 +97,8 @@ import {
   type Attached,
   downloadName,
   FileDownload,
+  MAX_FILE_BYTES,
+  ownerSessionAttachments,
   sendFile,
   Upload,
   validateMessage,
@@ -158,6 +160,7 @@ import { SidebarSeenStore } from "./sidebar-seen.ts";
 import { startAnswer } from "./start-request.ts";
 import { nativeStateOptions } from "./state-options.ts";
 import {
+  CancelledError,
   COMMAND_TIMEOUT_MS,
   commandWithin,
   READ_TIMEOUT_MS,
@@ -4166,20 +4169,57 @@ export class NativeClient {
   async downloadFile(
     blob: string,
     originNode?: string,
+    signal?: AbortSignal,
   ): Promise<{ name: string; data: Uint8Array }> {
+    if (this.snapshot.sessionInvalidated) throw new Error("This conversation is no longer open.");
+    if (!this.snapshot.selected) throw new Error("Open a conversation first.");
+    if (originNode !== undefined && originNode !== this.snapshot.nodeId)
+      throw new Error("The Node changed.");
     const locked = this.#lockNode(originNode);
-    const name = downloadName(
-      this.snapshot.items,
-      Object.values(this.snapshot.attachments).flat(),
-      blob,
-    );
+    const name = downloadName(this.snapshot.items, ownerSessionAttachments(this.snapshot), blob);
     if (this.#download && this.#downloadNodeKey === locked.key) {
-      return { name, data: await this.#download.read(blob) };
+      return { name, data: await this.#download.read(blob, { signal }) };
     }
     if (originNode === undefined) throw new Error("Open a conversation first.");
     const transient = new FileDownload(locked.remote);
     try {
-      return { name, data: await transient.read(blob) };
+      return { name, data: await transient.read(blob, { signal }) };
+    } finally {
+      transient.close();
+    }
+  }
+
+  async readPreviewFile(
+    blob: string,
+    maxSize: number,
+    originNode?: string,
+    signal?: AbortSignal,
+  ): Promise<{ name: string; data: Uint8Array }> {
+    if (this.#closed) throw new Error("The Node is disconnected.");
+    if (this.snapshot.sessionInvalidated) throw new Error("This conversation is no longer open.");
+    const originSession = this.snapshot.selected;
+    if (!originSession) throw new Error("Open a conversation first.");
+    if (originNode !== undefined && originNode !== this.snapshot.nodeId)
+      throw new Error("The Node changed.");
+    const locked = this.#lockNode(originNode);
+    if (this.#downloadNodeKey !== locked.key) throw new Error("Open a conversation first.");
+    const openSeq = this.#openSeq;
+    const still = () =>
+      !this.#closed &&
+      !locked.node.closed &&
+      locked.node.generation === locked.generation &&
+      this.#activeNode?.key === locked.key &&
+      !this.snapshot.sessionInvalidated &&
+      this.#downloadNodeKey === locked.key &&
+      this.#openSeq === openSeq &&
+      this.snapshot.selected === originSession;
+    const name = downloadName(this.snapshot.items, ownerSessionAttachments(this.snapshot), blob);
+    const limit = Math.min(Math.max(1, maxSize), MAX_FILE_BYTES);
+    const transient = new FileDownload(locked.remote);
+    try {
+      const data = await transient.read(blob, { maxSize: limit, signal });
+      if (!still()) throw new CancelledError("Download cancelled.");
+      return { name, data };
     } finally {
       transient.close();
     }

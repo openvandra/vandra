@@ -529,3 +529,65 @@ test("collectTranscriptImages and downloadName support ACP-wrapped vandra file_s
     "This file is not in the open conversation.",
   );
 });
+
+test("guest collectTranscriptImages ignores file_show JSON and keeps only share-prefixed structured images", () => {
+  const prefix = "share/01020304/";
+  const items = [
+    create(ItemSchema, {
+      id: "u1",
+      kind: {
+        case: "user",
+        value: {
+          text: "shared photo",
+          images: [
+            create(ImageSchema, {
+              blob: `${prefix}image/s/user/0`,
+              mediaType: "image/png",
+              size: 16n,
+            }),
+            create(ImageSchema, {
+              blob: "image/s/user/unprefixed",
+              mediaType: "image/png",
+              size: 16n,
+            }),
+          ],
+        },
+      },
+    }),
+    ...makeShownPair("shown-guest", "file_show", [
+      {
+        blob: "image/s/shown/raw-0",
+        name: "raw.png",
+        type: "image/png",
+        size: 32,
+        width: 10,
+        height: 10,
+      },
+    ]),
+    create(ItemSchema, {
+      id: "tr-img",
+      kind: {
+        case: "toolResult",
+        value: create(ToolResultSchema, {
+          callId: "direct",
+          images: [
+            create(ImageSchema, {
+              blob: `${prefix}image/s/tool/0`,
+              mediaType: "image/webp",
+              size: 24n,
+            }),
+          ],
+        }),
+      },
+    }),
+  ];
+
+  const collected = collectTranscriptImages(items, [], undefined, {
+    includeShown: false,
+    requiredPrefix: prefix,
+  });
+  expect(collected.map((img) => img.blob)).toEqual([
+    `${prefix}image/s/user/0`,
+    `${prefix}image/s/tool/0`,
+  ]);
+});

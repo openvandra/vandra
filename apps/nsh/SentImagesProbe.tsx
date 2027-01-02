@@ -80,7 +80,7 @@ mount(() => {
       : bare
         ? [user("a", "  ", images.slice(0, 1)), user("b", "Next", [])]
         : [user("a", mixed ? "Review the samples" : "")];
-    state.set({
+    const next: typeof client.snapshot = {
       ...client.snapshot,
       items,
       itemOffsets: new Map(items.map((it, i) => [it.id, BigInt(i)])),
@@ -96,7 +96,9 @@ mount(() => {
               attachments: files,
             }),
           ],
-    });
+    };
+    Object.assign(client.snapshot, next);
+    state.set(next);
   };
   client.sendTo = () => new Promise<void>(() => {});
   void Storage.getItem("mode").then((mode) => {

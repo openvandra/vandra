@@ -5,11 +5,13 @@ import {
   AttachmentMedia,
   AttachmentTitle,
   AttachmentTrigger,
+  Button,
   Icon,
   IconButton,
   Text,
 } from "agentui/native";
 import { computed, Image, View } from "nsh";
+import type { AttachmentDownloadState } from "../attachment-downloads.ts";
 import { sharedText, t } from "./messages.ts";
 import { NearImages, NearTranscriptImages, previewGuard } from "./NearTranscriptImages.tsx";
 import { OpenTranscriptImage } from "./OpenTranscriptImage.ts";
@@ -17,6 +19,7 @@ import type { ShownFile } from "./shownFiles.ts";
 import {
   imageSource,
   requestImage,
+  sentImageDownloadTarget,
   type TranscriptMediaState,
   transcriptImages,
 } from "./transcriptMedia.ts";
@@ -28,7 +31,12 @@ export { TranscriptImages } from "./TranscriptImages.tsx";
 function SentImages(props: {
   images: readonly TranscriptImage[];
   pictures: readonly FileAttachment[];
+  scope?: string;
   onDownloadFile?: (file: ShownFile) => void;
+  canDownloadFile?: (file: ShownFile) => boolean;
+  downloadState?: (blob: string) => AttachmentDownloadState;
+  downloadBusy?: () => boolean;
+  onClearDownloadError?: (blob: string) => void;
   media?: TranscriptMediaState;
   onLoadMedia?: (blob: string) => void;
 }) {
@@ -56,7 +64,29 @@ function SentImages(props: {
             const item = () => guard.items()[0];
             const waits = () => item().status === "deferred" && !!item().hasLoadRequest;
             const retryable = () => item().status === "error" && !!item().hasLoadRequest;
-            const download = () => props.pictures[index()]?.image;
+            const downloadTarget = () =>
+              sentImageDownloadTarget({
+                picture: props.pictures[index()],
+                image: image(),
+                fallbackName: t("media.image"),
+                canDownloadFile: props.canDownloadFile,
+              });
+            const downloadBlob = () => downloadTarget()?.blob;
+            const dlState = () => {
+              const blob = downloadBlob();
+              return blob && props.downloadState
+                ? props.downloadState(blob)
+                : { status: "idle" as const };
+            };
+            const dlError = () => {
+              const state = dlState();
+              return state.status === "error" ? state.message : "";
+            };
+            const triggerDownload = () => {
+              const target = downloadTarget();
+              if (target) props.onDownloadFile?.(target);
+            };
+            const downloadable = () => Boolean(downloadTarget() && props.onDownloadFile);
             return (
               <NearTranscriptImages guard={guard} blobs={item().id ? [item().id!] : []}>
                 <View class="items-end gap-1">
@@ -116,7 +146,22 @@ function SentImages(props: {
                               ? requestImage(guard.items(), 0, props.onLoadMedia)
                               : retryable()
                                 ? guard.retry(item().id!, props.onLoadMedia)
-                                : open?.(item())
+                                : open?.(item(), {
+                                    scope: props.scope,
+                                    download: downloadable()
+                                      ? {
+                                          run: triggerDownload,
+                                          state: props.downloadState ? dlState : undefined,
+                                          busy: props.downloadBusy,
+                                          clearError: props.onClearDownloadError
+                                            ? () => {
+                                                const blob = downloadBlob();
+                                                if (blob) props.onClearDownloadError?.(blob);
+                                              }
+                                            : undefined,
+                                        }
+                                      : undefined,
+                                  })
                           }
                         />
                       </If>
@@ -131,28 +176,14 @@ function SentImages(props: {
                         />
                       </View>
                     </If>
-                    <If
-                      when={
-                        download()?.blob &&
-                        !download()?.blob.startsWith("local:") &&
-                        props.onDownloadFile
-                      }
-                    >
+                    <If when={downloadable()}>
                       <View class="absolute bottom-0 right-0 rounded-full bg-background">
                         <IconButton
                           size="xs"
                           icon="Download01"
                           label={`${t("file.download")} ${name()}`}
-                          onPress={() => {
-                            const image = download();
-                            if (image?.blob)
-                              props.onDownloadFile?.({
-                                blob: image.blob,
-                                name: name(),
-                                mediaType: image.mediaType,
-                                size: Number(image.size),
-                              });
-                          }}
+                          disabled={Boolean(props.downloadBusy?.())}
+                          onPress={triggerDownload}
                         />
                       </View>
                     </If>
@@ -161,6 +192,37 @@ function SentImages(props: {
                     <Text size="xs" tone="destructive" class="max-w-44 text-right">
                       {String(item().description || sharedText("image.failed"))}
                     </Text>
+                  </If>
+                  <If when={dlError()}>
+                    <View class="max-w-44 items-end gap-1">
+                      <Text size="xs" tone="destructive" class="text-right">
+                        {dlError()}
+                      </Text>
+                      <View class="flex-row flex-wrap justify-end gap-1">
+                        <If when={downloadable()}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={Boolean(props.downloadBusy?.())}
+                            onPress={triggerDownload}
+                          >
+                            {t("dialog.retry")}
+                          </Button>
+                        </If>
+                        <If when={props.onClearDownloadError && downloadBlob()}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onPress={() => {
+                              const blob = downloadBlob();
+                              if (blob) props.onClearDownloadError?.(blob);
+                            }}
+                          >
+                            {sharedText("voice.dismiss")}
+                          </Button>
+                        </If>
+                      </View>
+                    </View>
                   </If>
                 </View>
               </NearTranscriptImages>
@@ -176,8 +238,13 @@ export function TranscriptAttachments(props: {
   attachments: readonly FileAttachment[];
   images?: readonly TranscriptImage[];
   media?: TranscriptMediaState;
+  scope?: string;
   onLoadMedia?: (blob: string) => void;
   onDownloadFile?: (file: ShownFile) => void;
+  canDownloadFile?: (file: ShownFile) => boolean;
+  downloadState?: (blob: string) => AttachmentDownloadState;
+  downloadBusy?: () => boolean;
+  onClearDownloadError?: (blob: string) => void;
 }) {
   const pictures = computed(() => props.attachments.filter((file) => !!file.image));
   const images = computed(() => {
@@ -204,8 +271,13 @@ export function TranscriptAttachments(props: {
           images={images()}
           pictures={pictures()}
           media={props.media}
+          scope={props.scope}
           onLoadMedia={props.onLoadMedia}
           onDownloadFile={props.onDownloadFile}
+          canDownloadFile={props.canDownloadFile}
+          downloadState={props.downloadState}
+          downloadBusy={props.downloadBusy}
+          onClearDownloadError={props.onClearDownloadError}
         />
         <Each of={props.attachments.filter((file) => !file.image)}>
           {(file) => (
