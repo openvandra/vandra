@@ -1,16 +1,23 @@
 import type { Image as TranscriptImage } from "@vandra/app";
 import { Button, MediaGallery, Text } from "agentui/native";
 import { computed, View } from "nsh";
+import type { AttachmentDownloadState } from "../attachment-downloads.ts";
 import { sharedText, t } from "./messages.ts";
 import { NearImages, NearTranscriptImages, previewGuard } from "./NearTranscriptImages.tsx";
 import { OpenTranscriptImage } from "./OpenTranscriptImage.ts";
-import type { ShownMedia } from "./shownFiles.ts";
+import type { ShownFile, ShownMedia } from "./shownFiles.ts";
 import { requestImage, type TranscriptMediaState, transcriptImages } from "./transcriptMedia.ts";
 
 export function TranscriptImages(props: {
   images: readonly (TranscriptImage | ShownMedia)[];
   media?: TranscriptMediaState;
+  scope?: string;
   onLoadMedia?: (blob: string) => void;
+  onDownloadFile?: (file: ShownFile) => void;
+  canDownloadFile?: (file: ShownFile) => boolean;
+  downloadState?: (blob: string) => AttachmentDownloadState;
+  downloadBusy?: () => boolean;
+  onClearDownloadError?: (blob: string) => void;
 }) {
   const open = OpenTranscriptImage();
   const nearContext = NearImages();
@@ -71,7 +78,39 @@ export function TranscriptImages(props: {
                     sharedText("image.loadRecording"),
                   ]}
                   hasOpen={!!open}
-                  onOpen={({ index }) => open?.(items()[index])}
+                  onOpen={({ index }) => {
+                    const entry = items()[index];
+                    if (!entry) return;
+                    const raw = row().find((img) => img.blob === entry.id);
+                    const file: ShownFile | undefined =
+                      raw?.blob && !raw.blob.startsWith("local:")
+                        ? {
+                            blob: raw.blob,
+                            name: ("name" in raw && raw.name) || entry.alt || t("media.image"),
+                            mediaType: raw.mediaType,
+                            size: Number(raw.size),
+                          }
+                        : undefined;
+                    const allowed =
+                      file &&
+                      props.onDownloadFile &&
+                      (props.canDownloadFile
+                        ? props.canDownloadFile(file)
+                        : "name" in raw! && Boolean(raw.name));
+                    const download = allowed
+                      ? {
+                          run: () => props.onDownloadFile?.(file),
+                          state: props.downloadState
+                            ? () => props.downloadState!(file.blob)
+                            : undefined,
+                          busy: props.downloadBusy,
+                          clearError: props.onClearDownloadError
+                            ? () => props.onClearDownloadError!(file.blob)
+                            : undefined,
+                        }
+                      : undefined;
+                    open?.(entry, { scope: props.scope, download });
+                  }}
                   onLoadRequest={({ index }) => requestImage(items(), index, props.onLoadMedia)}
                 />
                 <Each of={items().filter((item) => item.status === "error" && item.hasLoadRequest)}>

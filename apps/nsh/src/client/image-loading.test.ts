@@ -1,16 +1,25 @@
 import { create, toBinary } from "@bufbuild/protobuf";
+import { KeywireError } from "@openvandra/keywire";
 import { KeptDevice, memoryDeviceStore } from "@openvandra/keywire/nodekit";
 import { type Remote, type Row, type RowChanges, State } from "@openvandra/keywire/state";
 import {
   AGENTS,
   AgentSchema,
+  AttachmentSchema,
   ImageSchema,
   type Item,
   ItemSchema,
   SESSIONS,
   SessionSchema,
   SessionState,
+  SharedSchema,
+  SharedSessionSchema,
+  ShareLevel,
+  ToolCallSchema,
+  ToolResultSchema,
+  TurnSchema,
   transcriptLog,
+  turnsCollection,
 } from "@vandra/app";
 import { expect, test } from "nsh/test";
 import {
@@ -19,9 +28,12 @@ import {
   MAX_QUEUE_THUMB_FILE_BYTES,
   QueueThumbnailCache,
 } from "../queue-thumbnails.ts";
+import { shareId } from "../shared/guestModel.ts";
 import { NativeClient } from "./client.ts";
-import type { Attached } from "./files.ts";
+import { type Attached, MAX_TEXT_PREVIEW_BYTES } from "./files.ts";
+import { NativeGuest } from "./guest.ts";
 import { hex } from "./outbox.ts";
+import { CancelledError } from "./timeout.ts";
 
 const flush = (ms = 20) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 async function waitUntil(check: () => boolean, timeoutMs = 5000): Promise<void> {
@@ -362,6 +374,343 @@ test("readSharpImage requests the 2048 variant only for authorized session blobs
   } finally {
     await client.close();
     harness.restore();
+  }
+});
+
+test("readPreviewFile rejects same-node session switch via openSeq", async () => {
+  const node = new ImageTestNode(34);
+  const shownBlob = "image/s1/shown/0000000000000001/0";
+  const textBytes = new TextEncoder().encode("hello preview");
+  node.blobs.set(shownBlob, textBytes);
+  let releaseRead!: () => void;
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  const baseReadBlob = node.remote.readBlob.bind(node.remote);
+  node.remote.readBlob = async (blob, opts) => {
+    if (blob === shownBlob) await readGate;
+    return baseReadBlob(blob, opts);
+  };
+  node.addSession("s1", [
+    create(ItemSchema, {
+      id: "tc1",
+      kind: {
+        case: "toolCall",
+        value: create(ToolCallSchema, { callId: "c1", tool: "file_show" }),
+      },
+    }),
+    create(ItemSchema, {
+      id: "tr1",
+      kind: {
+        case: "toolResult",
+        value: create(ToolResultSchema, {
+          callId: "c1",
+          output: JSON.stringify({
+            shown: [{ blob: shownBlob, name: "notes.txt", type: "text/plain", size: 13 }],
+          }),
+        }),
+      },
+    }),
+  ]);
+  node.addSession("s2", []);
+
+  const harness = installNode(node);
+  const client = new NativeClient(memoryDeviceStore());
+  try {
+    await client.restore();
+    await flush();
+    client.open("s1");
+    await flush();
+
+    const originNode = client.snapshot.nodeId;
+    const pending = client.readPreviewFile(shownBlob, MAX_TEXT_PREVIEW_BYTES, originNode);
+    await flush(5);
+    // Switch away and back on the same Node while preview read is in flight
+    // so selected returns to s1 and only #openSeq distinguishes the session open.
+    client.open("s2");
+    client.open("s1");
+    await flush(5);
+    releaseRead();
+
+    let caught: unknown;
+    try {
+      await pending;
+    } catch (cause) {
+      caught = cause;
+    }
+    expect(caught instanceof CancelledError).toBe(true);
+  } finally {
+    await client.close();
+    harness.restore();
+  }
+});
+
+test("downloadFile authorizes current-epoch picture-only prompt turns and rejects old or rewound turns", async () => {
+  const node = new ImageTestNode(35);
+  const currentBlob = "image/s1/turn/1/0";
+  const oldEpochBlob = "image/s1/turn/0/0";
+  const rewoundBlob = "image/s1/turn/2/0";
+  node.blobs.set(currentBlob, PNG_BYTES);
+  node.blobs.set(oldEpochBlob, PNG_BYTES);
+  node.blobs.set(rewoundBlob, PNG_BYTES);
+  node.addSession("s1", []);
+  node.put(
+    turnsCollection("s1"),
+    "1",
+    toBinary(
+      TurnSchema,
+      create(TurnSchema, {
+        id: "1",
+        start: 0n,
+        startedMs: 1000n,
+        epoch: new Uint8Array([1]),
+        attachments: [
+          create(AttachmentSchema, {
+            blob: "upload/1",
+            name: "prompt.png",
+            image: create(ImageSchema, { blob: currentBlob, mediaType: "image/png" }),
+          }),
+        ],
+      }),
+    ),
+  );
+  node.put(
+    turnsCollection("s1"),
+    "0",
+    toBinary(
+      TurnSchema,
+      create(TurnSchema, {
+        id: "0",
+        start: 0n,
+        startedMs: 500n,
+        epoch: new Uint8Array([2]),
+        attachments: [
+          create(AttachmentSchema, {
+            blob: "upload/0",
+            name: "stale.png",
+            image: create(ImageSchema, { blob: oldEpochBlob, mediaType: "image/png" }),
+          }),
+        ],
+      }),
+    ),
+  );
+  node.put(
+    turnsCollection("s1"),
+    "2",
+    toBinary(
+      TurnSchema,
+      create(TurnSchema, {
+        id: "2",
+        start: 0n,
+        startedMs: 2000n,
+        epoch: new Uint8Array([1]),
+        rewound: true,
+        attachments: [
+          create(AttachmentSchema, {
+            blob: "upload/2",
+            name: "rewound.png",
+            image: create(ImageSchema, { blob: rewoundBlob, mediaType: "image/png" }),
+          }),
+        ],
+      }),
+    ),
+  );
+
+  const harness = installNode(node);
+  const client = new NativeClient(memoryDeviceStore());
+  try {
+    await client.restore();
+    await flush();
+    client.open("s1");
+    await flush();
+
+    // Prompt has no items or matched attachments, only the active current-epoch turn.
+    expect(client.snapshot.items).toHaveLength(0);
+    expect(Object.keys(client.snapshot.attachments)).toHaveLength(0);
+
+    const originNode = client.snapshot.nodeId;
+    const result = await client.downloadFile(currentBlob, originNode);
+    expect(result.name).toBe("prompt.png");
+    expect(result.data).toEqual(PNG_BYTES);
+
+    for (const denied of [oldEpochBlob, rewoundBlob]) {
+      let message = "";
+      try {
+        await client.downloadFile(denied, originNode);
+      } catch (cause) {
+        message = cause instanceof Error ? cause.message : String(cause);
+      }
+      expect(message).toBe("This file is not in the open conversation.");
+    }
+    expect(node.readCalls).toEqual([{ blob: currentBlob, variant: undefined }]);
+  } finally {
+    await client.close();
+    harness.restore();
+  }
+});
+
+test("NativeGuest enforces structured share prefix, rejects file_show JSON, and closes download on ended", async () => {
+  const shared = create(SharedSchema, {
+    id: new Uint8Array([1, 2, 3, 4]),
+    share: new Uint8Array([5]),
+    reach: { network: new Uint8Array(32).fill(1), nodeKey: new Uint8Array(32).fill(2) },
+    grant: { title: "Shared build", sharer: "sam", level: ShareLevel.VIEW, expiresMs: 0n },
+  });
+  const sid = shareId(shared.id);
+  const authorizedBlob = `share/${sid}/image/s/user/0`;
+  const rawShownBlob = "image/s/shown/0000000000000001/0";
+  const items = [
+    create(ItemSchema, {
+      id: "u1",
+      kind: {
+        case: "user",
+        value: {
+          text: "photo",
+          images: [
+            create(ImageSchema, {
+              blob: authorizedBlob,
+              mediaType: "image/png",
+              size: BigInt(PNG_BYTES.length),
+            }),
+          ],
+        },
+      },
+    }),
+    create(ItemSchema, {
+      id: "tc1",
+      kind: {
+        case: "toolCall",
+        value: create(ToolCallSchema, { callId: "c1", tool: "file_show" }),
+      },
+    }),
+    create(ItemSchema, {
+      id: "tr1",
+      kind: {
+        case: "toolResult",
+        value: create(ToolResultSchema, {
+          callId: "c1",
+          output: JSON.stringify({
+            shown: [{ blob: rawShownBlob, name: "secret.txt", type: "text/plain", size: 8 }],
+          }),
+        }),
+      },
+    }),
+  ];
+
+  const readBlobs: string[] = [];
+  let streamCancelled = false;
+  let triggerEnded!: () => void;
+  const origStateOpen = State.open;
+  const remote = {
+    watch(fn: (state: string) => void) {
+      fn("connected");
+      return () => {};
+    },
+    mirror(name: string, onChange: () => void) {
+      const rows =
+        name === `share/${sid}`
+          ? [
+              {
+                id: "session",
+                data: toBinary(
+                  SharedSessionSchema,
+                  create(SharedSessionSchema, {
+                    title: "Shared build",
+                    sharer: "sam",
+                    level: ShareLevel.VIEW,
+                    expiresMs: 0n,
+                  }),
+                ),
+              },
+            ]
+          : [];
+      queueMicrotask(onChange);
+      return { synced: true, rows: () => rows, close() {} };
+    },
+    log(
+      _name: string,
+      handler: {
+        reset: (offset: bigint, epoch: Uint8Array) => void;
+        entries: (offset: bigint, data: Uint8Array[], synced: boolean) => void;
+      },
+    ) {
+      queueMicrotask(() => {
+        handler.reset(0n, new Uint8Array([1]));
+        handler.entries(
+          0n,
+          items.map((it) => toBinary(ItemSchema, it)),
+          true,
+        );
+      });
+      return { close() {} };
+    },
+    async readBlob(blob: string) {
+      readBlobs.push(blob);
+      return {
+        size: PNG_BYTES.length,
+        stream: new ReadableStream<Uint8Array>({
+          cancel() {
+            streamCancelled = true;
+          },
+        }),
+      };
+    },
+    close() {},
+  };
+  State.open = (async () =>
+    ({
+      guest: (_dial: unknown, options: { onError: (error: unknown) => void }) => {
+        triggerEnded = () => options.onError(new KeywireError("share-ended"));
+        return remote;
+      },
+      close: async () => {},
+    }) as never) as typeof State.open;
+
+  const guest = new NativeGuest(shared, {
+    keypair: { publicKey: new Uint8Array(32).fill(3) } as never,
+  });
+  try {
+    await flush();
+    // Guest media indexes only structured share-prefixed images, never file_show raw JSON.
+    expect(Object.hasOwn(guest.media?.states ?? {}, authorizedBlob)).toBe(true);
+    expect(Object.hasOwn(guest.media?.states ?? {}, rawShownBlob)).toBe(false);
+
+    // Downloading raw file_show blob is rejected without calling remote.readBlob.
+    let rawErr = "";
+    try {
+      await guest.download(rawShownBlob);
+    } catch (cause) {
+      rawErr = cause instanceof Error ? cause.message : String(cause);
+    }
+    expect(rawErr).toBe("This file is not in the open conversation.");
+    expect(readBlobs).toEqual([]);
+
+    // In-flight structured download cancels immediately when the share enters ended.
+    const inflight = guest.download(authorizedBlob);
+    await flush(5);
+    expect(readBlobs).toEqual([authorizedBlob]);
+    triggerEnded();
+    let endedErr = "";
+    try {
+      await inflight;
+    } catch (cause) {
+      endedErr = cause instanceof Error ? cause.message : String(cause);
+    }
+    expect(endedErr.length).toBeGreaterThan(0);
+    expect(streamCancelled).toBe(true);
+
+    // Subsequent download after ended rejects without touching remote.readBlob.
+    let afterErr = "";
+    try {
+      await guest.download(authorizedBlob);
+    } catch (cause) {
+      afterErr = cause instanceof Error ? cause.message : String(cause);
+    }
+    expect(afterErr).toBe("This shared conversation has ended.");
+    expect(readBlobs).toEqual([authorizedBlob]);
+  } finally {
+    guest.close();
+    State.open = origStateOpen;
   }
 });
 

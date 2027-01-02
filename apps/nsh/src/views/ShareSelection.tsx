@@ -1,6 +1,7 @@
 import type { Attachment, Item, Request } from "@vandra/app";
 import { AgentAppDock, Button, Text } from "agentui/native";
 import { signal, View } from "nsh";
+import type { AttachmentDownloadState } from "../attachment-downloads.ts";
 import { sharedText } from "./messages.ts";
 import { SessionView } from "./SessionView.tsx";
 import { type ShareScope, selectedShareIds, toggleShareSelection } from "./shareValidation.ts";
@@ -15,6 +16,11 @@ export function ShareSelection(props: {
   media?: TranscriptMediaState;
   onLoadMedia?: (blob: string) => void;
   onDownloadFile?: (file: ShownFile) => void;
+  canDownloadFile?: (file: ShownFile) => boolean;
+  onPreviewFile?: (file: ShownFile) => void;
+  downloadState?: (blob: string) => AttachmentDownloadState;
+  downloadBusy?: () => boolean;
+  onClearDownloadError?: (blob: string) => void;
   moreHistory?: boolean;
   loadingHistory?: boolean;
   historyLimited?: boolean;
@@ -57,6 +63,11 @@ export function ShareSelection(props: {
         media={props.media}
         onLoadMedia={props.onLoadMedia}
         onDownloadFile={props.onDownloadFile}
+        canDownloadFile={props.canDownloadFile}
+        onPreviewFile={props.onPreviewFile}
+        downloadState={props.downloadState}
+        downloadBusy={props.downloadBusy}
+        onClearDownloadError={props.onClearDownloadError}
         running={false}
         connected={props.connected ?? true}
         moreHistory={!!props.moreHistory && !!props.onLoadEarlier}

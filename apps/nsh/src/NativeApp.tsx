@@ -68,6 +68,7 @@ import {
   upsertRestoreFailure,
 } from "./ArchiveView.tsx";
 import { type AreaSection, areaNavigation, areaRows } from "./area-navigation.ts";
+import { createAttachmentPreviewController } from "./attachment-preview-controller.ts";
 import { BridgeAccounts } from "./BridgeAccounts.tsx";
 import { BrowserPage } from "./BrowserPage.tsx";
 import { DoodleBox } from "./brand/Doodle.tsx";
@@ -78,6 +79,7 @@ import { withArchived } from "./client/archived-sessions.ts";
 import type { NativeClient, Snapshot } from "./client/client.ts";
 import { isPhone } from "./client/device-os.ts";
 import type { PcmCapture } from "./client/dictation.ts";
+import { hasDownloadableBlob, ownerSessionAttachments } from "./client/files.ts";
 import { frameSnapshot } from "./client/frame-snapshot.ts";
 import {
   dedupeNearbyWithLocal,
@@ -162,6 +164,7 @@ import {
 import { AgentMark } from "./views/AgentMark.tsx";
 import { ReplyLinks } from "./views/AnswerMarkdown.tsx";
 import { AsideKeyboard } from "./views/AsideKeyboard.tsx";
+import { AttachmentPreviewPanel } from "./views/AttachmentPreviewPanel.tsx";
 import { BackgroundWorkButton } from "./views/BackgroundWorkButton.tsx";
 import { ChildDefaultsPage } from "./views/ChildDefaultsPage.tsx";
 import { DevicesPage } from "./views/DevicesPage.tsx";
@@ -170,7 +173,11 @@ import { MachinePage } from "./views/MachinePage.tsx";
 import { MachinesPage } from "./views/MachinesPage.tsx";
 import { sharedText, t } from "./views/messages.ts";
 import { NetworkPage } from "./views/NetworkPage.tsx";
-import { OpenTranscriptImage } from "./views/OpenTranscriptImage.ts";
+import type { AttachmentPreviewRequest } from "./views/OpenAttachmentPreview.ts";
+import type {
+  OpenTranscriptImageOptions,
+  TranscriptImageDownload,
+} from "./views/OpenTranscriptImage.ts";
 import { OwnConfigurations } from "./views/OwnConfigurations.tsx";
 import type { ProjectRestoreFailure } from "./views/PastList.tsx";
 import { projectDetail } from "./views/ProjectDetail.tsx";
@@ -178,6 +185,7 @@ import { ProviderEditor } from "./views/ProviderEditor.tsx";
 import { pt } from "./views/pluginMessages.ts";
 import { SettingsPage } from "./views/SettingsPage.tsx";
 import type { SharingView } from "./views/SharingPage.tsx";
+import { TranscriptPreviewProviders } from "./views/TranscriptPreviewProviders.tsx";
 import { UsagePage } from "./views/UsagePage.tsx";
 import { WorkspaceChoice } from "./views/WorkspaceChoice.tsx";
 import { WorkspaceSearch } from "./WorkspaceSearch.tsx";
@@ -523,17 +531,29 @@ export function NativeApp(props: {
   const browserOpen = signal(false);
   const terminalOpen = signal(false);
   const openedImage = signal<MediaItem | undefined>(undefined);
+  const openedImageScope = signal("");
+  const openedImageDownload = signal<TranscriptImageDownload | undefined>(undefined);
+  const openedImageDownloadError = () => {
+    const dl = openedImageDownload()?.state?.();
+    return dl?.status === "error" ? dl.message : "";
+  };
   const openedImageGuest = signal(false);
   const sharpImageStatus = signal<"idle" | "loading" | "loaded" | "failed">("idle");
+  const attachmentPreview = createAttachmentPreviewController();
   let sharpImageAbort: AbortController | undefined;
   const closeOpenedImage = () => {
     sharpImageAbort?.abort();
     sharpImageAbort = undefined;
     openedImageGuest.set(false);
+    openedImageScope.set("");
     sharpImageStatus.set("idle");
+    openedImageDownload.set(undefined);
     openedImage.set(undefined);
   };
-  cleanup(closeOpenedImage);
+  cleanup(() => {
+    closeOpenedImage();
+    attachmentPreview.close();
+  });
   const linkError = signal("");
   let imageSession = "";
   effect(() => {
@@ -542,6 +562,7 @@ export function NativeApp(props: {
       imageSession = key;
       linkError.set("");
       if (!openedImageGuest()) closeOpenedImage();
+      attachmentPreview.close();
       terminalOpen.set(false);
     }
   });
@@ -550,6 +571,10 @@ export function NativeApp(props: {
     !snapshot.selected ||
     (!snapshot.sessionInvalidated &&
       (!image.id || image.id.startsWith("local:") || Object.hasOwn(snapshot.media, image.id)));
+  const attachmentAvailable = (blob: string, snapshot: Snapshot) =>
+    Boolean(snapshot.selected) &&
+    !snapshot.sessionInvalidated &&
+    hasDownloadableBlob(snapshot.items, ownerSessionAttachments(snapshot), blob);
   const loadSharpImage = (image: MediaItem) => {
     if (
       openedImageGuest() ||
@@ -584,22 +609,43 @@ export function NativeApp(props: {
         sharpImageStatus.set("failed");
       });
   };
-  const openImage = (image: MediaItem | undefined) => {
+  const openImage = (image: MediaItem | undefined, options?: OpenTranscriptImageOptions) => {
     if (!image) {
+      if (options?.scope && openedImageScope() !== options.scope) return;
       closeOpenedImage();
       return;
     }
-    const guest = page() === "sharing";
+    const guest = options?.scope?.startsWith("guest:") ?? page() === "sharing";
+    if (guest && page() !== "sharing") return;
     // A tile can still be mounted until the next frame after access was lost.
     if (!imageAvailable(image, props.client.snapshot, guest)) return;
+    const ownerScope = `${props.client.snapshot.networkId}/${props.client.snapshot.nodeId}/${props.client.snapshot.selected}`;
+    if (!guest && options?.scope && options.scope !== ownerScope) return;
     sharpImageAbort?.abort();
     sharpImageAbort = undefined;
     sharpImageStatus.set("idle");
+    attachmentPreview.close();
     terminalOpen.set(false);
     browserOpen.set(false);
     openedImageGuest.set(guest);
+    openedImageScope.set(options?.scope ?? (guest ? "guest" : ownerScope));
+    openedImageDownload.set(options?.download);
     openedImage.set(image);
     if (!guest) loadSharpImage(image);
+  };
+  const openAttachment = (request: AttachmentPreviewRequest | undefined, scope?: string) => {
+    if (!request) {
+      if (scope && attachmentPreview.currentRequest()?.scope !== scope) return;
+      attachmentPreview.close();
+      return;
+    }
+    const live = props.client.snapshot;
+    const liveScope = `${live.networkId}/${live.nodeId}/${live.selected}`;
+    if (request.scope !== liveScope || !attachmentAvailable(request.file.blob, live)) return;
+    closeOpenedImage();
+    terminalOpen.set(false);
+    browserOpen.set(false);
+    attachmentPreview.open(request);
   };
   const page = signal<Page>("conversations");
   const usageNow = signal(Date.now());
@@ -739,9 +785,11 @@ export function NativeApp(props: {
   const listOver = signal(platform.idiom === "phone");
   const listSheet = signal(false);
   const listDocked = signal(true);
-  const panelOpen = () => browserOpen() || !!openedImage() || terminalOpen();
+  const attachmentOpen = () => attachmentPreview.state().status !== "closed";
+  const panelOpen = () => browserOpen() || !!openedImage() || attachmentOpen() || terminalOpen();
   const closePanel = () => {
     closeOpenedImage();
+    attachmentPreview.close();
     browserOpen.set(false);
     terminalOpen.set(false);
   };
@@ -1188,6 +1236,10 @@ export function NativeApp(props: {
       // in the media index, but their viewer belongs to the same session.
       const image = openedImage();
       if (image && !imageAvailable(image, next, openedImageGuest())) closeOpenedImage();
+      const preview = attachmentPreview.currentRequest();
+      const nextScope = `${next.networkId}/${next.nodeId}/${next.selected}`;
+      if (preview && (preview.scope !== nextScope || !attachmentAvailable(preview.file.blob, next)))
+        attachmentPreview.close();
       frames.update(next);
       leaveEnded(next.phase);
     }),
@@ -2371,7 +2423,7 @@ export function NativeApp(props: {
         </View>
       }
     >
-      <OpenTranscriptImage.Provider value={openImage}>
+      <TranscriptPreviewProviders onOpenImage={openImage} onOpenAttachment={openAttachment}>
         <FoldProvider
           ref={(ref) => {
             foldRef = ref;
@@ -2788,18 +2840,20 @@ export function NativeApp(props: {
               </If>
             </FieldDialog>
             <AgentAppPanels
-              bar={!!openedImage() || terminalOpen()}
+              bar={!!openedImage() || attachmentOpen() || terminalOpen()}
               title={
                 terminalOpen()
                   ? liveAgentTerminal()
                     ? sharedText("terminal.agent")
                     : "Terminal"
-                  : String(openedImage()?.title || openedImage()?.alt || "Browser")
+                  : attachmentOpen()
+                    ? (attachmentPreview.currentRequest()?.file.name ?? "Preview")
+                    : String(openedImage()?.title || openedImage()?.alt || "Browser")
               }
               open={panelOpen()}
               onOpenChange={({ open }) => {
                 if (!open) closePanel();
-                else if (!openedImage()) browserOpen.set(true);
+                else if (!openedImage() && !attachmentOpen()) browserOpen.set(true);
               }}
               defaultSize={600}
               minSize={400}
@@ -2808,19 +2862,29 @@ export function NativeApp(props: {
                   when={openedImage()}
                   else={
                     <If
-                      when={terminalOpen()}
+                      when={attachmentOpen()}
                       else={
-                        <If when={browserOpen()}>
-                          <BrowserPage client={props.client.browser} panel />
+                        <If
+                          when={terminalOpen()}
+                          else={
+                            <If when={browserOpen()}>
+                              <BrowserPage client={props.client.browser} panel />
+                            </If>
+                          }
+                        >
+                          <WorkspaceTerminal
+                            client={props.client}
+                            inputEnabled={terminalOpen}
+                            session={state().selected}
+                            connected={state().connected}
+                            liveAgentTerminal={liveAgentTerminal()}
+                          />
                         </If>
                       }
                     >
-                      <WorkspaceTerminal
-                        client={props.client}
-                        inputEnabled={terminalOpen}
-                        session={state().selected}
-                        connected={state().connected}
-                        liveAgentTerminal={liveAgentTerminal()}
+                      <AttachmentPreviewPanel
+                        state={attachmentPreview.state}
+                        onRetry={attachmentPreview.retry}
                       />
                     </If>
                   }
@@ -2847,6 +2911,33 @@ export function NativeApp(props: {
                         </Button>
                       </View>
                     </If>
+                    <If when={openedImageDownloadError()}>
+                      <View
+                        testID="image-download-error"
+                        class="flex-row flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-3 py-2"
+                      >
+                        <Text size="xs" tone="destructive" class="min-w-0 flex-1">
+                          {openedImageDownloadError()}
+                        </Text>
+                        <View class="flex-row items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={Boolean(openedImageDownload()?.busy?.())}
+                            onPress={() => openedImageDownload()?.run()}
+                          >
+                            {t("dialog.retry")}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onPress={() => openedImageDownload()?.clearError?.()}
+                          >
+                            {sharedText("voice.dismiss")}
+                          </Button>
+                        </View>
+                      </View>
+                    </If>
                     <View class="flex-1 min-h-0">
                       <MediaViewer
                         name={String(openedImage()?.title || openedImage()?.alt || "Image")}
@@ -2855,6 +2946,11 @@ export function NativeApp(props: {
                         src={openedImage()?.src ?? undefined}
                         width={openedImage()?.width}
                         height={openedImage()?.height}
+                        hasDownload={Boolean(openedImageDownload())}
+                        onDownload={() => {
+                          const dl = openedImageDownload();
+                          if (dl && !dl.busy?.()) dl.run();
+                        }}
                         details={[
                           ...(openedImage()?.width && openedImage()?.height
                             ? [`${openedImage()!.width} × ${openedImage()!.height}`]
@@ -2911,6 +3007,7 @@ export function NativeApp(props: {
                         disabled={!state().connected}
                         onPress={() => {
                           closeOpenedImage();
+                          attachmentPreview.close();
                           browserOpen.set(false);
                           terminalOpen.set(!terminalOpen());
                         }}
@@ -2930,6 +3027,7 @@ export function NativeApp(props: {
                             disabled={!state().connected}
                             onPress={() => {
                               closeOpenedImage();
+                              attachmentPreview.close();
                               browserOpen.set(false);
                               terminalOpen.set(true);
                             }}
@@ -3538,7 +3636,7 @@ export function NativeApp(props: {
             </AgentAppPanels>
           </AgentApp>
         </FoldProvider>
-      </OpenTranscriptImage.Provider>
+      </TranscriptPreviewProviders>
     </If>
   );
 }

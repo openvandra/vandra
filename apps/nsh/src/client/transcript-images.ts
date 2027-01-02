@@ -28,23 +28,34 @@ function cachedShownImages(item: Item, tool: string, output: string): Image[] {
   return images;
 }
 
+export interface CollectTranscriptImagesOptions {
+  includeShown?: boolean;
+  requiredPrefix?: string;
+}
+
 // Index metadata for the bounded open transcript in reading order. Only
 // measured rows consume preview slots. Direct metadata wins for shared ids.
 export function collectTranscriptImages(
   items: readonly Item[],
   attachments: readonly Attachment[],
   byItem?: Readonly<Record<string, readonly Attachment[]>>,
+  options?: CollectTranscriptImagesOptions,
 ): Image[] {
+  const includeShown = options?.includeShown !== false;
+  const requiredPrefix = options?.requiredPrefix;
   const shownToolsByCall = new Map<string, string>();
-  for (const item of items) {
-    if (item.kind.case === "toolCall" && isShownFilesCall(item.kind.value)) {
-      shownToolsByCall.set(item.kind.value.callId, "file_show");
+  if (includeShown) {
+    for (const item of items) {
+      if (item.kind.case === "toolCall" && isShownFilesCall(item.kind.value)) {
+        shownToolsByCall.set(item.kind.value.callId, "file_show");
+      }
     }
   }
 
   const images = new Map<string, Image>();
   const add = (image: Image, shown = false) => {
     if (!image.blob) return;
+    if (requiredPrefix && !image.blob.startsWith(requiredPrefix)) return;
     const old = images.get(image.blob);
     if (!old) {
       images.set(image.blob, image);
@@ -70,9 +81,12 @@ export function collectTranscriptImages(
       for (const image of item.kind.value.images) add(image);
     } else if (item.kind.case === "toolResult") {
       for (const image of item.kind.value.images) add(image);
-      const tool = shownToolsByCall.get(item.kind.value.callId);
-      if (tool && item.kind.value.output) {
-        for (const image of cachedShownImages(item, tool, item.kind.value.output)) add(image, true);
+      if (includeShown) {
+        const tool = shownToolsByCall.get(item.kind.value.callId);
+        if (tool && item.kind.value.output) {
+          for (const image of cachedShownImages(item, tool, item.kind.value.output))
+            add(image, true);
+        }
       }
     }
   }

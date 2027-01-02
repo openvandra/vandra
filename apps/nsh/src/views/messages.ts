@@ -237,6 +237,16 @@ const en = {
   "request.inputTruncated":
     "The Node truncated this input. Review it in the agent before allowing it.",
   "file.download": "Download",
+  "file.preview": "Preview",
+  "file.downloading": "Downloading…",
+  "file.saving": "Saving…",
+  "file.source": "Source",
+  "file.rendered": "Preview",
+  "file.previewTooLarge": "This file exceeds the 2 MB preview limit. Download it to open locally.",
+  "file.previewBinary":
+    "This file contains binary data and cannot be previewed. Download it to open locally.",
+  "file.previewUnsupported":
+    "This file type cannot be previewed here. Download it to open locally.",
   "media.video": "Video",
   "media.videoUnsupported": "Inline video playback is not supported — download to watch",
   "media.image": "Image",
@@ -517,6 +527,54 @@ const localized: Partial<Record<keyof typeof en, Record<Language, string>>> = {
     "zh-Hans": "这台机器不支持在已有会话中切换账号。",
     ja: "このノードでは既存の会話のアカウントを切り替えられません。",
     ko: "이 노드에서는 기존 대화의 계정을 전환할 수 없습니다.",
+  },
+  "file.preview": {
+    en: "Preview",
+    "zh-Hans": "预览",
+    ja: "プレビュー",
+    ko: "미리보기",
+  },
+  "file.downloading": {
+    en: "Downloading…",
+    "zh-Hans": "下载中…",
+    ja: "ダウンロード中…",
+    ko: "다운로드 중…",
+  },
+  "file.saving": {
+    en: "Saving…",
+    "zh-Hans": "保存中…",
+    ja: "保存中…",
+    ko: "저장 중…",
+  },
+  "file.source": {
+    en: "Source",
+    "zh-Hans": "源码",
+    ja: "ソース",
+    ko: "소스",
+  },
+  "file.rendered": {
+    en: "Preview",
+    "zh-Hans": "预览",
+    ja: "プレビュー",
+    ko: "미리보기",
+  },
+  "file.previewTooLarge": {
+    en: "This file exceeds the 2 MB preview limit. Download it to open locally.",
+    "zh-Hans": "该文件超过 2 MB 预览上限，请下载后在本地打开。",
+    ja: "このファイルは 2 MB のプレビュー上限を超えています。ダウンロードして開いてください。",
+    ko: "이 파일은 2 MB 미리보기 한도를 초과했습니다. 다운로드하여 열어 주세요.",
+  },
+  "file.previewBinary": {
+    en: "This file contains binary data and cannot be previewed. Download it to open locally.",
+    "zh-Hans": "该文件包含二进制数据，无法预览，请下载后在本地打开。",
+    ja: "このファイルにはバイナリデータが含まれているためプレビューできません。ダウンロードして開いてください。",
+    ko: "이 파일에는 바이너리 데이터가 포함되어 있어 미리볼 수 없습니다. 다운로드하여 열어 주세요.",
+  },
+  "file.previewUnsupported": {
+    en: "This file type cannot be previewed here. Download it to open locally.",
+    "zh-Hans": "暂不支持预览此文件类型，请下载后在本地打开。",
+    ja: "このファイル形式はここではプレビューできません。ダウンロードして開いてください。",
+    ko: "이 파일 형식은 여기에서 미리볼 수 없습니다. 다운로드하여 열어 주세요.",
   },
   "media.videoUnsupported": {
     en: "Inline video playback is not supported — download to watch",

@@ -35,6 +35,7 @@ import {
   needsEarlierCardHistory,
   type QueueEntry,
 } from "../a2ui/transcript.ts";
+import type { AttachmentDownloadState } from "../attachment-downloads.ts";
 import { decideHistoryFill, startsAtTurnBoundary } from "../client/history-fill.ts";
 import type { Unsent } from "../client/outbox.ts";
 import { measured } from "../client/profile.ts";
@@ -130,6 +131,11 @@ export function SessionView(props: {
   onNearMedia?: NearHandler;
   onLoadMedia?: (blob: string) => void;
   onDownloadFile?: (file: ShownFile) => void;
+  canDownloadFile?: (file: ShownFile) => boolean;
+  onPreviewFile?: (file: ShownFile) => void;
+  downloadState?: (blob: string) => AttachmentDownloadState;
+  downloadBusy?: () => boolean;
+  onClearDownloadError?: (blob: string) => void;
   modelName?: (id: string) => string;
   nameVia?: (via: TurnVia) => { short: string; full: string } | undefined;
   onFork?: (id: string) => void;
@@ -831,8 +837,13 @@ export function SessionView(props: {
                         <TranscriptAttachments
                           attachments={entry().attachments}
                           media={props.media}
+                          scope={sessionScope()}
                           onLoadMedia={props.onLoadMedia}
                           onDownloadFile={props.onDownloadFile}
+                          canDownloadFile={props.canDownloadFile}
+                          downloadState={props.downloadState}
+                          downloadBusy={props.downloadBusy}
+                          onClearDownloadError={props.onClearDownloadError}
                         />
                         <If when={entry().text.trim().length > 0}>
                           <UserMessageText>{entry().text}</UserMessageText>
@@ -950,8 +961,14 @@ export function SessionView(props: {
                         props.attachments?.[key] ?? placement().matches.get(key)?.attachments ?? []
                       }
                       media={props.media}
+                      imageScope={sessionScope()}
                       onLoadMedia={props.onLoadMedia}
                       onDownloadFile={props.onDownloadFile}
+                      canDownloadFile={props.canDownloadFile}
+                      onPreviewFile={props.onPreviewFile}
+                      downloadState={props.downloadState}
+                      downloadBusy={props.downloadBusy}
+                      onClearDownloadError={props.onClearDownloadError}
                       modelName={props.modelName}
                       via={(() => {
                         const record = row()
@@ -998,8 +1015,13 @@ export function SessionView(props: {
                           <TranscriptAttachments
                             attachments={row().prompt?.attachments ?? []}
                             media={props.media}
+                            scope={sessionScope()}
                             onLoadMedia={props.onLoadMedia}
                             onDownloadFile={props.onDownloadFile}
+                            canDownloadFile={props.canDownloadFile}
+                            downloadState={props.downloadState}
+                            downloadBusy={props.downloadBusy}
+                            onClearDownloadError={props.onClearDownloadError}
                           />
                           <If when={row().prompt?.prompt.trim()}>
                             <UserMessageText>{row().prompt?.prompt ?? ""}</UserMessageText>

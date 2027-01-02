@@ -135,6 +135,11 @@ export function GuestConversation(props: {
             onNearMedia={props.session?.onNearMedia}
             onLoadMedia={props.session?.onLoadMedia}
             onDownloadFile={props.session?.onDownloadFile}
+            canDownloadFile={props.session?.canDownloadFile}
+            onPreviewFile={props.session?.onPreviewFile}
+            downloadState={props.session?.downloadState}
+            downloadBusy={props.session?.downloadBusy}
+            onClearDownloadError={props.session?.onClearDownloadError}
             modelName={props.session?.modelName}
             nameVia={props.session?.nameVia}
             onFork={props.session?.onFork}
