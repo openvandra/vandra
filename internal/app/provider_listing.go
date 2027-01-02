@@ -129,6 +129,8 @@ func (a *App) listEndpoint(ctx context.Context, p *apppb.Provider) bool {
 		for _, d := range listDialectsSet {
 			got[d] = ids
 		}
+	} else if a.providerPluginConfigured() {
+		return false
 	} else {
 		got, failed = listDialects(c, u, p.GetDialects(), secret)
 	}

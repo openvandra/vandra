@@ -233,9 +233,22 @@ func TestProviderPluginMultiNodePinnedEgressAndExposures(t *testing.T) {
 		byID[e.GetId()] = e
 	}
 
-	// 1. LOCAL_ONLY is withheld from peer Nodes.
+	// 1. LOCAL_ONLY is withheld from peer Nodes (both provider.pluginCatalog and provider.directory).
 	if _, leaked := byID["p-local"]; leaked {
 		t.Fatal("p-local leaked to remote Node directory")
+	}
+	rawPeerDir, err := providerDirectoryLister{one.app}.Query(context.Background(), keywire.Peer{Role: keywire.RoleOwner}, nil)
+	if err != nil {
+		t.Fatalf("provider.directory on node one as peer node: %v", err)
+	}
+	var peerDir apppb.ProviderDirectory
+	if err := proto.Unmarshal(rawPeerDir, &peerDir); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range peerDir.GetProviders() {
+		if e.GetId() == "p-local" {
+			t.Fatal("p-local leaked via provider.directory to remote peer Node")
+		}
 	}
 
 	// 2. NETWORK_VIA_EXIT is visible AND usable on Node two via reached() -> Keywire E2E tunnel (zero secrets on Node two!).
@@ -458,13 +471,33 @@ func TestProviderPluginFailsClosedAndDetectsRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Simulate plugin restart with new instanceId + token; Node must reconnect & reconcile.
+	// Simulate plugin restart with new instanceId + token; Node must reconnect,
+	// revoke old local proxy token, and reconcile providers.
 	fp.rotate("inst-2", "tok-2")
 	f.eventually("reconciled into restarted plugin", func() bool {
 		return f.app.providerPluginServes(pid) && len(fp.getSynced()) == 1
 	})
-	req, _ := http.NewRequest(http.MethodPost, reached.BaseURL+"/chat/completions", strings.NewReader(`{}`))
-	req.Header.Set("Authorization", "Bearer "+string(proxyTok))
+	reqStale, _ := http.NewRequest(http.MethodPost, reached.BaseURL+"/chat/completions", strings.NewReader(`{}`))
+	reqStale.Header.Set("Authorization", "Bearer "+string(proxyTok))
+	resStale, err := http.DefaultClient.Do(reqStale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resStale.Body.Close()
+	if resStale.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("stale pre-restart token status = %d, want 401", resStale.StatusCode)
+	}
+
+	reachedAfter, err := f.app.reached(row, lChat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyTokAfter, err := os.ReadFile(reachedAfter.SecretFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, reachedAfter.BaseURL+"/chat/completions", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer "+string(proxyTokAfter))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -537,5 +570,199 @@ func TestValidateProviderProxyAddr(t *testing.T) {
 		if err := ValidateProviderProxyAddr(good); err != nil {
 			t.Errorf("ValidateProviderProxyAddr(%q) failed: %v", good, err)
 		}
+	}
+}
+
+func TestVerifyPrivateSocketPermissionsRejectsShared(t *testing.T) {
+	dir, err := os.MkdirTemp("", "vp-perm-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "p.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	// 0600 socket in 0700 dir passes.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sock, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyPrivateSocketPermissions(sock); err != nil {
+		t.Fatalf("private socket rejected: %v", err)
+	}
+
+	// Permissive socket (0660) is rejected.
+	if err := os.Chmod(sock, 0o660); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyPrivateSocketPermissions(sock); err == nil {
+		t.Fatal("expected permissive socket 0660 to be rejected")
+	}
+
+	// 0600 socket inside shared directory (0755) is rejected.
+	if err := os.Chmod(sock, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyPrivateSocketPermissions(sock); err == nil {
+		t.Fatal("expected socket in shared 0755 directory to be rejected")
+	}
+}
+
+func TestProviderPluginRealBinaryE2E(t *testing.T) {
+	bin := strings.TrimSpace(os.Getenv("VANDRA_TEST_PROVIDER_PLUGIN_BIN"))
+	if bin == "" {
+		t.Skip("set VANDRA_TEST_PROVIDER_PLUGIN_BIN to run real plugin binary E2E")
+	}
+
+	// Fake upstream OpenAI-Chat-only vendor that Node one's real plugin will call.
+	var (
+		upstreamMu     sync.Mutex
+		upstreamGotKey string
+	)
+	upstreamLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstreamMux := http.NewServeMux()
+	upstreamMux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		upstreamMu.Lock()
+		upstreamGotKey = r.Header.Get("Authorization")
+		upstreamMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":     "chatcmpl-e2e",
+			"object": "chat.completion",
+			"model":  "synth-chat",
+			"choices": []map[string]any{
+				{
+					"index": 0,
+					"message": map[string]any{
+						"role":    "assistant",
+						"content": "hello from real provider plugin via keywire",
+					},
+					"finish_reason": "stop",
+				},
+			},
+			"usage": map[string]any{"prompt_tokens": 5, "completion_tokens": 7, "total_tokens": 12},
+		})
+	})
+	upstreamSrv := &http.Server{Handler: upstreamMux}
+	go func() { _ = upstreamSrv.Serve(upstreamLn) }()
+	t.Cleanup(func() { _ = upstreamSrv.Close() })
+	upstreamURL := "http://" + upstreamLn.Addr().String() + "/v1"
+
+	sockDir, err := os.MkdirTemp("", "vp-e2e-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sockPath := filepath.Join(sockDir, "plugin.sock")
+	dataDir := filepath.Join(sockDir, "data")
+
+	one, two, oneNodes, _ := newNodeFixtures(t, func(a *App) {
+		a.Secrets = t.TempDir()
+		withBridges(t)(a)
+		c := a.agent("gate").(*caller)
+		a.gens.register(Offered{ID: "claude", Name: "Claude", Agent: dialectOnlyAgent{caller: c, dialects: []string{lMessages}}}, "")
+	})
+	one.app.ProviderPlugin = &ProviderPluginConfig{
+		ID:      "real-plugin",
+		Argv:    []string{bin},
+		Socket:  sockPath,
+		DataDir: dataDir,
+	}
+	one.app.turns.Go(func() { one.app.runProviderPlane(one.ctx) })
+	two.app.turns.Go(func() { two.app.runProviderPlane(two.ctx) })
+
+	// Save a provider on Node one; Node one reconciles it into the REAL vandra-magpie-plugin binary.
+	const realKey = "sk-e2e-pinned-000000000000"
+	one.must("provider.save", &apppb.SaveProvider{
+		Id:       pid,
+		Name:     "Real E2E Vendor",
+		Kind:     apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
+		Target:   manualTarget(upstreamURL, apppb.BaseMode_BASE_MODE_ROOT),
+		Dialects: []string{lChat},
+		Secret:   realKey,
+		Local:    true,
+		Models:   map[string]*apppb.ModelIds{lChat: {Ids: []string{"synth-chat"}}},
+	})
+	one.eventually("real plugin binary active and reconciled", func() bool {
+		return one.app.providerPluginServes(pid)
+	})
+
+	// Set exposure to network_via_exit directly on the real plugin UDS and refresh Node one's catalog.
+	udsClient := newVerifiedUnixHTTPClient(sockPath)
+	reqExp, _ := http.NewRequest(http.MethodPut, "http://vandra/v1/exposure/"+pid, strings.NewReader(`{"exposure":"network_via_exit"}`))
+	reqExp.Header.Set("Content-Type", "application/json")
+	resExp, err := udsClient.Do(reqExp)
+	if err != nil {
+		t.Fatalf("PUT exposure: %v", err)
+	}
+	_ = resExp.Body.Close()
+	if resExp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT exposure status = %d", resExp.StatusCode)
+	}
+	one.app.refreshLocalPluginCatalog(one.ctx, udsClient)
+	two.eventually("node two proxy ready and remote catalog synced", func() bool {
+		two.app.pullAllProviderPluginCatalogs(two.ctx)
+		_, err := two.app.RemotePinnedReached(oneNodes.self.String(), pid, lMessages)
+		return err == nil
+	})
+
+	// Node two (with NO plugin installed and NO upstream key!) sends an Anthropic Messages request
+	// through Vandra's reached() -> Keywire E2E provider.proxy -> Node one -> real vandra-magpie-plugin
+	// -> protocol translation (Anthropic Messages -> OpenAI Chat) -> fake upstream vendor!
+	remoteRow := &apppb.Provider{
+		Id:       pid,
+		Name:     "Real E2E Vendor",
+		Kind:     apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
+		Node:     oneNodes.self.String(),
+		Dialects: []string{lMessages},
+	}
+	reachedRemote, err := two.app.reached(remoteRow, lMessages)
+	if err != nil {
+		t.Fatalf("node two reached(remote): %v", err)
+	}
+	tok, err := os.ReadFile(reachedRemote.SecretFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"model":      "synth-chat",
+		"max_tokens": 32,
+		"messages": []map[string]any{
+			{
+				"role":    "user",
+				"content": "hi",
+			},
+		},
+	})
+	reqMsg, _ := http.NewRequest(http.MethodPost, reachedRemote.BaseURL+"/v1/messages", strings.NewReader(string(payload)))
+	reqMsg.Header.Set("Content-Type", "application/json")
+	reqMsg.Header.Set("Anthropic-Version", "2023-06-01")
+	reqMsg.Header.Set("X-Api-Key", string(tok))
+	resMsg, err := http.DefaultClient.Do(reqMsg)
+	if err != nil {
+		t.Fatalf("node two POST /v1/messages via real plugin: %v", err)
+	}
+	body, _ := io.ReadAll(resMsg.Body)
+	_ = resMsg.Body.Close()
+	if resMsg.StatusCode != http.StatusOK || !strings.Contains(string(body), "hello from real provider plugin via keywire") {
+		t.Fatalf("real multi-node E2E reply status=%d body=%s", resMsg.StatusCode, body)
+	}
+	upstreamMu.Lock()
+	gotKey := upstreamGotKey
+	upstreamMu.Unlock()
+	if gotKey != "Bearer "+realKey {
+		t.Fatalf("upstream received auth %q, want Bearer %s", gotKey, realKey)
 	}
 }

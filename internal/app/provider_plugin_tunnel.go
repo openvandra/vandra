@@ -56,11 +56,12 @@ func (q providerPluginCatalogTold) Query(_ context.Context, _ keywire.Peer, args
 // Network-wide sanitized provider directory across local and remote egress Nodes.
 type providerDirectoryLister struct{ a *App }
 
-func (q providerDirectoryLister) Query(_ context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (q providerDirectoryLister) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	if proto.Unmarshal(args, &apppb.ListProviderDirectory{}) != nil {
 		return nil, invalid("malformed query")
 	}
-	return proto.Marshal(q.a.mergedProviderDirectory())
+	includeLocal := peer.Role != keywire.RoleOwner
+	return proto.Marshal(q.a.mergedProviderDirectory(includeLocal))
 }
 
 func (a *App) sharedProviderPluginCatalog() *apppb.ProviderPluginCatalog {
@@ -91,7 +92,7 @@ func (a *App) sharedProviderPluginCatalog() *apppb.ProviderPluginCatalog {
 	return out
 }
 
-func (a *App) mergedProviderDirectory() *apppb.ProviderDirectory {
+func (a *App) mergedProviderDirectory(includeLocal bool) *apppb.ProviderDirectory {
 	selfNode := a.selfID()
 	a.providerPlugin.mu.RLock()
 	defer a.providerPlugin.mu.RUnlock()
@@ -101,6 +102,9 @@ func (a *App) mergedProviderDirectory() *apppb.ProviderDirectory {
 
 	if a.providerPlugin.active {
 		for _, entry := range a.providerPlugin.localCatalog {
+			if !includeLocal && entry.GetExposure() == apppb.ProviderExposure_PROVIDER_EXPOSURE_LOCAL_ONLY {
+				continue
+			}
 			cp := proto.CloneOf(entry)
 			cp.EgressNode = selfNode
 			cp.PluginId = a.providerPlugin.pluginID
@@ -372,6 +376,9 @@ func (a *App) serveProviderProxy(ctx context.Context, peer keywire.Peer, head []
 		return forbidden()
 	}
 
+	reqCtx, cancelReq := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancelReq()
+
 	// Stream request body frames from Keywire channel into the UDS HTTP request.
 	pr, pw := io.Pipe()
 	reqDone := make(chan struct{})
@@ -379,7 +386,7 @@ func (a *App) serveProviderProxy(ctx context.Context, peer keywire.Peer, head []
 		defer close(reqDone)
 		var total int64
 		for {
-			raw, err := ch.Recv(ctx)
+			raw, err := ch.Recv(reqCtx)
 			if errors.Is(err, io.EOF) {
 				_ = pw.Close()
 				return
@@ -414,7 +421,7 @@ func (a *App) serveProviderProxy(ctx context.Context, peer keywire.Peer, head []
 	if q := strings.TrimPrefix(open.GetQuery(), "?"); q != "" {
 		targetURL += "?" + q
 	}
-	req, err := http.NewRequestWithContext(ctx, open.GetMethod(), targetURL, pr)
+	req, err := http.NewRequestWithContext(reqCtx, open.GetMethod(), targetURL, pr)
 	if err != nil {
 		_ = pr.Close()
 		<-reqDone

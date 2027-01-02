@@ -455,21 +455,50 @@ func (a *App) runProviderPlane(ctx context.Context) {
 	if len(cfg.Argv) > 0 {
 		a.turns.Go(func() { a.superviseProviderPlugin(ctx, cfg) })
 	}
-	// Establish the providers collection watch synchronously BEFORE initial
-	// reconciliation so no committed save between read and subscribe is missed.
-	if sub, err := a.srv.Watch(ctx, providers, nil); err == nil {
-		a.turns.Go(func() {
-			defer func() { _ = sub.Close() }()
-			for {
-				if _, err := sub.Next(ctx); err != nil {
-					return
-				}
-				signal(a.providerPluginSync)
-			}
-		})
-	}
+	// Establish the initial providers collection watch synchronously BEFORE
+	// reconciliation starts; if the watch fails or closes later, retry with
+	// backoff and signal reconcile after reconnecting.
+	initialSub, _ := a.srv.Watch(ctx, providers, nil)
+	a.turns.Go(func() { a.watchProvidersForPluginLoop(ctx, initialSub) })
 
 	a.manageProviderPluginLoop(ctx, cfg)
+}
+
+func (a *App) watchProvidersForPluginLoop(ctx context.Context, sub *state.Subscription) {
+	backoff := providerPluginMinBackoff
+	for ctx.Err() == nil {
+		if sub == nil {
+			var err error
+			sub, err = a.srv.Watch(ctx, providers, nil)
+			if err != nil {
+				if !sleepCtx(ctx, backoff) {
+					return
+				}
+				backoff = min(backoff*2, providerPluginMaxBackoff)
+				continue
+			}
+			backoff = providerPluginMinBackoff
+			signal(a.providerPluginSync)
+		}
+		for {
+			if _, err := sub.Next(ctx); err != nil {
+				_ = sub.Close()
+				sub = nil
+				break
+			}
+			signal(a.providerPluginSync)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if !sleepCtx(ctx, backoff) {
+			return
+		}
+		backoff = min(backoff*2, providerPluginMaxBackoff)
+	}
+	if sub != nil {
+		_ = sub.Close()
+	}
 }
 
 func (a *App) startProviderLoopbackProxy(ctx context.Context, listenAddr, localSock string) (func(), error) {
@@ -939,8 +968,31 @@ func (a *App) reconcileProviderPlugin(ctx context.Context, client *http.Client) 
 	}
 	a.providerPlugin.mu.Lock()
 	a.providerPlugin.synced = synced
+	stale := a.collectStaleLocalTokensLocked()
 	a.providerPlugin.mu.Unlock()
+	for _, p := range stale {
+		_ = os.Remove(p)
+	}
 	return nil
+}
+
+func (a *App) collectStaleLocalTokensLocked() []string {
+	var drop []string
+	prefix := "local\x00"
+	for key, path := range a.providerPlugin.tokenFiles {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		id := strings.TrimPrefix(key, prefix)
+		if !a.providerPlugin.synced[id] && a.providerPlugin.localCatalog[id] == nil {
+			delete(a.providerPlugin.tokens, key)
+			delete(a.providerPlugin.tokenFiles, key)
+			if path != "" {
+				drop = append(drop, path)
+			}
+		}
+	}
+	return drop
 }
 
 func (a *App) buildProviderPluginSpec(p *apppb.Provider) (providerPluginSpec, bool) {
@@ -1084,7 +1136,11 @@ func (a *App) clearProviderPluginSession() {
 	a.providerPlugin.localCatalog = nil
 	a.providerPlugin.presets = nil
 	a.providerPlugin.client = nil
+	stale := a.collectStaleLocalTokensLocked()
 	a.providerPlugin.mu.Unlock()
+	for _, p := range stale {
+		_ = os.Remove(p)
+	}
 }
 
 func (a *App) clearProviderPluginAll() {
@@ -1097,9 +1153,33 @@ func (a *App) clearProviderPluginAll() {
 	a.removeAllProviderProxyTokens()
 }
 
+func verifyPrivateSocketPermissions(sock string) error {
+	fi, err := os.Lstat(sock)
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("provider plugin path %s is not a unix socket", sock)
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("refused permissive provider plugin socket %s (mode %04o)", sock, fi.Mode().Perm())
+	}
+	dirFi, err := os.Stat(filepath.Dir(sock))
+	if err != nil {
+		return err
+	}
+	if dirFi.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("refused provider plugin socket in shared directory %s (mode %04o)", filepath.Dir(sock), dirFi.Mode().Perm())
+	}
+	return nil
+}
+
 func newVerifiedUnixTransport(sock string) *http.Transport {
 	return &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			if err := verifyPrivateSocketPermissions(sock); err != nil {
+				return nil, err
+			}
 			conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", sock)
 			if err != nil {
 				return nil, err
