@@ -217,6 +217,8 @@ function makeConversationFixture() {
     relays: [],
     topology: [],
     connections: new Map(),
+    pairings: [],
+    pairingCommands: new Map(),
     installations: new Map(),
     networkName: "Sample Net",
     ownKey: "dev-own",

@@ -4,6 +4,7 @@ import { Failure, type Mirror, State } from "@openvandra/keywire/state";
 import {
   CONNECTIONS,
   HISTORY,
+  PAIRINGS,
   PastSessionSchema,
   PROJECTS,
   REQUESTS,
@@ -29,7 +30,7 @@ function fixture() {
   const source = createBlackholeRemote({
     collections: {
       ...Object.fromEntries(
-        [SESSIONS, PROJECTS, REQUESTS, CONNECTIONS].map((name) => [
+        [SESSIONS, PROJECTS, REQUESTS, CONNECTIONS, PAIRINGS].map((name) => [
           name,
           [{ id: "private", data: new Uint8Array() }],
         ]),
@@ -71,13 +72,13 @@ for (const reconnect of [false, true])
       ownKey: "own",
     });
     try {
-      const base = [node.sessions, node.projects, node.requests, node.connections];
+      const base = [node.sessions, node.projects, node.requests, node.connections, node.pairings];
       await Promise.all(base.map((store) => store.settled()));
-      expect(base.map((store) => store.size)).toEqual([1, 1, 1, 1]);
-      for (const name of [SESSIONS, PROJECTS, REQUESTS, CONNECTIONS]) revoke(name);
+      expect(base.map((store) => store.size)).toEqual([1, 1, 1, 1, 1]);
+      for (const name of [SESSIONS, PROJECTS, REQUESTS, CONNECTIONS, PAIRINGS]) revoke(name);
       if (reconnect) node.close(true);
       else await poll();
-      expect(base.map((store) => store.size)).toEqual([0, 0, 0, 0]);
+      expect(base.map((store) => store.size)).toEqual([0, 0, 0, 0, 0]);
     } finally {
       node.close();
     }

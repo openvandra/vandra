@@ -17,6 +17,7 @@ import {
   decodeChildDefaults,
   decodeConnection,
   decodeDevice,
+  decodePairing,
   decodePrices,
   decodeProvider,
   decodeProviderLimits,
@@ -36,6 +37,8 @@ import {
   LIMITS,
   limitsId,
   type openWorkspaceTerminal,
+  PAIRINGS,
+  type Pairing,
   PRICES,
   PROJECT_CHILD_DEFAULTS,
   PROJECTS,
@@ -83,7 +86,7 @@ export { clearOutboxStorage, outboxStorageKey } from "./removed-messages.ts";
 // Keep active-only collections resident on desktop for 60 s after switching away.
 export const DESKTOP_ACTIVE_GRACE_MS = 60_000;
 
-const baseCollections = ["sessions", "projects", "requests", "connections"] as const;
+const baseCollections = ["sessions", "projects", "requests", "connections", "pairings"] as const;
 
 export type TerminalChannel = Awaited<ReturnType<typeof openWorkspaceTerminal>>;
 
@@ -142,7 +145,7 @@ export interface NodeStoreOptions {
   onActiveData?: (node: NodeStore, kind: string) => void;
   onBaseData?: (
     node: NodeStore,
-    kind: "sessions" | "projects" | "requests" | "connections",
+    kind: "sessions" | "projects" | "requests" | "connections" | "pairings",
   ) => void;
   onOutboxChange?: (node: NodeStore) => void;
   recoverRemoved?: RecoverRemoved & { stored: () => Promise<ReadonlySet<string>> };
@@ -172,6 +175,7 @@ export class NodeStore {
   readonly projects: CollectionStore<Project>;
   readonly requests: CollectionStore<Request>;
   readonly connections: CollectionStore<Connection>;
+  readonly pairings: CollectionStore<Pairing>;
 
   // Active-only collections (present while active or within desktop grace period).
   #activeCollections?: ActiveCollections;
@@ -308,6 +312,16 @@ export class NodeStore {
       isBackground,
       undefined,
       opts.held?.connections,
+    );
+
+    this.pairings = new CollectionStore(
+      this.remote,
+      PAIRINGS,
+      decodePairing,
+      this.#decoding,
+      isBackground,
+      undefined,
+      opts.held?.pairings,
     );
 
     this.#baseUnsubs.push(
@@ -849,6 +863,7 @@ export class NodeStore {
     this.projects.close(keepRows);
     this.requests.close(keepRows);
     this.connections.close(keepRows);
+    this.pairings.close(keepRows);
     this.#waitingByRequest.clear();
     if (!keepRows) this.#waitingCounts.clear();
     this.#waitingListeners.clear();

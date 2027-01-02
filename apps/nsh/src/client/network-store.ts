@@ -33,7 +33,7 @@ export interface NetworkStoreOptions {
   onActiveData?: (node: NodeStore, kind: string) => void;
   onBaseData?: (
     node: NodeStore,
-    kind: "sessions" | "projects" | "requests" | "connections",
+    kind: "sessions" | "projects" | "requests" | "connections" | "pairings",
   ) => void;
   onConnectionChange?: (node: NodeStore, changed: ReadonlySet<string>) => void;
   onOutboxChange?: (node: NodeStore) => void;
