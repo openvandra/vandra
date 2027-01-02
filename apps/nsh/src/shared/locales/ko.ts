@@ -364,6 +364,8 @@ export const ko = {
   "messages.messageFrom": "다음 메시지",
   "messages.replyFrom": "다음 답장",
   "message.edit": "여기부터 편집",
+  "message.retry": "다시 시도",
+  "message.delete": "삭제",
   "plan.title": "계획",
   "project.add": "프로젝트 추가",
   "project.addIn": "{group} 그룹에 프로젝트 추가",

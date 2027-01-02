@@ -91,7 +91,7 @@ import {
 } from "./device-commands.ts";
 import { deviceOS } from "./device-os.ts";
 import type { Drafts } from "./drafts.ts";
-import { editablePoints } from "./edit.ts";
+import { editablePoints, type FailedDeleteTarget } from "./edit.ts";
 import { ExitClient } from "./exits.ts";
 import {
   type Attached,
@@ -183,7 +183,8 @@ export type SessionOperation =
   | "unqueue"
   | "edit-queued"
   | "reorder"
-  | "rewind";
+  | "rewind"
+  | "dismiss";
 
 export interface LockedNode {
   readonly node: NodeStore;
@@ -2511,6 +2512,59 @@ export class NativeClient {
     );
   }
 
+  async dismissTurn(
+    turn: string,
+    originNode?: string,
+    originSession?: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (originNode !== undefined && originNode !== this.snapshot.nodeId)
+      throw new Error("The selected Node changed. Review and try again.");
+    if (originSession !== undefined && originSession !== this.snapshot.selected)
+      throw new Error("The conversation changed. Review and try again.");
+    const locked = this.#lockNode(originNode);
+    const sessionId = originSession ?? this.snapshot.selected;
+    if (!sessionId) throw new Error("No conversation is selected.");
+    return this.#commands(locked.key).session.run(
+      locked.key,
+      sessionId,
+      "dismiss",
+      (sig) => new AppCommands(withSignal(locked.remote, sig)).dismissTurn(sessionId, turn),
+      { remote: locked.remote, signal },
+    );
+  }
+
+  async deleteFailedTurn(
+    target: FailedDeleteTarget,
+    originNode?: string,
+    originSession?: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (target.kind === "dismiss") {
+      return this.dismissTurn(target.turn, originNode, originSession, signal);
+    }
+    if (originNode !== undefined && originNode !== this.snapshot.nodeId)
+      throw new Error("The selected Node changed. Review and try again.");
+    if (originSession !== undefined && originSession !== this.snapshot.selected)
+      throw new Error("The conversation changed. Review and try again.");
+    const locked = this.#lockNode(originNode);
+    const sessionId = originSession ?? this.snapshot.selected;
+    if (!sessionId) throw new Error("No conversation is selected.");
+    return this.#commands(locked.key).session.run(
+      locked.key,
+      sessionId,
+      "rewind",
+      (sig) =>
+        new AppCommands(withSignal(locked.remote, sig)).rewind(
+          sessionId,
+          target.at,
+          target.turn,
+          target.expectedLastTurn,
+        ),
+      { remote: locked.remote, signal },
+    );
+  }
+
   async fork(at: string, originNode?: string): Promise<string> {
     if (originNode !== undefined && originNode !== this.snapshot.nodeId)
       throw new Error("The selected Node changed. Open the conversation again to fork.");
@@ -3970,7 +4024,7 @@ export class NativeClient {
 
   #refreshMedia(items = this.#transcript.items(this.#liveItems)) {
     const attachments = this.#turnRecords
-      .filter((turn) => !turn.rewound)
+      .filter((turn) => !turn.rewound && !turn.dismissed)
       .flatMap((turn) => turn.attachments);
     this.#media?.setImages(
       collectTranscriptImages(items, attachments, this.#transcript.attachments(this.#turnRecords)),

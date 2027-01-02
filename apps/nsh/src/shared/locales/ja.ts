@@ -365,6 +365,8 @@ export const ja = {
   "messages.messageFrom": "メッセージ送信元",
   "messages.replyFrom": "返信元",
   "message.edit": "ここから編集",
+  "message.retry": "再試行",
+  "message.delete": "削除",
   "plan.title": "計画",
   "project.add": "プロジェクトを追加",
   "project.addIn": "{group} にプロジェクトを追加",

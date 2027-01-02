@@ -20,7 +20,7 @@ export function hasCardReceipt(s: Snapshot, id: string) {
   const matches = (other?: string) => other !== id && other?.startsWith(id.slice(0, 8));
   return (
     cardQueue(s).some((q) => !q.command && matches(q.sentId)) ||
-    s.turnRecords.some((t) => !t.external && !t.rewound && matches(t.sentId)) ||
+    s.turnRecords.some((t) => !t.external && !t.rewound && !t.dismissed && matches(t.sentId)) ||
     s.sent?.some(
       (r) =>
         matches(r.sentId) &&

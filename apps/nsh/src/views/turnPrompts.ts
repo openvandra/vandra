@@ -32,7 +32,7 @@ export function promptPlacements(
   epoch: Uint8Array,
   matches?: Map<string, Turn>,
 ): PromptPlacement[] {
-  const retained = records.filter((turn) => !turn.rewound && !turn.external);
+  const retained = records.filter((turn) => !turn.rewound && !turn.dismissed && !turn.external);
   const latest = retained
     .map((turn) => turn.id)
     .sort()
@@ -124,6 +124,7 @@ export function turnBounds(scopes: Map<string, KnownTurns> = new Map()) {
           (turn) =>
             !turn.external &&
             !turn.rewound &&
+            !turn.dismissed &&
             (turn.startedMs === 0n || sameEpoch(turn.epoch, epoch)),
         )
         .map((turn) => [turn.id, turn]),

@@ -20,6 +20,7 @@ export function failedTurn(
       (turn) =>
         turn.id === turnId(session.turns) &&
         !turn.rewound &&
+        !turn.dismissed &&
         turn.epoch.length === epoch.length &&
         turn.epoch.every((byte, i) => byte === epoch[i]),
     );

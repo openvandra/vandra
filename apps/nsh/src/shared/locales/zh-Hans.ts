@@ -360,6 +360,8 @@ export const zhHans = {
   "messages.messageFrom": "来自...的消息",
   "messages.replyFrom": "来自...的回复",
   "message.edit": "从这里编辑",
+  "message.retry": "重试",
+  "message.delete": "删除",
   "plan.title": "计划",
   "project.add": "添加项目",
   "project.addIn": "在 {group} 中添加项目",

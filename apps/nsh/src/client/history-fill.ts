@@ -24,6 +24,7 @@ export function itemStartsTurn(
   return turnRecords.some(
     (turn) =>
       !turn.rewound &&
+      !turn.dismissed &&
       sameEpoch(turn.epoch, epoch) &&
       turn.start === offset &&
       (turn.end === undefined || offset < turn.end),

@@ -80,6 +80,8 @@ export function TurnView(props: {
   forkableIds?: readonly string[];
   forkBusy?: (id: string) => boolean;
   onEdit?: (id: string) => void;
+  onRetry?: (id: string) => void;
+  onDelete?: (id: string) => void;
   canOpenMessageParty?: (uri: string) => boolean;
   onOpenMessageParty?: (uri: string) => void;
   onShowLocalPath?: (path: string) => void;
@@ -472,13 +474,29 @@ export function TurnView(props: {
                   {caption()}
                 </UserMessageText>
               </If>
-              <If when={props.onEdit}>
+              <If when={props.onRetry || props.onEdit || props.onDelete}>
                 <UserMessageFooter>
-                  <UserMessageAction
-                    label={t("message.edit")}
-                    icon="PencilEdit01"
-                    onPress={() => props.onEdit?.(props.row.id)}
-                  />
+                  <If when={props.onRetry}>
+                    <UserMessageAction
+                      label={t("message.retry")}
+                      icon="Refresh"
+                      onPress={() => props.onRetry?.(props.row.id)}
+                    />
+                  </If>
+                  <If when={props.onEdit}>
+                    <UserMessageAction
+                      label={t("message.edit")}
+                      icon="PencilEdit01"
+                      onPress={() => props.onEdit?.(props.row.id)}
+                    />
+                  </If>
+                  <If when={props.onDelete}>
+                    <UserMessageAction
+                      label={t("message.delete")}
+                      icon="Cancel01"
+                      onPress={() => props.onDelete?.(props.row.id)}
+                    />
+                  </If>
                 </UserMessageFooter>
               </If>
             </UserMessage>
