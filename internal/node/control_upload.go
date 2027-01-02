@@ -125,9 +125,11 @@ func uploadToConn(ctx context.Context, conn net.Conn, f io.Reader, size uint64, 
 		}
 		sent += uint64(n)
 	}
-	if err := setConnDeadline(ctx, conn, callTimeout); err != nil {
-		return "", preferServerReplyError(replyCh, err)
-	}
+	// Refresh the deadline before waiting for the single response line.
+	// Ignore errors here: once all bytes are sent, a peer that already replied
+	// and closed the connection (such as net.Pipe) fails SetDeadline even
+	// though the reader goroutine already has or is delivering the reply.
+	_ = setConnDeadline(ctx, conn, callTimeout)
 	rep := <-replyCh
 	return rep.blob, rep.err
 }

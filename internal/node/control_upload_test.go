@@ -175,6 +175,61 @@ func TestUploadConnStreamsAndValidates(t *testing.T) {
 	}
 }
 
+func TestUploadConnPeerCloseBeforeFinalDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply, wantBlob, wantErr string
+	}{
+		{"success", "upload/ok\n", "upload/ok", ""},
+		{"rejection", "error: digest mismatch\n", "", "digest mismatch"},
+		{"no reply", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer func() { _ = client.Close() }()
+			closed := make(chan struct{})
+			go func() {
+				defer close(closed)
+				defer func() { _ = server.Close() }()
+				r := bufio.NewReader(server)
+				if _, err := r.ReadString('\n'); err != nil {
+					return
+				}
+				if _, err := r.ReadByte(); err == nil && tc.reply != "" {
+					_, _ = io.WriteString(server, tc.reply)
+				}
+			}()
+
+			conn := &waitAfterBodyConn{Conn: client, closed: closed}
+			blob, err := uploadToConn(t.Context(), conn, strings.NewReader("x"), 1, [32]byte{}, "report.txt")
+			if tc.reply == "" {
+				if !errors.Is(err, io.EOF) {
+					t.Fatalf("silent close: got %v, want EOF", err)
+				}
+			} else if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr {
+					t.Fatalf("got %v, want %q", err, tc.wantErr)
+				}
+			} else if err != nil || blob != tc.wantBlob {
+				t.Fatalf("got %q, %v, want %q, nil", blob, err, tc.wantBlob)
+			}
+		})
+	}
+}
+
+type waitAfterBodyConn struct {
+	net.Conn
+	closed <-chan struct{}
+}
+
+func (c *waitAfterBodyConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	// Hold the one-byte body write until the peer has replied and closed.
+	if err == nil && n == 1 && p[0] == 'x' {
+		<-c.closed
+	}
+	return n, err
+}
+
 func TestUploadConnShortReadPreservesLocalErrorUnlessServerRejected(t *testing.T) {
 	payload := []byte("0123456789abcdef")
 	digest, _, err := state.HashBlob(t.Context(), bytes.NewReader(payload), uint64(len(payload)), app.UploadChunkSize())

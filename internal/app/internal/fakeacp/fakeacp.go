@@ -169,8 +169,10 @@ func Serve(r io.Reader, w io.Writer, o Options) error {
 			}
 			continue
 		}
-		// A cancel is handled in order, before what follows it.
-		if m.Method == "session/cancel" {
+		// A cancel or new session is handled in order, before what follows it,
+		// so session/new's initial commands notification precedes any follow-up
+		// request on the new session.
+		if m.Method == "session/cancel" || m.Method == "session/new" {
 			a.handle(m)
 			continue
 		}
@@ -341,6 +343,9 @@ func (a *agent) handle(m message) {
 				}
 				if p.Value != "" && p.Value == a.o.HangModelOnce {
 					a.o.HangModelOnce = ""
+					if a.o.Dir != "" {
+						_ = os.WriteFile(filepath.Join(a.o.Dir, "model.pending"), []byte(p.SessionID), 0o600)
+					}
 					a.mu.Unlock()
 					return
 				}

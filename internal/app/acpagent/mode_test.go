@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -851,6 +852,17 @@ func TestUncertainModelBlocksShortCircuitAndRecovers(t *testing.T) {
 	})
 }
 
+type probeDoneCtx struct {
+	context.Context
+	once   sync.Once
+	joined chan struct{}
+}
+
+func (c *probeDoneCtx) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.joined) })
+	return c.Context.Done()
+}
+
 // Concurrent cold-cache probes for the same model coalesce into one probe;
 // if the leader is canceled, an active waiter retries and succeeds; if a waiter
 // cancels, the leader and other waiters still succeed with one probe session.
@@ -871,7 +883,9 @@ func TestProbeFlightCoalescingAndCancellation(t *testing.T) {
 	}
 
 	t.Run("leader cancel hands off to waiter", func(t *testing.T) {
+		dir := t.TempDir()
 		a := fake(t, fakeacp.Options{
+			Dir:           dir,
 			Models:        []string{"fast", "deep"},
 			HangModelOnce: "deep",
 		})
@@ -894,19 +908,31 @@ func TestProbeFlightCoalescingAndCancellation(t *testing.T) {
 			e, err := a.learnDefaultEffort(leaderCtx, p, cwd, "deep")
 			leaderCh <- res{e, err}
 		}()
-		waitFlight(a, "deep")
-		go func() {
-			e, err := a.learnDefaultEffort(ctx(t), p, cwd, "deep")
-			waiterCh <- res{e, err}
-		}()
 
-		// Wait until the leader's probe session is created, then cancel the leader.
+		// Wait until the leader's SetConfigOption has reached and cleared
+		// HangModelOnce before starting the waiter and canceling the leader.
+		var pending bool
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			if list, err := a.History(ctx(t), 10); err == nil && len(list) > 0 {
+			if b, err := os.ReadFile(filepath.Join(dir, "model.pending")); err == nil && len(b) > 0 {
+				pending = true
 				break
 			}
 			time.Sleep(10 * time.Millisecond)
+		}
+		if !pending {
+			t.Fatal("leader probe model switch did not start")
+		}
+
+		waiterCtx := &probeDoneCtx{Context: ctx(t), joined: make(chan struct{})}
+		go func() {
+			e, err := a.learnDefaultEffort(waiterCtx, p, cwd, "deep")
+			waiterCh <- res{e, err}
+		}()
+		select {
+		case <-waiterCtx.joined:
+		case <-time.After(5 * time.Second):
+			t.Fatal("waiter did not coalesce onto leader flight")
 		}
 		cancelLeader()
 
